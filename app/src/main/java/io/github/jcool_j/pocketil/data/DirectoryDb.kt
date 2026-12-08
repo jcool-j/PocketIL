@@ -1,4 +1,4 @@
-package io.github.jcool_j.pocketil
+package io.github.jcool_j.pocketil.data
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
