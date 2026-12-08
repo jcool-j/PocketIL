@@ -15,3 +15,8 @@
 -dontwarn javax.xml.stream.**
 -dontwarn com.ctc.wstx.**
 -dontwarn aQute.bnd.**
+# Elevation/DEM readers (java.awt, imageio, xmlgraphics): desktop-only code
+# paths, never executed on device.
+-dontwarn java.awt.**
+-dontwarn javax.imageio.**
+-dontwarn org.apache.xmlgraphics.**
