@@ -43,6 +43,9 @@ import androidx.lifecycle.lifecycleScope
 import io.github.jcool_j.pocketil.data.DirectoryDb
 import io.github.jcool_j.pocketil.data.Place
 import io.github.jcool_j.pocketil.location.LocationController
+import io.github.jcool_j.pocketil.map.MapController
+import io.github.jcool_j.pocketil.map.MapStyleManager
+import io.github.jcool_j.pocketil.map.MarkerManager
 import io.github.jcool_j.pocketil.ui.Fonts
 import io.github.jcool_j.pocketil.ui.Palette
 import io.github.jcool_j.pocketil.ui.dp
@@ -78,7 +81,6 @@ import java.util.Locale
 class MainActivity : ComponentActivity() {
 
     private lateinit var mapView: MapView
-    private var map: MapLibreMap? = null
     private lateinit var searchBox: EditText
     private lateinit var resultsScroll: ScrollView
     private lateinit var resultsList: LinearLayout
@@ -96,15 +98,14 @@ class MainActivity : ComponentActivity() {
     private lateinit var fonts: Fonts
 
     private var deviceLocation: LatLng? = null
-    private val businessMarkers = mutableListOf<Marker>()
-    private val markerPlaces = mutableMapOf<Long, Place>()
     private var shownBusiness: Place? = null
     private var downloading = false
-    private var markerJob: Job? = null
-    private var tapJob: Job? = null
     private var searchJob: Job? = null
 
     private lateinit var locationController: LocationController
+    private lateinit var styleManager: MapStyleManager
+    private lateinit var markerManager: MarkerManager
+    private lateinit var mapController: MapController
 
     private val importDbLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -137,7 +138,7 @@ class MainActivity : ComponentActivity() {
             (myLocationFab.tag as? ImageView)?.setColorFilter(Palette.googleBlue)
         }
         locationController.onLastKnown = { loc ->
-            map?.moveCamera(CameraUpdateFactory.newLatLngZoom(loc, 14.0))
+            mapController.centerOn(loc, 14.0, animate = false)
         }
 
         val root = FrameLayout(this)
@@ -191,7 +192,7 @@ class MainActivity : ComponentActivity() {
             val iv = iconView(R.drawable.ic_my_location_24, Palette.textSecondary)
             addView(iv, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
             tag = iv
-            setOnClickListener { goToMyLocation() }
+            setOnClickListener { mapController.goToMyLocation() }
         }
         root.addView(myLocationFab, FrameLayout.LayoutParams(dp(52), dp(52), Gravity.BOTTOM or Gravity.END).apply {
             setMargins(0, 0, dp(16), dp(150))
@@ -220,10 +221,25 @@ class MainActivity : ComponentActivity() {
         centerProgress.visibility = View.GONE
         root.addView(centerProgress, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
 
+        styleManager = MapStyleManager(this)
+        markerManager = MarkerManager()
+        mapController = MapController(this, lifecycleScope, mapView, directory,
+            styleManager, markerManager, locationController)
+        mapController.onPlaceSelected = { showBusiness(it) }
+        mapController.onPointSelected = { point ->
+            shownBusiness = null
+            (businessCard.getChildAt(0) as TextView).text = "נקודה במפה"
+            (businessCard.getChildAt(1) as TextView).text = String.format(
+                Locale.US, "%.5f, %.5f", point.latitude, point.longitude)
+            (businessCard.getChildAt(2) as TextView).visibility = View.GONE
+            businessCard.visibility = View.VISIBLE
+        }
+        mapController.onAreaResults = { header, places -> showResults(header, places) }
+
         setContentView(root)
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
         mapView.onCreate(savedInstanceState)
-        setupMap()
+        mapController.setup()
         setupSearch()
         checkDataFiles()
         locationController.start()
@@ -232,178 +248,6 @@ class MainActivity : ComponentActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         locationController.onRequestPermissionsResult(grantResults)
-    }
-
-    private fun goToMyLocation() {
-        val loc = locationController.deviceLocation
-        if (loc == null) {
-            Toast.makeText(this, "המיקום עדיין לא זמין", Toast.LENGTH_SHORT).show()
-            return
-        }
-        map?.animateCamera(CameraUpdateFactory.newLatLngZoom(loc, 15.5))
-    }
-
-    /** Reference point for distance ordering: device GPS, falling back to map center. */
-    private fun refPoint(): LatLng =
-        locationController.deviceLocation ?: map?.cameraPosition?.target ?: LatLng(31.5, 34.9)
-
-    // ---- Map -----------------------------------------------------------------
-
-    private fun setupMap() {
-        mapView.getMapAsync { m ->
-            map = m
-            applyMapStyle(m)
-            m.uiSettings.isCompassEnabled = true
-            m.moveCamera(CameraUpdateFactory.newLatLngZoom(refPoint(), 7.0))
-
-            m.addOnCameraIdleListener {
-                val cam = m.cameraPosition
-                val target = cam.target
-                if (cam.zoom >= 14.5 && directory.isReady && target != null) {
-                    val radius = (20_000.0 / Math.pow(2.0, cam.zoom - 14.5) + 150.0)
-                        .coerceAtMost(1200.0)
-                    val lat = target.latitude
-                    val lon = target.longitude
-                    // DB query off the main thread; a newer idle event cancels the stale one.
-                    markerJob?.cancel()
-                    markerJob = lifecycleScope.launch {
-                        val places = withContext(Dispatchers.IO) {
-                            directory.nearby(lat, lon, radiusMeters = radius, limit = 60)
-                        }
-                        if (isActive) showBusinessMarkers(places)
-                    }
-                } else if (cam.zoom < 13.5) {
-                    markerJob?.cancel()
-                    clearBusinessMarkers()
-                }
-            }
-
-            m.setOnMarkerClickListener { marker ->
-                markerPlaces[marker.id]?.let { showBusiness(it) }
-                true
-            }
-            m.addOnMapClickListener { point ->
-                onMapTapped(point)
-                true
-            }
-        }
-    }
-
-    /** Applies the map style; called on map ready and again after data install. */
-    private fun applyMapStyle(m: MapLibreMap) {
-        // Noto Sans glyph ranges (incl. Hebrew) ship in app assets for offline labels.
-        val pmtiles = File(filesDir, "israel_map.pmtiles")
-        val sourceUrl = if (pmtiles.exists())
-            "pmtiles://file://${pmtiles.absolutePath}" else "pmtiles://file:///nonexistent"
-        val styleJson = """
-        {
-          "version": 8,
-          "glyphs": "asset://glyphs/{fontstack}/{range}.pbf",
-          "sources": {
-            "israel": {
-              "type": "vector",
-              "url": "$sourceUrl",
-              "attribution": "© OpenMapTiles © OpenStreetMap contributors"
-            }
-          },
-          "layers": [
-            { "id": "bg", "type": "background",
-              "paint": { "background-color": "#f2efe9" } },
-            { "id": "landcover", "type": "fill", "source": "israel", "source-layer": "landcover",
-              "filter": ["in", ["get", "class"], ["literal", ["grass", "wood", "scrub", "wetland"]]],
-              "paint": { "fill-color": "#cdebb0", "fill-opacity": 0.6 } },
-            { "id": "park", "type": "fill", "source": "israel", "source-layer": "park",
-              "paint": { "fill-color": "#c8facc", "fill-opacity": 0.6 } },
-            { "id": "water", "type": "fill", "source": "israel", "source-layer": "water",
-              "paint": { "fill-color": "#aad3df" } },
-            { "id": "waterway", "type": "line", "source": "israel", "source-layer": "waterway",
-              "paint": { "line-color": "#aad3df",
-                "line-width": ["interpolate", ["linear"], ["zoom"], 9, 0.5, 15, 3] } },
-            { "id": "roads-minor", "type": "line", "source": "israel", "source-layer": "transportation",
-              "minzoom": 13,
-              "filter": ["in", ["get", "class"], ["literal", ["minor", "service", "track"]]],
-              "layout": { "line-cap": "round", "line-join": "round" },
-              "paint": { "line-color": "#ffffff",
-                "line-width": ["interpolate", ["linear"], ["zoom"], 13, 1, 17, 5] } },
-            { "id": "roads-major", "type": "line", "source": "israel", "source-layer": "transportation",
-              "filter": ["in", ["get", "class"], ["literal", ["motorway", "trunk", "primary", "secondary", "tertiary"]]],
-              "layout": { "line-cap": "round", "line-join": "round" },
-              "paint": {
-                "line-color": ["match", ["get", "class"],
-                  ["motorway", "trunk"], "#fc8", "#fdd8a8"],
-                "line-width": ["interpolate", ["linear"], ["zoom"], 6, 0.7, 17, 9] } },
-            { "id": "building", "type": "fill", "source": "israel", "source-layer": "building",
-              "minzoom": 14,
-              "paint": { "fill-color": "#d9d0c9", "fill-outline-color": "#c4bcb4" } },
-            { "id": "place-label", "type": "symbol", "source": "israel", "source-layer": "place",
-              "layout": {
-                "text-field": ["coalesce", ["get", "name:he"], ["get", "name"]],
-                "text-font": ["NotoSans-Bold"],
-                "text-size": ["match", ["get", "class"],
-                  ["city"], 16, ["town"], 14, 11],
-                "text-anchor": "center" },
-              "paint": { "text-color": "#333333",
-                "text-halo-color": "#ffffff", "text-halo-width": 1.2 } },
-            { "id": "poi-label", "type": "symbol", "source": "israel", "source-layer": "poi",
-              "minzoom": 15,
-              "layout": {
-                "text-field": ["coalesce", ["get", "name:he"], ["get", "name"]],
-                "text-font": ["NotoSans-Regular"],
-                "text-size": 11,
-                "text-anchor": "top",
-                "text-offset": [0, 0.4] },
-              "paint": { "text-color": "#555555",
-                "text-halo-color": "#ffffff", "text-halo-width": 1 } }
-          ]
-        }
-        """.trimIndent()
-        m.setStyle(Style.Builder().fromJson(styleJson))
-    }
-
-    private fun clearBusinessMarkers() {
-        businessMarkers.forEach { map?.removeMarker(it) }
-        businessMarkers.clear()
-        markerPlaces.clear()
-    }
-
-    private fun showBusinessMarkers(places: List<Place>) {
-        val m = map ?: return
-        clearBusinessMarkers()
-        for (p in places) {
-            val marker = m.addMarker(MarkerOptions()
-                .position(LatLng(p.lat, p.lon))
-                .title(p.name))
-            markerPlaces[marker.id] = p
-            businessMarkers.add(marker)
-        }
-    }
-
-    /** Tap on the map: show the point's info and the businesses around it. */
-    private fun onMapTapped(point: LatLng) {
-        if (!directory.isReady) return
-        tapJob?.cancel()
-        tapJob = lifecycleScope.launch {
-            val nearest = withContext(Dispatchers.IO) {
-                directory.nearby(point.latitude, point.longitude,
-                    radiusMeters = 200.0, limit = 1).firstOrNull()
-            }
-            if (!isActive) return@launch
-            if (nearest != null && nearest.distanceMeters <= 60.0) {
-                showBusiness(nearest)
-                return@launch
-            }
-            shownBusiness = null
-            (businessCard.getChildAt(0) as TextView).text = "נקודה במפה"
-            (businessCard.getChildAt(1) as TextView).text = String.format(
-                Locale.US, "%.5f, %.5f", point.latitude, point.longitude)
-            (businessCard.getChildAt(2) as TextView).visibility = View.GONE
-            businessCard.visibility = View.VISIBLE
-            val around = withContext(Dispatchers.IO) {
-                directory.nearby(point.latitude, point.longitude,
-                    radiusMeters = 500.0, limit = 30)
-            }
-            if (isActive) showResults("עסקים ונקודות עניין באזור", around)
-        }
     }
 
     // ---- Search --------------------------------------------------------------
@@ -542,7 +386,7 @@ class MainActivity : ComponentActivity() {
             hoursView.visibility = View.GONE
         }
         businessCard.visibility = View.VISIBLE
-        map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(p.lat, p.lon), 16.0))
+        mapController.centerOn(LatLng(p.lat, p.lon), 16.0, animate = true)
     }
 
     /** Navigate: opens the user's installed navigation app (Waze/Google Maps). */
@@ -791,7 +635,7 @@ class MainActivity : ComponentActivity() {
             progressRow.visibility = View.GONE
             if (ok) {
                 directory.open()
-                map?.let { applyMapStyle(it) }
+                mapController.reapplyStyle()
                 downloadPromptCard.visibility = View.GONE
                 Toast.makeText(this@MainActivity, "הנתונים הורדו בהצלחה", Toast.LENGTH_SHORT).show()
             } else {
@@ -862,7 +706,7 @@ class MainActivity : ComponentActivity() {
             centerProgress.visibility = View.GONE
             if (ok) {
                 if (name == "israel_directory.db") directory.open()
-                else map?.let { applyMapStyle(it) }
+                else mapController.reapplyStyle()
                 downloadPromptCard.visibility = View.GONE
                 Toast.makeText(this@MainActivity, "הקובץ יובא בהצלחה", Toast.LENGTH_SHORT).show()
             } else {
