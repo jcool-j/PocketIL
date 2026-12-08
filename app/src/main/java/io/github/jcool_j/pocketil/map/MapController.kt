@@ -53,27 +53,38 @@ class MapController(
             m.addOnCameraIdleListener {
                 val cam = m.cameraPosition
                 val target = cam.target
-                if (cam.zoom >= 14.5 && directory.isReady && target != null) {
-                    val radius = (20_000.0 / Math.pow(2.0, cam.zoom - 14.5) + 150.0)
-                        .coerceAtMost(1200.0)
+                if (cam.zoom >= 12.0 && directory.isReady && target != null) {
+                    // Clustering handles density, so markers show from a lower
+                    // zoom with a wider query than the old unclustered markers.
+                    val radius = when {
+                        cam.zoom >= 14.5 -> (20_000.0 / Math.pow(2.0, cam.zoom - 14.5) + 150.0)
+                            .coerceAtMost(1200.0)
+                        cam.zoom >= 13.0 -> 1800.0
+                        else -> 3000.0
+                    }
+                    val limit = if (cam.zoom >= 14.5) 150 else 400
                     val lat = target.latitude
                     val lon = target.longitude
                     // DB query off the main thread; a newer idle event cancels the stale one.
                     markerJob?.cancel()
                     markerJob = scope.launch {
                         val places = withContext(Dispatchers.IO) {
-                            directory.nearby(lat, lon, radiusMeters = radius, limit = 60)
+                            directory.nearby(lat, lon, radiusMeters = radius, limit = limit)
                         }
                         if (isActive) markerManager.show(m, places)
                     }
-                } else if (cam.zoom < 13.5) {
+                } else if (cam.zoom < 11.5) {
                     markerJob?.cancel()
                     markerManager.clear(m)
                 }
             }
 
-            markerManager.onMarkerClick = { p -> onPlaceSelected?.invoke(p) }
-            m.setOnMarkerClickListener { marker -> markerManager.handleClick(marker) }
+            // Marker sources/layers live inside the style: re-attach them
+            // (with the last feature set) after every style load.
+            mapView.addOnDidFinishLoadingStyleListener { markerManager.reattach(m) }
+
+            // Business taps are resolved against the DB in onTap (nearest
+            // place within 60 m), which matches the rendered marker points.
             m.addOnMapClickListener { point ->
                 onTap(point)
                 true
@@ -116,9 +127,11 @@ class MapController(
             }
             if (!isActive) return@launch
             if (nearest != null && nearest.distanceMeters <= 60.0) {
+                map?.let { markerManager.select(it, nearest) }
                 onPlaceSelected?.invoke(nearest)
                 return@launch
             }
+            map?.let { markerManager.clearSelection(it) }
             onPointSelected?.invoke(point)
             val around = withContext(Dispatchers.IO) {
                 directory.nearby(point.latitude, point.longitude,

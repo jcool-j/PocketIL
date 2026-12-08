@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.jcool_j.pocketil"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.2.0"
     }
 
     compileOptions {
@@ -66,6 +66,8 @@ dependencies {
     implementation("org.maplibre.gl:android-sdk:11.13.5")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
     // Offline routing engine (nav/RoutingManager). Version MUST match
     // pipeline/routing/pom.xml - the graph format is version-locked.
     // janino is excluded: custom-model compilation cannot run on Android and
@@ -74,6 +76,9 @@ dependencies {
         exclude(group = "org.codehaus.janino")
     }
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+
+    // Unit tests (app/src/test): SearchRanker ranking strategy.
+    testImplementation("junit:junit:4.13.2")
 }
 
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {

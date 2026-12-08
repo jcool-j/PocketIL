@@ -1,42 +1,247 @@
 package io.github.jcool_j.pocketil.map
 
 import io.github.jcool_j.pocketil.data.Place
-import org.maplibre.android.annotations.Marker
-import org.maplibre.android.annotations.MarkerOptions
-import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.Property.TEXT_ANCHOR_TOP
+import org.maplibre.android.style.layers.PropertyFactory.circleColor
+import org.maplibre.android.style.layers.PropertyFactory.circleRadius
+import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
+import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
+import org.maplibre.android.style.layers.PropertyFactory.textColor
+import org.maplibre.android.style.layers.PropertyFactory.textField
+import org.maplibre.android.style.layers.PropertyFactory.textFont
+import org.maplibre.android.style.layers.PropertyFactory.textHaloColor
+import org.maplibre.android.style.layers.PropertyFactory.textHaloWidth
+import org.maplibre.android.style.layers.PropertyFactory.textOffset
+import org.maplibre.android.style.layers.PropertyFactory.textSize
+import org.maplibre.android.style.layers.PropertyFactory.textAnchor
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonOptions
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.Point
 
-/** Owns the business markers on the map: add, replace, clear, and tap dispatch.
- * Clustering (report stage 5) plugs in here without touching MapController. */
+/** Owns the business markers on the map.
+ *
+ * Businesses are rendered as a clustered GeoJSON source instead of native
+ * annotation markers, so dense areas collapse into count bubbles and expand
+ * smoothly while zooming (report stage 5: clustering + transition
+ * animations). Each point is a circle colored by its Google-Maps-style
+ * category family with its Hebrew name under it; a selected place gets a
+ * separate highlight circle.
+ *
+ * The layers live inside the map style, so they must be re-attached after
+ * every style reload: [reattach] restores them and re-applies the last
+ * feature set. Tap dispatch stays with MapController's DB-nearest-place
+ * lookup, which keeps working because the visual points sit on the same
+ * coordinates. */
 class MarkerManager {
 
-    /** Called when a marker that maps to a place is tapped. */
-    var onMarkerClick: ((Place) -> Unit)? = null
-
-    private val businessMarkers = mutableListOf<Marker>()
-    private val markerPlaces = mutableMapOf<Long, Place>()
-
-    fun clear(map: MapLibreMap?) {
-        businessMarkers.forEach { map?.removeMarker(it) }
-        businessMarkers.clear()
-        markerPlaces.clear()
-    }
+    /** Last places shown, kept so a style reload can restore them. */
+    private var lastFeatures: FeatureCollection = FeatureCollection.fromFeatures(emptyArray())
+    private var selectedId: Long? = null
+    private var selectedFeature: Feature? = null
 
     /** Replaces the current markers with the given places. */
     fun show(map: MapLibreMap, places: List<Place>) {
-        clear(map)
-        for (p in places) {
-            val marker = map.addMarker(MarkerOptions()
-                .position(LatLng(p.lat, p.lon))
-                .title(p.name))
-            markerPlaces[marker.id] = p
-            businessMarkers.add(marker)
+        val features = places.map { p ->
+            Feature.fromGeometry(Point.fromLngLat(p.lon, p.lat)).apply {
+                addNumberProperty(PROP_ID, p.id)
+                addStringProperty(PROP_NAME, p.name)
+                addStringProperty(PROP_COLOR, colorFor(p.category))
+            }
+        }
+        lastFeatures = FeatureCollection.fromFeatures(features)
+        val style = map.style ?: return
+        ensureLayers(style)
+        (style.getSourceAs<GeoJsonSource>(SRC_BUSINESSES))?.setGeoJson(lastFeatures)
+    }
+
+    fun clear(map: MapLibreMap?) {
+        lastFeatures = FeatureCollection.fromFeatures(emptyArray())
+        selectedId = null
+        selectedFeature = null
+        val style = map?.style ?: return
+        (style.getSourceAs<GeoJsonSource>(SRC_BUSINESSES))?.setGeoJson(lastFeatures)
+        (style.getSourceAs<GeoJsonSource>(SRC_SELECTED))?.setGeoJson(
+            FeatureCollection.fromFeatures(emptyArray()))
+    }
+
+    /** Highlights one place (e.g. after it was selected). */
+    fun select(map: MapLibreMap, place: Place) {
+        selectedId = place.id
+        selectedFeature = Feature.fromGeometry(Point.fromLngLat(place.lon, place.lat)).apply {
+            addNumberProperty(PROP_ID, place.id)
+        }
+        val style = map.style ?: return
+        ensureLayers(style)
+        (style.getSourceAs<GeoJsonSource>(SRC_SELECTED))?.setGeoJson(
+            FeatureCollection.fromFeature(selectedFeature!!))
+    }
+
+    fun clearSelection(map: MapLibreMap) {
+        selectedId = null
+        selectedFeature = null
+        (map.style?.getSourceAs<GeoJsonSource>(SRC_SELECTED))?.setGeoJson(
+            FeatureCollection.fromFeatures(emptyArray()))
+    }
+
+    /** Re-adds the marker sources/layers after the style was (re)loaded and
+     * re-applies the last feature set. Called by MapController when the style
+     * finishes loading. */
+    fun reattach(map: MapLibreMap) {
+        val style = map.style ?: return
+        ensureLayers(style)
+        (style.getSourceAs<GeoJsonSource>(SRC_BUSINESSES))?.setGeoJson(lastFeatures)
+        (style.getSourceAs<GeoJsonSource>(SRC_SELECTED))?.setGeoJson(
+            selectedFeature?.let { FeatureCollection.fromFeature(it) }
+                ?: FeatureCollection.fromFeatures(emptyArray()))
+    }
+
+    private fun ensureLayers(style: Style) {
+        if (style.getSource(SRC_BUSINESSES) == null) {
+            style.addSource(GeoJsonSource(SRC_BUSINESSES,
+                FeatureCollection.fromFeatures(emptyArray()),
+                GeoJsonOptions()
+                    .withCluster(true)
+                    .withClusterRadius(48)
+                    .withClusterMaxZoom(14)))
+
+            // Cluster bubbles: Google-blue, sized by point count.
+            style.addLayer(CircleLayer(LAYER_CLUSTERS, SRC_BUSINESSES)
+                .withProperties(
+                    circleColor(CLUSTER_COLOR),
+                    circleStrokeColor("#ffffff"),
+                    circleStrokeWidth(2f),
+                    circleRadius(Expression.step(Expression.get("point_count"),
+                        13f, Expression.stop(25, 16f), Expression.stop(100, 20f))))
+                .withFilter(Expression.has("point_count")))
+
+            style.addLayer(SymbolLayer(LAYER_CLUSTER_COUNT, SRC_BUSINESSES)
+                .withProperties(
+                    textField("{point_count_abbreviated}"),
+                    textFont(arrayOf("NotoSans-Bold")),
+                    textSize(12f),
+                    textColor("#ffffff"),
+                    textHaloColor("#ffffff"),
+                    textHaloWidth(0f))
+                .withFilter(Expression.has("point_count")))
+
+            // Individual businesses: category-colored dot + name.
+            style.addLayer(CircleLayer(LAYER_POINTS, SRC_BUSINESSES)
+                .withProperties(
+                    circleColor(Expression.get(PROP_COLOR)),
+                    circleStrokeColor("#ffffff"),
+                    circleStrokeWidth(1.5f),
+                    circleRadius(7f))
+                .withFilter(Expression.not(Expression.has("point_count"))))
+
+            style.addLayer(SymbolLayer(LAYER_POINT_LABEL, SRC_BUSINESSES)
+                .withProperties(
+                    textField("{$PROP_NAME}"),
+                    textFont(arrayOf("NotoSans-Regular")),
+                    textAnchor(TEXT_ANCHOR_TOP),
+                    textSize(11f),
+                    textColor("#444746"),
+                    textHaloColor("#ffffff"),
+                    textHaloWidth(1.2f),
+                    textOffset(arrayOf(0f, 0.9f)))
+                .withFilter(Expression.not(Expression.has("point_count"))))
+        }
+        if (style.getSource(SRC_SELECTED) == null) {
+            style.addSource(GeoJsonSource(SRC_SELECTED,
+                FeatureCollection.fromFeatures(emptyArray())))
+            style.addLayer(CircleLayer(LAYER_SELECTED, SRC_SELECTED)
+                .withProperties(
+                    circleColor(SELECTED_COLOR),
+                    circleStrokeColor("#ffffff"),
+                    circleStrokeWidth(3f),
+                    circleRadius(11f)))
         }
     }
 
-    /** MapLibre OnMarkerClickListener contract: always consumed. */
-    fun handleClick(marker: Marker): Boolean {
-        markerPlaces[marker.id]?.let { onMarkerClick?.invoke(it) }
-        return true
+    companion object {
+        private const val SRC_BUSINESSES = "businesses"
+        private const val SRC_SELECTED = "business-selected"
+        private const val LAYER_CLUSTERS = "biz-clusters"
+        private const val LAYER_CLUSTER_COUNT = "biz-cluster-count"
+        private const val LAYER_POINTS = "biz-points"
+        private const val LAYER_POINT_LABEL = "biz-point-label"
+        private const val LAYER_SELECTED = "biz-selected"
+        private const val PROP_ID = "place_id"
+        private const val PROP_NAME = "name"
+        private const val PROP_COLOR = "color"
+
+        private const val CLUSTER_COLOR = "#1a73e8"
+        private const val SELECTED_COLOR = "#d93025"
+
+        private val COLOR_FOOD = "#b35c14"
+        private val COLOR_HEALTH = "#c0392b"
+        private val COLOR_MONEY = "#00695c"
+        private val COLOR_LODGING = "#8e5ea2"
+        private val COLOR_EDUCATION = "#455a64"
+        private val COLOR_LEISURE = "#2e7d32"
+        private val COLOR_CIVIC = "#795548"
+        private val COLOR_TRANSPORT = "#546e7a"
+        private val COLOR_RETAIL = "#3b7bd4"
+        private val COLOR_DEFAULT = "#70757a"
+
+        /** Maps a free-text Overture/OSM category string to the common
+         * Google-Maps-style category family color. Token-based: category
+         * strings are snake_case mixes of both sources. Order matters: the
+         * first matching family wins (e.g. food_and_beverage_store is food,
+         * pharmacy_and_drug_store is health, before the retail "store"). */
+        internal fun colorFor(category: String?): String {
+            if (category == null) return COLOR_DEFAULT
+            val tokens = category.lowercase()
+                .split('_', ' ', ';', '-', ',', '/')
+                .filter { it.isNotEmpty() }
+                .toSet()
+            fun any(vararg words: String) = words.any { it in tokens }
+            return when {
+                any("restaurant", "eatery", "food", "cafe", "coffee", "bakery",
+                    "bar", "pub", "brewery", "winery", "ice", "cream", "deli",
+                    "butcher", "pizza", "juice", "pastry", "confectionery",
+                    "pasta", "seafood", "hookah", "lounge", "nightclub",
+                    "smoothie", "beer", "caterer") -> COLOR_FOOD
+                any("clinic", "hospital", "dental", "dentist", "pharmacy",
+                    "doctor", "doctors", "medical", "health", "optician",
+                    "optometrist", "veterinary", "ambulance", "emergency",
+                    "lab", "diagnostics", "rehabilitation") -> COLOR_HEALTH
+                any("bank", "atm", "financial", "insurance", "bureau",
+                    "money", "accountant") -> COLOR_MONEY
+                any("hotel", "lodging", "hostel", "guest", "resort", "motel",
+                    "camp", "camping", "campground", "chalet", "apartment",
+                    "inn", "breakfast", "bed") -> COLOR_LODGING
+                any("school", "education", "college", "university",
+                    "kindergarten", "preschool", "library", "tutoring") -> COLOR_EDUCATION
+                any("worship", "mikveh", "mikvah", "monastery", "religion",
+                    "synagogue", "church", "mosque") -> COLOR_CIVIC
+                any("police", "government", "courthouse", "embassy",
+                    "townhall", "post", "prison", "military", "community",
+                    "public", "fire") -> COLOR_CIVIC
+                any("gas", "fuel", "charging", "automotive", "car", "auto",
+                    "vehicle", "parking", "taxi", "bus", "train", "platform",
+                    "stop", "station", "ferry", "airport", "transport",
+                    "travel") -> COLOR_TRANSPORT
+                any("store", "shop", "shopping", "mall", "supermarket",
+                    "market", "boutique", "kiosk", "minimarket", "greengrocer",
+                    "florist", "gift", "books", "clothes", "shoes", "fashion",
+                    "jewelry", "jewellery", "toys", "electronics", "furniture",
+                    "hardware", "convenience", "flowers", "gifts", "fabric",
+                    "watches", "houseware", "stationery") -> COLOR_RETAIL
+                any("park", "museum", "beach", "attraction", "zoo", "sport",
+                    "sports", "gym", "fitness", "swimming", "theatre",
+                    "theater", "cinema", "movie", "gallery", "stadium",
+                    "playground", "viewpoint", "nature", "garden", "amusement",
+                    "music", "art", "event", "historic", "monument", "castle",
+                    "aquarium", "bowling", "arcade", "dance", "pool") -> COLOR_LEISURE
+                else -> COLOR_DEFAULT
+            }
+        }
     }
 }

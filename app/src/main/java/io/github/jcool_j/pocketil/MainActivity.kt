@@ -26,7 +26,7 @@ import io.github.jcool_j.pocketil.map.MapController
 import io.github.jcool_j.pocketil.map.MapStyleManager
 import io.github.jcool_j.pocketil.map.MarkerManager
 import io.github.jcool_j.pocketil.nav.RoutingManager
-import io.github.jcool_j.pocketil.places.PlaceCardController
+import io.github.jcool_j.pocketil.places.PlaceBottomSheet
 import io.github.jcool_j.pocketil.search.SearchController
 import io.github.jcool_j.pocketil.ui.ResultsListView
 import io.github.jcool_j.pocketil.ui.ScreenState
@@ -75,7 +75,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var mapController: MapController
     private lateinit var resultsView: ResultsListView
     private lateinit var searchController: SearchController
-    private lateinit var placeCard: PlaceCardController
+    private lateinit var placeCard: PlaceBottomSheet
     private lateinit var dataManager: DataManager
     private lateinit var routingManager: RoutingManager
     private var routeLine: Polyline? = null
@@ -172,7 +172,7 @@ class MainActivity : ComponentActivity() {
         })
 
         // ---- Business card
-        placeCard = PlaceCardController(this, fonts)
+        placeCard = PlaceBottomSheet(this, fonts)
         placeCard.buildView()
         placeCard.card.visibility = View.GONE
         root.addView(placeCard.card, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply {
