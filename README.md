@@ -50,3 +50,7 @@ app/                      Android app (Kotlin, MapLibre GL Native) - package io.
 2. **Monthly automation** — GitHub Actions workflow publishes updated data files to Releases (`update-data.yml`)
 3. **Android app (MVP)** — MapLibre map from local PMTiles, FTS5 search, direct dial, open in external navigation. No voice search for now.
 4. **Later** — offline routing, community corrections ("suggest a fix")
+
+## License
+
+The app's source code is GPL-3.0 (see `LICENSE`): commercial use allowed, attribution required, and derivatives must share their source under the same license. The data files stay under their original sources' licenses (table above).

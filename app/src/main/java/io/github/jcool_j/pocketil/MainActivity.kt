@@ -832,7 +832,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             "• גופן Heebo וגופני Noto Sans: SIL Open Font License 1.1\n" +
             "• האייקונים: Material Icons, רישיון Apache 2.0\n" +
             "• מנוע המפה: MapLibre GL Native, רישיון BSD\n" +
-            "• האפליקציה: קוד פתוח, רישיון MIT"
+            "• האפליקציה: קוד פתוח, רישיון GPL-3.0"
         val full = "$devLine\n$starLine\n\n$licenses"
         val text = SpannableString(full)
         link(text, full, "@הבריסקער-רב", profileUrl)
