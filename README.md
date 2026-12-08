@@ -17,9 +17,10 @@ PocketIL bundles all of Israel into 2-3 downloadable files:
 | --- | --- | --- |
 | [OpenStreetMap](https://www.openstreetmap.org) (Geofabrik `israel-and-palestine`) | Map, roads, POIs | ODbL — `© OpenStreetMap contributors` |
 | [Overture Maps Foundation](https://overturemaps.org) (places theme) | Businesses, phones, websites | CDLA-Permissive 2.0 |
-| [data.gov.il](https://data.gov.il) | Official registries, city/street tables | Israeli open government license |
+| [data.gov.il](https://data.gov.il) | Official registries, city/street tables, opening hours of public services | Israeli open government license |
+| [AllThePlaces](https://alltheplaces.xyz) | Opening hours of chain locations (Israel only) | CC0 |
 
-The app must show an "About & licenses" screen crediting all three.
+The app must show an "About & licenses" screen crediting all of these.
 
 ## Repository layout
 
@@ -29,6 +30,7 @@ pipeline/                 Data pipeline (ETL) - runs monthly in GitHub Actions
   extract_overture.py     Pulls Israel places (name/category/phone/site/address) from Overture via DuckDB
   extract_osm_pois.py     Streams the OSM PBF and extracts POIs (pyosmium)
   build_db.py             Normalizes Israeli phone numbers, merges + dedups sources, builds israel_directory.db
+  enrich_hours.py         Fills missing opening hours from AllThePlaces (CC0) and data.gov.il datasets
   analyze_coverage.py     Feasibility report: how many places have phones/websites, per category
   requirements.txt
 app/                      Android app (Kotlin, MapLibre GL Native) - package io.github.jcool_j.pocketil
