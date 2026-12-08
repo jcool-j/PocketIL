@@ -128,7 +128,10 @@ def dedup(rows: list[dict]) -> list[dict]:
     for r in rows:
         r["name_key"] = norm_name(r["name"])
         merged = False
-        for prev in reversed(out[-40:]):  # same/adjacent grid rows only
+        # Wide lookback within the sorted lat/lon band: duplicates sort close
+        # together, and a narrow window silently leaves dense-area duplicates
+        # unmerged. The lat/lon break below keeps the real cost at ~30 m rows.
+        for prev in reversed(out[-500:]):
             if abs(prev["lat"] - r["lat"]) > 0.0006 or abs(prev["lon"] - r["lon"]) > 0.0006:
                 break
             if hav_m(prev["lat"], prev["lon"], r["lat"], r["lon"]) <= 30 and \

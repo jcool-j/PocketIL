@@ -49,9 +49,31 @@ class POIHandler(osmium.SimpleHandler):
             return
         if not pts:
             return
-        lat = sum(p[0] for p in pts) / len(pts)
-        lon = sum(p[1] for p in pts) / len(pts)
+        lat, lon = ring_centroid(pts)
         self._emit(a.tags, "area", a.id, lat, lon)
+
+
+def ring_centroid(pts: list[tuple[float, float]]) -> tuple[float, float]:
+    """Area-weighted centroid (shoelace formula) of an outer ring given as
+    (lat, lon) points. A plain vertex average over-weights dense vertices and
+    can land far from a large building; the shoelace centroid weighs by area.
+    Falls back to the vertex average for degenerate rings."""
+    n = len(pts)
+    avg = (sum(p[0] for p in pts) / n, sum(p[1] for p in pts) / n)
+    if n < 3:
+        return avg
+    a = cx = cy = 0.0
+    for i in range(n):
+        x0, y0 = pts[i][1], pts[i][0]          # x=lon, y=lat
+        x1, y1 = pts[(i + 1) % n][1], pts[(i + 1) % n][0]
+        cross = x0 * y1 - x1 * y0
+        a += cross
+        cx += (x0 + x1) * cross
+        cy += (y0 + y1) * cross
+    if abs(a) < 1e-18:
+        return avg
+    a *= 0.5
+    return cy / (6 * a), cx / (6 * a)
 
 
 def main() -> None:
