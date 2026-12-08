@@ -29,10 +29,13 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.maplibre.android.MapLibre
 import org.maplibre.android.annotations.Marker
 import org.maplibre.android.annotations.MarkerOptions
@@ -40,6 +43,7 @@ import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.Style
 import java.io.File
 import java.util.Locale
 
@@ -73,6 +77,16 @@ class MainActivity : ComponentActivity(), LocationListener {
     private val businessMarkers = mutableListOf<Marker>()
     private val markerPlaces = mutableMapOf<Long, Place>()
     private var shownBusiness: Place? = null
+
+    // Offline file import from device storage (settings screen).
+    private val importDbLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            uri?.let { importDataFile(it, "israel_directory.db") }
+        }
+    private val importMapLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            uri?.let { importDataFile(it, "israel_map.pmtiles") }
+        }
 
     /** Force Hebrew + RTL as the app's language, whatever the device locale is. */
     override fun attachBaseContext(newBase: Context) {
@@ -126,6 +140,19 @@ class MainActivity : ComponentActivity(), LocationListener {
         businessCard.visibility = View.GONE
         root.addView(businessCard, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply {
             setMargins(dp(12), 0, dp(12), dp(24))
+        })
+
+        // Settings button (top corner, Google-Maps style round button)
+        val settingsButton = TextView(this).apply {
+            text = "⚙"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            background = rounded(Color.WHITE, 26f)
+            elevation = dp(4).toFloat()
+            setOnClickListener { showSettings() }
+        }
+        root.addView(settingsButton, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.START).apply {
+            setMargins(dp(12), dp(104), 0, 0)
         })
 
         downloadProgress = ProgressBar(this)
@@ -183,21 +210,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             // TODO(verify): PMTiles-from-file support on MapLibre Android; fall back
             // to converting to MBTiles in the pipeline if unsupported. Noto Sans
             // glyph ranges (incl. Hebrew) ship in app assets for offline labels.
-            val pmtiles = File(filesDir, "israel_map.pmtiles")
-            val styleJson = """
-            {
-              "version": 8,
-              "glyphs": "asset://glyphs/{fontstack}/{range}.pbf",
-              "sources": {
-                "israel": { "type": "vector", "url": "pmtiles://${pmtiles.absolutePath}" }
-              },
-              "layers": [
-                { "id": "bg", "type": "background",
-                  "paint": { "background-color": "#f2efe9" } }
-              ]
-            }
-            """.trimIndent()
-            m.setStyle(org.maplibre.android.maps.Style.Builder().fromJson(styleJson))
+            applyMapStyle(m)
             m.uiSettings.isCompassEnabled = true
             m.moveCamera(CameraUpdateFactory.newLatLngZoom(refPoint(), 7.0))
 
@@ -261,6 +274,72 @@ class MainActivity : ComponentActivity(), LocationListener {
         businessCard.visibility = View.VISIBLE
         showResults("עסקים ונקודות עניין באזור",
             directory.nearby(point.latitude, point.longitude, radiusMeters = 500.0, limit = 30))
+    }
+
+    /** Applies the map style; called on map ready and again after a map import. */
+    private fun applyMapStyle(m: MapLibreMap) {
+        // TODO(verify): PMTiles-from-file support on MapLibre Android; fall back
+        // to converting to MBTiles in the pipeline if unsupported. Noto Sans
+        // glyph ranges (incl. Hebrew) ship in app assets for offline labels.
+        val pmtiles = File(filesDir, "israel_map.pmtiles")
+        val styleJson = """
+        {
+          "version": 8,
+          "glyphs": "asset://glyphs/{fontstack}/{range}.pbf",
+          "sources": {
+            "israel": { "type": "vector", "url": "pmtiles://${pmtiles.absolutePath}" }
+          },
+          "layers": [
+            { "id": "bg", "type": "background",
+              "paint": { "background-color": "#f2efe9" } }
+          ]
+        }
+        """.trimIndent()
+        m.setStyle(Style.Builder().fromJson(styleJson))
+    }
+
+    // ---- Settings: offline file import ----------------------------------------
+
+    private fun showSettings() {
+        val items = arrayOf(
+            "ייבוא מסד נתונים מהמכשיר (israel_directory.db)",
+            "ייבוא קובץ מפה מהמכשיר (israel_map.pmtiles)",
+        )
+        AlertDialog.Builder(this)
+            .setTitle("הגדרות")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> importDbLauncher.launch(arrayOf("*/*"))
+                    1 -> importMapLauncher.launch(arrayOf("*/*"))
+                }
+            }
+            .show()
+    }
+
+    /** Copies a user-picked file into filesDir - fully offline, no download. */
+    private fun importDataFile(uri: Uri, name: String) {
+        downloadProgress.visibility = View.VISIBLE
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    if (name == "israel_directory.db") directory.close()
+                    val copied = contentResolver.openInputStream(uri)?.use { input ->
+                        val tmp = File(filesDir, "$name.part")
+                        tmp.outputStream().use { output -> input.copyTo(output) }
+                        tmp.renameTo(File(filesDir, name))
+                    }
+                    copied != null
+                } catch (_: Exception) { false }
+            }
+            downloadProgress.visibility = View.GONE
+            if (ok) {
+                if (name == "israel_directory.db") directory.open()
+                else map?.let { applyMapStyle(it) }
+                Toast.makeText(this@MainActivity, "הקובץ יובא בהצלחה", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this@MainActivity, "ייבוא הקובץ נכשל", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     // ---- Search --------------------------------------------------------------
