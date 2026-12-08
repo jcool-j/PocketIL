@@ -6,6 +6,7 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
@@ -27,6 +28,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -53,14 +55,14 @@ import java.util.Locale
 
 /**
  * PocketIL main screen, Google-Maps style:
- * - Full-screen map with nearby businesses shown as markers (zoom >= 14.5)
- * - Floating rounded search bar; results ordered by distance from the device GPS
- * - Tap a business marker or search result: bottom card with navigate / call
- * - Tap anywhere on the map: info about that point + nearby businesses list
+ * - Full-screen map, floating search bar with icons, my-location button
+ * - Nearby businesses as markers (zoom >= 14.5); tap for a card with navigate / call
+ * - Tap anywhere: point info + nearby businesses list
+ * - Data downloads NEVER start by themselves - only from the settings screen.
  *
  * App language is Hebrew (RTL) regardless of the device locale.
- * UI font: Heebo (bundled). Map label glyphs: Noto Sans (bundled ranges).
- * Offline data lives in filesDir: israel_map.pmtiles + israel_directory.db.
+ * UI font: Heebo (bundled). Map glyphs: Noto Sans (bundled ranges).
+ * Icons: Material icons (Apache 2.0). No Google branding.
  */
 class MainActivity : ComponentActivity(), LocationListener {
 
@@ -70,7 +72,14 @@ class MainActivity : ComponentActivity(), LocationListener {
     private lateinit var resultsScroll: ScrollView
     private lateinit var resultsList: LinearLayout
     private lateinit var businessCard: LinearLayout
-    private lateinit var downloadProgress: ProgressBar
+    private lateinit var centerProgress: ProgressBar
+    private lateinit var downloadPromptCard: LinearLayout
+    private lateinit var settingsPanel: LinearLayout
+    private lateinit var settingsContent: LinearLayout
+    private lateinit var dataStatusText: TextView
+    private lateinit var downloadProgressBar: ProgressBar
+    private lateinit var downloadProgressText: TextView
+    private lateinit var myLocationFab: FrameLayout
     private lateinit var directory: DirectoryDb
 
     private lateinit var fontRegular: Typeface
@@ -81,8 +90,12 @@ class MainActivity : ComponentActivity(), LocationListener {
     private val businessMarkers = mutableListOf<Marker>()
     private val markerPlaces = mutableMapOf<Long, Place>()
     private var shownBusiness: Place? = null
+    private var downloading = false
 
-    // Offline file import from device storage (settings screen).
+    private val googleBlue = Color.rgb(26, 115, 232)
+    private val textPrimary = Color.rgb(32, 33, 36)
+    private val textSecondary = Color.rgb(95, 99, 104)
+
     private val importDbLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             uri?.let { importDataFile(it, "israel_directory.db") }
@@ -115,21 +128,36 @@ class MainActivity : ComponentActivity(), LocationListener {
         mapView = MapView(this)
         root.addView(mapView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
-        // Floating search bar (top, rounded white card) - Google Maps style
+        // ---- Top search bar (Google Maps style): search icon, text, settings icon
+        val searchBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(Color.WHITE, 28f)
+            elevation = dp(4).toFloat()
+            setPadding(dp(16), 0, dp(16), 0)
+        }
+        searchBar.addView(iconView(R.drawable.ic_search_24, textSecondary))
         searchBox = EditText(this).apply {
             hint = "חפש עסק, כתובת או טלפון"
             typeface = fontRegular
+            textSize = 16f
+            setTextColor(textPrimary)
+            setHintTextColor(textSecondary)
             setSingleLine()
+            background = null
             textDirection = View.TEXT_DIRECTION_RTL
-            setPadding(dp(16), 0, dp(16), 0)
-            background = rounded(Color.WHITE, 28f)
-            elevation = dp(4).toFloat()
+            setPadding(dp(12), 0, dp(12), 0)
         }
-        root.addView(searchBox, FrameLayout.LayoutParams(MATCH_PARENT, dp(52)).apply {
+        searchBar.addView(searchBox, LinearLayout.LayoutParams(0, dp(52), 1f))
+        val settingsButton = iconView(R.drawable.ic_settings_24, textSecondary).apply {
+            setOnClickListener { openSettings() }
+        }
+        searchBar.addView(settingsButton)
+        root.addView(searchBar, FrameLayout.LayoutParams(MATCH_PARENT, dp(52)).apply {
             setMargins(dp(12), dp(40), dp(12), 0)
         })
 
-        // Results / nearby list under the search bar
+        // ---- Results list under the search bar
         resultsScroll = ScrollView(this)
         resultsList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         resultsScroll.addView(resultsList)
@@ -140,36 +168,59 @@ class MainActivity : ComponentActivity(), LocationListener {
             setMargins(dp(12), dp(100), dp(12), 0)
         })
 
+        // ---- My-location FAB (Google Maps style, end side above the bottom card)
+        myLocationFab = FrameLayout(this).apply {
+            background = rounded(Color.WHITE, 28f)
+            elevation = dp(4).toFloat()
+            val iv = iconView(R.drawable.ic_my_location_24, textSecondary)
+            addView(iv, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+            tag = iv
+            setOnClickListener { goToMyLocation() }
+        }
+        root.addView(myLocationFab, FrameLayout.LayoutParams(dp(52), dp(52), Gravity.BOTTOM or Gravity.END).apply {
+            setMargins(0, 0, dp(16), dp(150))
+        })
+
+        // ---- Business card
         businessCard = buildBusinessCard()
         businessCard.visibility = View.GONE
         root.addView(businessCard, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply {
             setMargins(dp(12), 0, dp(12), dp(24))
         })
 
-        // Settings button (top corner, Google-Maps style round button)
-        val settingsButton = TextView(this).apply {
-            text = "⚙"
-            textSize = 22f
-            gravity = Gravity.CENTER
-            background = rounded(Color.WHITE, 26f)
-            elevation = dp(4).toFloat()
-            setOnClickListener { showSettings() }
-        }
-        root.addView(settingsButton, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.START).apply {
-            setMargins(dp(12), dp(104), 0, 0)
+        // ---- First-run card: data missing (NO auto-download - user chooses)
+        downloadPromptCard = buildDownloadPrompt()
+        downloadPromptCard.visibility = View.GONE
+        root.addView(downloadPromptCard, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply {
+            setMargins(dp(12), 0, dp(12), dp(24))
         })
 
-        downloadProgress = ProgressBar(this)
-        root.addView(downloadProgress, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
+        // ---- Settings panel (full screen, own "tab" for data downloads)
+        settingsPanel = buildSettingsPanel()
+        settingsPanel.visibility = View.GONE
+        root.addView(settingsPanel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+
+        centerProgress = ProgressBar(this)
+        centerProgress.visibility = View.GONE
+        root.addView(centerProgress, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
 
         setContentView(root)
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
         mapView.onCreate(savedInstanceState)
         setupMap()
         setupSearch()
-        ensureDataFiles()
+        checkDataFiles()
         startLocationUpdates()
     }
+
+    // ---- Icons & views ---------------------------------------------------------
+
+    private fun iconView(res: Int, tint: Int, sizeDp: Int = 24): ImageView =
+        ImageView(this).apply {
+            setImageResource(res)
+            setColorFilter(tint)
+            layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+        }
 
     // ---- GPS -----------------------------------------------------------------
 
@@ -195,11 +246,21 @@ class MainActivity : ComponentActivity(), LocationListener {
 
     override fun onLocationChanged(location: Location) {
         deviceLocation = LatLng(location.latitude, location.longitude)
+        (myLocationFab.tag as? ImageView)?.setColorFilter(googleBlue)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startLocationUpdates()
+    }
+
+    private fun goToMyLocation() {
+        val loc = deviceLocation
+        if (loc == null) {
+            Toast.makeText(this, "המיקום עדיין לא זמין", Toast.LENGTH_SHORT).show()
+            return
+        }
+        map?.animateCamera(CameraUpdateFactory.newLatLngZoom(loc, 15.5))
     }
 
     /** Reference point for distance ordering: device GPS, falling back to map center. */
@@ -211,14 +272,10 @@ class MainActivity : ComponentActivity(), LocationListener {
     private fun setupMap() {
         mapView.getMapAsync { m ->
             map = m
-            // TODO(verify): PMTiles-from-file support on MapLibre Android; fall back
-            // to converting to MBTiles in the pipeline if unsupported. Noto Sans
-            // glyph ranges (incl. Hebrew) ship in app assets for offline labels.
             applyMapStyle(m)
             m.uiSettings.isCompassEnabled = true
             m.moveCamera(CameraUpdateFactory.newLatLngZoom(refPoint(), 7.0))
 
-            // Businesses on the map: when zoomed in, show nearby ones as markers
             m.addOnCameraIdleListener {
                 val cam = m.cameraPosition
                 val target = cam.target
@@ -231,7 +288,6 @@ class MainActivity : ComponentActivity(), LocationListener {
                 }
             }
 
-            // Tap a marker: business card. Tap the map: point info + nearby list.
             m.setOnMarkerClickListener { marker ->
                 markerPlaces[marker.id]?.let { showBusiness(it) }
                 true
@@ -243,49 +299,12 @@ class MainActivity : ComponentActivity(), LocationListener {
         }
     }
 
-    private fun clearBusinessMarkers() {
-        businessMarkers.forEach { map?.removeMarker(it) }
-        businessMarkers.clear()
-        markerPlaces.clear()
-    }
-
-    private fun showBusinessMarkers(places: List<Place>) {
-        val m = map ?: return
-        clearBusinessMarkers()
-        for (p in places) {
-            val marker = m.addMarker(MarkerOptions()
-                .position(LatLng(p.lat, p.lon))
-                .title(p.name))
-            markerPlaces[marker.id] = p
-            businessMarkers.add(marker)
-        }
-    }
-
-    /** Tap on the map: show the point's info and the businesses around it. */
-    private fun onMapTapped(point: LatLng) {
-        if (!directory.isReady) return
-        val nearest = directory.nearby(point.latitude, point.longitude,
-            radiusMeters = 200.0, limit = 1).firstOrNull()
-        if (nearest != null && nearest.distanceMeters <= 60.0) {
-            showBusiness(nearest)
-            return
-        }
-        // Plain point: show coordinates in the card, nearby POIs in the list.
-        shownBusiness = null
-        (businessCard.getChildAt(0) as TextView).text = "נקודה במפה"
-        (businessCard.getChildAt(1) as TextView).text = String.format(
-            Locale.US, "%.5f, %.5f", point.latitude, point.longitude)
-        businessCard.visibility = View.VISIBLE
-        showResults("עסקים ונקודות עניין באזור",
-            directory.nearby(point.latitude, point.longitude, radiusMeters = 500.0, limit = 30))
-    }
-
-    /** Applies the map style; called on map ready and again after a map import. */
+    /** Applies the map style; called on map ready and again after data install. */
     private fun applyMapStyle(m: MapLibreMap) {
-        // TODO(verify): PMTiles-from-file support on MapLibre Android; fall back
-        // to converting to MBTiles in the pipeline if unsupported. Noto Sans
-        // glyph ranges (incl. Hebrew) ship in app assets for offline labels.
+        // Noto Sans glyph ranges (incl. Hebrew) ship in app assets for offline labels.
         val pmtiles = File(filesDir, "israel_map.pmtiles")
+        val sourceUrl = if (pmtiles.exists())
+            "pmtiles://file://${pmtiles.absolutePath}" else "pmtiles://file:///nonexistent"
         val styleJson = """
         {
           "version": 8,
@@ -293,7 +312,7 @@ class MainActivity : ComponentActivity(), LocationListener {
           "sources": {
             "israel": {
               "type": "vector",
-              "url": "pmtiles://file://${pmtiles.absolutePath}",
+              "url": "$sourceUrl",
               "attribution": "© OpenMapTiles © OpenStreetMap contributors"
             }
           },
@@ -351,99 +370,41 @@ class MainActivity : ComponentActivity(), LocationListener {
         m.setStyle(Style.Builder().fromJson(styleJson))
     }
 
-    // ---- Settings: offline file import ----------------------------------------
-
-    private fun showSettings() {
-        val items = arrayOf(
-            "ייבוא מסד נתונים מהמכשיר (israel_directory.db)",
-            "ייבוא קובץ מפה מהמכשיר (israel_map.pmtiles)",
-            "הורדת הנתונים מחדש מהאינטרנט",
-            "אודות PocketIL",
-        )
-        AlertDialog.Builder(this)
-            .setTitle("הגדרות")
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> importDbLauncher.launch(arrayOf("*/*"))
-                    1 -> importMapLauncher.launch(arrayOf("*/*"))
-                    2 -> redownloadData()
-                    3 -> showAbout()
-                }
-            }
-            .show()
+    private fun clearBusinessMarkers() {
+        businessMarkers.forEach { map?.removeMarker(it) }
+        businessMarkers.clear()
+        markerPlaces.clear()
     }
 
-    /** Deletes the local data files and downloads them again. */
-    private fun redownloadData() {
-        directory.close()
-        File(filesDir, "israel_directory.db").delete()
-        File(filesDir, "israel_map.pmtiles").delete()
-        ensureDataFiles()
-    }
-
-    // ---- About: developer, star request, licenses ------------------------------
-
-    private fun showAbout() {
-        val profileUrl = "https://mitmachim.top/user/%D7%94%D7%91%D7%A8%D7%99%D7%A1%D7%A7%D7%A2%D7%A8-%D7%A8%D7%91"
-        val repoUrl = "https://github.com/jcool-j/PocketIL"
-        val devLine = "פותח באהבה לקהילת מתמחים טופ, ע״י @הבריסקער-רב"
-        val starLine = "אם אהבתם תנו לי כוכב בגיטהאב, זה יעזור לי להמשיך!"
-        val licenses = "רישיונות ותודות:\n" +
-            "• נתוני המפה: © OpenStreetMap contributors, רישיון ODbL\n" +
-            "• אריחי המפה: © OpenMapTiles, רישיון CC-BY 4.0\n" +
-            "• מאגר העסקים: Overture Maps Foundation, רישיון CDLA-Permissive 2.0\n" +
-            "• נתוני data.gov.il: רישיון הנתונים הפתוחים של ממשלת ישראל\n" +
-            "• גופן Heebo וגופני Noto Sans: SIL Open Font License 1.1\n" +
-            "• מנוע המפה: MapLibre GL Native, רישיון BSD\n" +
-            "• האפליקציה: קוד פתוח, רישיון MIT"
-        val full = "$devLine\n$starLine\n\n$licenses"
-        val text = SpannableString(full)
-        link(text, full, "@הבריסקער-רב", profileUrl)
-        link(text, full, "תנו לי כוכב בגיטהאב", repoUrl)
-        val view = TextView(this).apply {
-            this.text = text
-            typeface = fontRegular
-            textSize = 15f
-            textDirection = View.TEXT_DIRECTION_RTL
-            movementMethod = LinkMovementMethod.getInstance()
-            setPadding(dp(24), dp(16), dp(24), dp(8))
+    private fun showBusinessMarkers(places: List<Place>) {
+        val m = map ?: return
+        clearBusinessMarkers()
+        for (p in places) {
+            val marker = m.addMarker(MarkerOptions()
+                .position(LatLng(p.lat, p.lon))
+                .title(p.name))
+            markerPlaces[marker.id] = p
+            businessMarkers.add(marker)
         }
-        AlertDialog.Builder(this)
-            .setTitle("אודות PocketIL")
-            .setView(view)
-            .setPositiveButton("סגור", null)
-            .show()
     }
 
-    private fun link(text: SpannableString, full: String, anchor: String, url: String) {
-        val i = full.indexOf(anchor)
-        if (i >= 0) text.setSpan(URLSpan(url), i, i + anchor.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-    }
-
-    /** Copies a user-picked file into filesDir - fully offline, no download. */
-    private fun importDataFile(uri: Uri, name: String) {
-        downloadProgress.visibility = View.VISIBLE
-        lifecycleScope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                try {
-                    if (name == "israel_directory.db") directory.close()
-                    val copied = contentResolver.openInputStream(uri)?.use { input ->
-                        val tmp = File(filesDir, "$name.part")
-                        tmp.outputStream().use { output -> input.copyTo(output) }
-                        tmp.renameTo(File(filesDir, name))
-                    }
-                    copied != null
-                } catch (_: Exception) { false }
-            }
-            downloadProgress.visibility = View.GONE
-            if (ok) {
-                if (name == "israel_directory.db") directory.open()
-                else map?.let { applyMapStyle(it) }
-                Toast.makeText(this@MainActivity, "הקובץ יובא בהצלחה", Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(this@MainActivity, "ייבוא הקובץ נכשל", Toast.LENGTH_LONG).show()
-            }
+    /** Tap on the map: show the point's info and the businesses around it. */
+    private fun onMapTapped(point: LatLng) {
+        if (!directory.isReady) return
+        val nearest = directory.nearby(point.latitude, point.longitude,
+            radiusMeters = 200.0, limit = 1).firstOrNull()
+        if (nearest != null && nearest.distanceMeters <= 60.0) {
+            showBusiness(nearest)
+            return
         }
+        shownBusiness = null
+        (businessCard.getChildAt(0) as TextView).text = "נקודה במפה"
+        (businessCard.getChildAt(1) as TextView).text = String.format(
+            Locale.US, "%.5f, %.5f", point.latitude, point.longitude)
+        (businessCard.getChildAt(2) as TextView).visibility = View.GONE
+        businessCard.visibility = View.VISIBLE
+        showResults("עסקים ונקודות עניין באזור",
+            directory.nearby(point.latitude, point.longitude, radiusMeters = 500.0, limit = 30))
     }
 
     // ---- Search --------------------------------------------------------------
@@ -469,6 +430,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             resultsList.addView(TextView(this).apply {
                 text = header
                 typeface = fontBold
+                setTextColor(textPrimary)
                 setPadding(dp(16), dp(12), dp(16), dp(4))
                 textDirection = View.TEXT_DIRECTION_RTL
             })
@@ -485,6 +447,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                     if (sub.isNotBlank()) append("\n$sub")
                 }
                 typeface = fontRegular
+                setTextColor(textPrimary)
                 setPadding(dp(16), dp(10), dp(16), dp(10))
                 textDirection = View.TEXT_DIRECTION_RTL
                 setOnClickListener { showBusiness(p) }
@@ -507,30 +470,49 @@ class MainActivity : ComponentActivity(), LocationListener {
             elevation = dp(6).toFloat()
         }
         card.addView(TextView(this).apply {
-            textSize = 18f; typeface = fontBold
+            textSize = 18f; typeface = fontBold; setTextColor(textPrimary)
             textDirection = View.TEXT_DIRECTION_RTL
         })
         card.addView(TextView(this).apply {
-            textSize = 14f; typeface = fontRegular; setTextColor(Color.DKGRAY)
+            textSize = 14f; typeface = fontRegular; setTextColor(textSecondary)
             textDirection = View.TEXT_DIRECTION_RTL
+        })
+        // Opening hours row (hidden when the business has none in the data)
+        card.addView(TextView(this).apply {
+            textSize = 13f; typeface = fontMedium; setTextColor(googleBlue)
+            textDirection = View.TEXT_DIRECTION_RTL
+            setPadding(0, dp(4), 0, 0)
         })
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        buttons.addView(actionButton("ניווט") { p -> openNavigation(p) })
-        buttons.addView(actionButton("חיוג") { p -> callBusiness(p) })
+        buttons.addView(actionButton("ניווט", R.drawable.ic_navigation_24, true) { p -> openNavigation(p) })
+        buttons.addView(actionButton("חיוג", R.drawable.ic_call_24, false) { p -> callBusiness(p) })
         card.addView(buttons)
         return card
     }
 
-    private fun actionButton(label: String, onTap: (Place) -> Unit): TextView =
+    /** Google-Maps style chip button: icon + label, filled or outlined. */
+    private fun actionButton(label: String, iconRes: Int, filled: Boolean, onTap: (Place) -> Unit): TextView =
         TextView(this).apply {
             text = label
             gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
             typeface = fontMedium
-            background = rounded(Color.rgb(26, 115, 232), 24f) // Google blue
+            if (filled) {
+                setTextColor(Color.WHITE)
+                background = rounded(googleBlue, 24f)
+                compoundDrawableTintList = ColorStateList.valueOf(Color.WHITE)
+            } else {
+                setTextColor(googleBlue)
+                background = rounded(googleBlue, 24f).apply {
+                    setColor(Color.WHITE)
+                    setStroke(dp(1), googleBlue)
+                }
+                compoundDrawableTintList = ColorStateList.valueOf(googleBlue)
+            }
+            setCompoundDrawablesRelativeWithIntrinsicBounds(iconRes, 0, 0, 0)
+            compoundDrawablePadding = dp(8)
             val lp = LinearLayout.LayoutParams(0, dp(44), 1f)
             lp.setMargins(dp(6), dp(10), dp(6), 0)
             layoutParams = lp
@@ -546,6 +528,14 @@ class MainActivity : ComponentActivity(), LocationListener {
             p.city?.takeIf { it.isNotBlank() },
             p.phone?.takeIf { it.isNotBlank() },
         ).joinToString(" · ")
+        val hoursView = businessCard.getChildAt(2) as TextView
+        val hours = p.openingHours?.takeIf { it.isNotBlank() }
+        if (hours != null) {
+            hoursView.text = "שעות פתיחה: $hours"
+            hoursView.visibility = View.VISIBLE
+        } else {
+            hoursView.visibility = View.GONE
+        }
         businessCard.visibility = View.VISIBLE
         map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(p.lat, p.lon), 16.0))
     }
@@ -571,35 +561,300 @@ class MainActivity : ComponentActivity(), LocationListener {
         }
     }
 
-    // ---- Offline data download (first launch, Wi-Fi) --------------------------
+    // ---- Data files: check only, never auto-download ---------------------------
 
-    private fun ensureDataFiles() {
-        val needed = listOf("israel_directory.db", "israel_map.pmtiles")
-            .filter { !File(filesDir, it).exists() }
-        if (needed.isEmpty()) {
-            directory.open()
-            return
+    private fun checkDataFiles() {
+        val dbFile = File(filesDir, "israel_directory.db")
+        val mapFile = File(filesDir, "israel_map.pmtiles")
+        if (dbFile.exists()) directory.open()
+        if (!dbFile.exists() || !mapFile.exists()) {
+            downloadPromptCard.visibility = View.VISIBLE
         }
-        downloadProgress.visibility = View.VISIBLE
+    }
+
+    private fun buildDownloadPrompt(): LinearLayout {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(12))
+            background = rounded(Color.WHITE, 20f)
+            elevation = dp(6).toFloat()
+        }
+        card.addView(TextView(this).apply {
+            text = "ברוכים הבאים ל-PocketIL"
+            textSize = 17f; typeface = fontBold; setTextColor(textPrimary)
+            textDirection = View.TEXT_DIRECTION_RTL
+        })
+        card.addView(TextView(this).apply {
+            text = "לשימוש באפליקציה צריך להוריד פעם אחת את קבצי הנתונים (מסד עסקים + מפה), או לייבא אותם מהמכשיר. ההורדה מתבצעת רק בבחירתך, ממסך ההגדרות."
+            textSize = 14f; typeface = fontRegular; setTextColor(textSecondary)
+            textDirection = View.TEXT_DIRECTION_RTL
+            setPadding(0, dp(4), 0, 0)
+        })
+        val open = TextView(this).apply {
+            text = "פתיחת ההגדרות"
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            typeface = fontMedium
+            background = rounded(googleBlue, 24f)
+            setOnClickListener {
+                downloadPromptCard.visibility = View.GONE
+                openSettings()
+            }
+        }
+        card.addView(open, LinearLayout.LayoutParams(MATCH_PARENT, dp(44)).apply {
+            setMargins(0, dp(10), 0, 0)
+        })
+        return card
+    }
+
+    // ---- Settings screen --------------------------------------------------------
+
+    private fun buildSettingsPanel(): LinearLayout {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.WHITE)
+        }
+        // Header: back arrow + title
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(48), dp(16), dp(12))
+        }
+        val back = iconView(R.drawable.ic_close_24, textSecondary).apply {
+            setOnClickListener { closeSettings() }
+        }
+        header.addView(back)
+        header.addView(TextView(this).apply {
+            text = "הגדרות"
+            textSize = 20f; typeface = fontBold; setTextColor(textPrimary)
+            setPadding(dp(16), 0, 0, 0)
+        })
+        panel.addView(header)
+
+        val scroll = ScrollView(this)
+        settingsContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), 0, dp(16), dp(24))
+        }
+        scroll.addView(settingsContent)
+        panel.addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        return panel
+    }
+
+    private fun sectionTitle(text: String): TextView = TextView(this).apply {
+        this.text = text
+        textSize = 14f; typeface = fontBold; setTextColor(googleBlue)
+        setPadding(0, dp(20), 0, dp(8))
+        textDirection = View.TEXT_DIRECTION_RTL
+    }
+
+    private fun settingsRow(iconRes: Int, title: String, subtitle: String?, onTap: () -> Unit): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(12), 0, dp(12))
+            textDirection = View.TEXT_DIRECTION_RTL
+            setOnClickListener { onTap() }
+        }
+        row.addView(iconView(iconRes, textSecondary))
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), 0, 0, 0)
+        }
+        texts.addView(TextView(this).apply {
+            this.text = title
+            textSize = 16f; typeface = fontMedium; setTextColor(textPrimary)
+            textDirection = View.TEXT_DIRECTION_RTL
+        })
+        if (subtitle != null) {
+            texts.addView(TextView(this).apply {
+                this.text = subtitle
+                textSize = 13f; typeface = fontRegular; setTextColor(textSecondary)
+                textDirection = View.TEXT_DIRECTION_RTL
+            })
+        }
+        row.addView(texts, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        return row
+    }
+
+    private fun openSettings() {
+        settingsContent.removeAllViews()
+
+        settingsContent.addView(sectionTitle("נתונים ומפות"))
+        dataStatusText = TextView(this).apply {
+            textSize = 13f; typeface = fontRegular; setTextColor(textSecondary)
+            textDirection = View.TEXT_DIRECTION_RTL
+            setPadding(0, 0, 0, dp(4))
+        }
+        settingsContent.addView(dataStatusText)
+        updateDataStatus()
+
+        settingsContent.addView(settingsRow(R.drawable.ic_download_24, "הורדת קבצי הנתונים",
+            "מסד עסקים + מפת ישראל, הורדה חד-פעמית מהאינטרנט") { startDownload() })
+
+        // Inline download progress (visible only while downloading)
+        val progressRow = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(40), 0, 0, dp(8))
+        }
+        downloadProgressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+        progressRow.addView(downloadProgressBar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        downloadProgressText = TextView(this).apply {
+            textSize = 13f; typeface = fontRegular; setTextColor(textSecondary)
+            textDirection = View.TEXT_DIRECTION_RTL
+        }
+        progressRow.addView(downloadProgressText)
+        progressRow.visibility = View.GONE
+        downloadProgressBar.tag = progressRow
+        settingsContent.addView(progressRow)
+
+        settingsContent.addView(settingsRow(R.drawable.ic_import_24, "ייבוא מסד נתונים מהמכשיר",
+            "קובץ israel_directory.db מהאחסון, בלי אינטרנט") { importDbLauncher.launch(arrayOf("*/*")) })
+        settingsContent.addView(settingsRow(R.drawable.ic_import_24, "ייבוא קובץ מפה מהמכשיר",
+            "קובץ israel_map.pmtiles מהאחסון, בלי אינטרנט") { importMapLauncher.launch(arrayOf("*/*")) })
+        settingsContent.addView(settingsRow(R.drawable.ic_delete_24, "מחיקת הנתונים מהמכשיר",
+            "מסיר את הקבצים שהורדו או יובאו") { deleteData() })
+
+        settingsContent.addView(sectionTitle("אודות"))
+        settingsContent.addView(settingsRow(R.drawable.ic_info_24, "אודות PocketIL",
+            "רישיונות, קרדיטים ומידע על המפתח") { showAbout() })
+
+        settingsPanel.visibility = View.VISIBLE
+    }
+
+    private fun closeSettings() {
+        settingsPanel.visibility = View.GONE
+    }
+
+    private fun updateDataStatus() {
+        if (!::dataStatusText.isInitialized) return
+        val db = File(filesDir, "israel_directory.db")
+        val mapF = File(filesDir, "israel_map.pmtiles")
+        fun mb(f: File) = String.format(Locale.US, "%.0f מ״ב", f.length() / 1048576.0)
+        dataStatusText.text = buildString {
+            append("מסד נתונים: "); append(if (db.exists()) "מותקן (${mb(db)})" else "לא מותקן")
+            append("   ·   ")
+            append("מפה: "); append(if (mapF.exists()) "מותקנת (${mb(mapF)})" else "לא מותקנת")
+        }
+    }
+
+    /** The ONLY place downloads start - user tapped it in settings. */
+    private fun startDownload() {
+        if (downloading) return
+        downloading = true
+        val progressRow = downloadProgressBar.tag as View
+        progressRow.visibility = View.VISIBLE
         lifecycleScope.launch {
             val release = DataDownloader.latestRelease()
             if (release == null) {
-                downloadProgress.visibility = View.GONE
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("PocketIL")
-                    .setMessage("לא נמצא קובץ נתונים להורדה. בדקו חיבור ונסו שוב.")
-                    .setPositiveButton("אישור", null)
-                    .show()
+                downloading = false
+                progressRow.visibility = View.GONE
+                Toast.makeText(this@MainActivity,
+                    "לא נמצא קובץ נתונים להורדה. בדקו חיבור ונסו שוב.", Toast.LENGTH_LONG).show()
                 return@launch
             }
             var ok = true
-            for (name in needed) {
+            for (name in listOf("israel_directory.db", "israel_map.pmtiles")) {
+                if (File(filesDir, name).exists()) continue
                 val url = release.files[name] ?: continue
-                ok = ok && DataDownloader.download(this@MainActivity, url, name) { }
+                val label = if (name.endsWith(".db")) "מסד הנתונים" else "קובץ המפה"
+                ok = ok && DataDownloader.download(this@MainActivity, url, name) { pct ->
+                    runOnUiThread {
+                        downloadProgressBar.progress = pct
+                        downloadProgressText.text = "מוריד $label: $pct%"
+                    }
+                }
             }
-            downloadProgress.visibility = View.GONE
-            if (ok) directory.open()
+            downloading = false
+            progressRow.visibility = View.GONE
+            if (ok) {
+                directory.open()
+                map?.let { applyMapStyle(it) }
+                downloadPromptCard.visibility = View.GONE
+                Toast.makeText(this@MainActivity, "הנתונים הורדו בהצלחה", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this@MainActivity, "ההורדה נכשלה, נסו שוב", Toast.LENGTH_LONG).show()
+            }
+            updateDataStatus()
         }
+    }
+
+    private fun deleteData() {
+        directory.close()
+        File(filesDir, "israel_directory.db").delete()
+        File(filesDir, "israel_map.pmtiles").delete()
+        updateDataStatus()
+        checkDataFiles()
+        Toast.makeText(this, "הנתונים נמחקו", Toast.LENGTH_SHORT).show()
+    }
+
+    /** Copies a user-picked file into filesDir - fully offline, no download. */
+    private fun importDataFile(uri: Uri, name: String) {
+        centerProgress.visibility = View.VISIBLE
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    if (name == "israel_directory.db") directory.close()
+                    val copied = contentResolver.openInputStream(uri)?.use { input ->
+                        val tmp = File(filesDir, "$name.part")
+                        tmp.outputStream().use { output -> input.copyTo(output) }
+                        tmp.renameTo(File(filesDir, name))
+                    }
+                    copied != null
+                } catch (_: Exception) { false }
+            }
+            centerProgress.visibility = View.GONE
+            if (ok) {
+                if (name == "israel_directory.db") directory.open()
+                else map?.let { applyMapStyle(it) }
+                downloadPromptCard.visibility = View.GONE
+                Toast.makeText(this@MainActivity, "הקובץ יובא בהצלחה", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this@MainActivity, "ייבוא הקובץ נכשל", Toast.LENGTH_LONG).show()
+            }
+            updateDataStatus()
+        }
+    }
+
+    // ---- About: developer, star request, licenses ------------------------------
+
+    private fun showAbout() {
+        val profileUrl = "https://mitmachim.top/user/%D7%94%D7%91%D7%A8%D7%99%D7%A1%D7%A7%D7%A2%D7%A8-%D7%A8%D7%91"
+        val repoUrl = "https://github.com/jcool-j/PocketIL"
+        val devLine = "פותח באהבה לקהילת מתמחים טופ, ע״י @הבריסקער-רב"
+        val starLine = "אם אהבתם תנו לי כוכב בגיטהאב, זה יעזור לי להמשיך!"
+        val licenses = "רישיונות ותודות:\n" +
+            "• נתוני המפה: © OpenStreetMap contributors, רישיון ODbL\n" +
+            "• אריחי המפה: © OpenMapTiles, רישיון CC-BY 4.0\n" +
+            "• מאגר העסקים: Overture Maps Foundation, רישיון CDLA-Permissive 2.0\n" +
+            "• נתוני data.gov.il: רישיון הנתונים הפתוחים של ממשלת ישראל\n" +
+            "• גופן Heebo וגופני Noto Sans: SIL Open Font License 1.1\n" +
+            "• האייקונים: Material Icons, רישיון Apache 2.0\n" +
+            "• מנוע המפה: MapLibre GL Native, רישיון BSD\n" +
+            "• האפליקציה: קוד פתוח, רישיון MIT"
+        val full = "$devLine\n$starLine\n\n$licenses"
+        val text = SpannableString(full)
+        link(text, full, "@הבריסקער-רב", profileUrl)
+        link(text, full, "תנו לי כוכב בגיטהאב", repoUrl)
+        val view = TextView(this).apply {
+            this.text = text
+            typeface = fontRegular
+            textSize = 15f
+            setTextColor(textPrimary)
+            textDirection = View.TEXT_DIRECTION_RTL
+            movementMethod = LinkMovementMethod.getInstance()
+            setPadding(dp(24), dp(16), dp(24), dp(8))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("אודות PocketIL")
+            .setView(view)
+            .setPositiveButton("סגור", null)
+            .show()
+    }
+
+    private fun link(text: SpannableString, full: String, anchor: String, url: String) {
+        val i = full.indexOf(anchor)
+        if (i >= 0) text.setSpan(URLSpan(url), i, i + anchor.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 
     // ---- Helpers & lifecycle --------------------------------------------------
@@ -610,6 +865,12 @@ class MainActivity : ComponentActivity(), LocationListener {
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (settingsPanel.visibility == View.VISIBLE) closeSettings()
+        else super.onBackPressed()
+    }
 
     override fun onStart() { super.onStart(); mapView.onStart() }
     override fun onResume() { super.onResume(); mapView.onResume() }

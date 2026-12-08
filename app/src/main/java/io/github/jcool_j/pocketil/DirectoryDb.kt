@@ -13,6 +13,7 @@ data class Place(
     val city: String?,
     val street: String?,
     val phone: String?,
+    val openingHours: String?,
     val lat: Double,
     val lon: Double,
     val distanceMeters: Double,
@@ -44,7 +45,7 @@ class DirectoryDb(context: Context) {
         if (fts.isEmpty()) return emptyList()
         val out = mutableListOf<Place>()
         d.rawQuery(
-            """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.lat, p.lon
+            """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon
                FROM places_fts JOIN places p ON p.id = places_fts.rowid
                WHERE places_fts MATCH ?
                LIMIT 200""", arrayOf(fts)
@@ -63,7 +64,7 @@ class DirectoryDb(context: Context) {
         val dLon = radiusMeters / (111_320.0 * cos(Math.toRadians(lat)).coerceAtLeast(0.01))
         val out = mutableListOf<Place>()
         d.rawQuery(
-            """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.lat, p.lon
+            """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon
                FROM places_rtree r JOIN places p ON p.id = r.id
                WHERE r.min_lat >= ? AND r.max_lat <= ? AND r.min_lon >= ? AND r.max_lon <= ?
                LIMIT 500""",
@@ -77,11 +78,12 @@ class DirectoryDb(context: Context) {
     }
 
     private fun readPlace(c: android.database.Cursor, lat: Double, lon: Double): Place {
-        val plat = c.getDouble(6); val plon = c.getDouble(7)
+        val plat = c.getDouble(7); val plon = c.getDouble(8)
         return Place(
             id = c.getLong(0), name = c.getString(1),
             category = c.getString(2), city = c.getString(3),
             street = c.getString(4), phone = c.getString(5),
+            openingHours = c.getString(6),
             lat = plat, lon = plon,
             distanceMeters = haversine(lat, lon, plat, plon),
         )
