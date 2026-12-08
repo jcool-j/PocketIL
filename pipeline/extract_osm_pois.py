@@ -41,10 +41,17 @@ class POIHandler(osmium.SimpleHandler):
 
     def area(self, a):
         try:
-            c = a.centroid()
+            ring = next(iter(a.outer_rings()), None)
+            if ring is None:
+                return
+            pts = [(n.lat, n.lon) for n in ring]
         except osmium.InvalidLocationError:
             return
-        self._emit(a.tags, "area", a.id, c.lat, c.lon)
+        if not pts:
+            return
+        lat = sum(p[0] for p in pts) / len(pts)
+        lon = sum(p[1] for p in pts) / len(pts)
+        self._emit(a.tags, "area", a.id, lat, lon)
 
 
 def main() -> None:
