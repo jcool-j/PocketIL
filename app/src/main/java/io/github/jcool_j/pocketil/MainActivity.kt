@@ -828,6 +828,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             "• אריחי המפה: © OpenMapTiles, רישיון CC-BY 4.0\n" +
             "• מאגר העסקים: Overture Maps Foundation, רישיון CDLA-Permissive 2.0\n" +
             "• נתוני data.gov.il: רישיון הנתונים הפתוחים של ממשלת ישראל\n" +
+            "• שעות פתיחה של רשתות: AllThePlaces, רישיון CC0\n" +
             "• גופן Heebo וגופני Noto Sans: SIL Open Font License 1.1\n" +
             "• האייקונים: Material Icons, רישיון Apache 2.0\n" +
             "• מנוע המפה: MapLibre GL Native, רישיון BSD\n" +

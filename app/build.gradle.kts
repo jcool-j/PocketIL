@@ -20,12 +20,30 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // Release signing: CI injects POCKETIL_KEYSTORE (+ passwords) from repo
+    // secrets. Without them the release build falls back to the debug key so
+    // local and CI builds never break.
+    signingConfigs {
+        create("release") {
+            val ksPath = System.getenv("POCKETIL_KEYSTORE")
+            if (!ksPath.isNullOrEmpty() && file(ksPath).exists()) {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("POCKETIL_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("POCKETIL_KEY_ALIAS") ?: "pocketil"
+                keyPassword = System.getenv("POCKETIL_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             // Speed & size: strip unused code/resources from the release APK.
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            val ksPath = System.getenv("POCKETIL_KEYSTORE")
+            signingConfig = if (!ksPath.isNullOrEmpty() && file(ksPath).exists())
+                signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
     }
 
