@@ -42,6 +42,12 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import io.github.jcool_j.pocketil.data.DirectoryDb
 import io.github.jcool_j.pocketil.data.Place
+import io.github.jcool_j.pocketil.location.LocationController
+import io.github.jcool_j.pocketil.ui.Fonts
+import io.github.jcool_j.pocketil.ui.Palette
+import io.github.jcool_j.pocketil.ui.dp
+import io.github.jcool_j.pocketil.ui.iconView
+import io.github.jcool_j.pocketil.ui.rounded
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
@@ -69,7 +75,7 @@ import java.util.Locale
  * UI font: Heebo (bundled). Map glyphs: Noto Sans (bundled ranges).
  * Icons: Material icons (Apache 2.0). No Google branding.
  */
-class MainActivity : ComponentActivity(), LocationListener {
+class MainActivity : ComponentActivity() {
 
     private lateinit var mapView: MapView
     private var map: MapLibreMap? = null
@@ -87,23 +93,18 @@ class MainActivity : ComponentActivity(), LocationListener {
     private lateinit var myLocationFab: FrameLayout
     private lateinit var directory: DirectoryDb
 
-    private lateinit var fontRegular: Typeface
-    private lateinit var fontMedium: Typeface
-    private lateinit var fontBold: Typeface
+    private lateinit var fonts: Fonts
 
     private var deviceLocation: LatLng? = null
     private val businessMarkers = mutableListOf<Marker>()
     private val markerPlaces = mutableMapOf<Long, Place>()
     private var shownBusiness: Place? = null
     private var downloading = false
-    private var locationManager: LocationManager? = null
     private var markerJob: Job? = null
     private var tapJob: Job? = null
     private var searchJob: Job? = null
 
-    private val googleBlue = Color.rgb(26, 115, 232)
-    private val textPrimary = Color.rgb(32, 33, 36)
-    private val textSecondary = Color.rgb(95, 99, 104)
+    private lateinit var locationController: LocationController
 
     private val importDbLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -129,9 +130,15 @@ class MainActivity : ComponentActivity(), LocationListener {
         MapLibre.getInstance(this)
         directory = DirectoryDb(this)
 
-        fontRegular = Typeface.createFromAsset(assets, "fonts/heebo_regular.ttf")
-        fontMedium = Typeface.createFromAsset(assets, "fonts/heebo_medium.ttf")
-        fontBold = Typeface.createFromAsset(assets, "fonts/heebo_bold.ttf")
+        fonts = Fonts(assets)
+        locationController = LocationController(this)
+        locationController.onLocationFix = {
+            deviceLocation = it
+            (myLocationFab.tag as? ImageView)?.setColorFilter(Palette.googleBlue)
+        }
+        locationController.onLastKnown = { loc ->
+            map?.moveCamera(CameraUpdateFactory.newLatLngZoom(loc, 14.0))
+        }
 
         val root = FrameLayout(this)
         mapView = MapView(this)
@@ -145,20 +152,20 @@ class MainActivity : ComponentActivity(), LocationListener {
             elevation = dp(4).toFloat()
             setPadding(dp(16), 0, dp(16), 0)
         }
-        searchBar.addView(iconView(R.drawable.ic_search_24, textSecondary))
+        searchBar.addView(iconView(R.drawable.ic_search_24, Palette.textSecondary))
         searchBox = EditText(this).apply {
             hint = "חפש עסק, כתובת או טלפון"
-            typeface = fontRegular
+            typeface = fonts.regular
             textSize = 16f
-            setTextColor(textPrimary)
-            setHintTextColor(textSecondary)
+            setTextColor(Palette.textPrimary)
+            setHintTextColor(Palette.textSecondary)
             setSingleLine()
             background = null
             textDirection = View.TEXT_DIRECTION_RTL
             setPadding(dp(12), 0, dp(12), 0)
         }
         searchBar.addView(searchBox, LinearLayout.LayoutParams(0, dp(52), 1f))
-        val settingsButton = iconView(R.drawable.ic_settings_24, textSecondary).apply {
+        val settingsButton = iconView(R.drawable.ic_settings_24, Palette.textSecondary).apply {
             setOnClickListener { openSettings() }
         }
         searchBar.addView(settingsButton)
@@ -181,7 +188,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         myLocationFab = FrameLayout(this).apply {
             background = rounded(Color.WHITE, 28f)
             elevation = dp(4).toFloat()
-            val iv = iconView(R.drawable.ic_my_location_24, textSecondary)
+            val iv = iconView(R.drawable.ic_my_location_24, Palette.textSecondary)
             addView(iv, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
             tag = iv
             setOnClickListener { goToMyLocation() }
@@ -219,53 +226,16 @@ class MainActivity : ComponentActivity(), LocationListener {
         setupMap()
         setupSearch()
         checkDataFiles()
-        startLocationUpdates()
-    }
-
-    // ---- Icons & views ---------------------------------------------------------
-
-    private fun iconView(res: Int, tint: Int, sizeDp: Int = 24): ImageView =
-        ImageView(this).apply {
-            setImageResource(res)
-            setColorFilter(tint)
-            layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
-        }
-
-    // ---- GPS -----------------------------------------------------------------
-
-    @SuppressLint("MissingPermission")
-    private fun startLocationUpdates() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
-            != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this,
-                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 1)
-            return
-        }
-        val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        locationManager = lm
-        for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
-            lm.getLastKnownLocation(provider)?.let {
-                if (deviceLocation == null) deviceLocation = LatLng(it.latitude, it.longitude)
-            }
-            try { lm.requestLocationUpdates(provider, 10_000L, 10f, this) } catch (_: Exception) {}
-        }
-        deviceLocation?.let { loc ->
-            map?.moveCamera(CameraUpdateFactory.newLatLngZoom(loc, 14.0))
-        }
-    }
-
-    override fun onLocationChanged(location: Location) {
-        deviceLocation = LatLng(location.latitude, location.longitude)
-        (myLocationFab.tag as? ImageView)?.setColorFilter(googleBlue)
+        locationController.start()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startLocationUpdates()
+        locationController.onRequestPermissionsResult(grantResults)
     }
 
     private fun goToMyLocation() {
-        val loc = deviceLocation
+        val loc = locationController.deviceLocation
         if (loc == null) {
             Toast.makeText(this, "המיקום עדיין לא זמין", Toast.LENGTH_SHORT).show()
             return
@@ -275,7 +245,7 @@ class MainActivity : ComponentActivity(), LocationListener {
 
     /** Reference point for distance ordering: device GPS, falling back to map center. */
     private fun refPoint(): LatLng =
-        deviceLocation ?: map?.cameraPosition?.target ?: LatLng(31.5, 34.9)
+        locationController.deviceLocation ?: map?.cameraPosition?.target ?: LatLng(31.5, 34.9)
 
     // ---- Map -----------------------------------------------------------------
 
@@ -464,8 +434,8 @@ class MainActivity : ComponentActivity(), LocationListener {
         if (header != null) {
             resultsList.addView(TextView(this).apply {
                 text = header
-                typeface = fontBold
-                setTextColor(textPrimary)
+                typeface = fonts.bold
+                setTextColor(Palette.textPrimary)
                 setPadding(dp(16), dp(12), dp(16), dp(4))
                 textDirection = View.TEXT_DIRECTION_RTL
             })
@@ -481,8 +451,8 @@ class MainActivity : ComponentActivity(), LocationListener {
                     ).joinToString(" · ")
                     if (sub.isNotBlank()) append("\n$sub")
                 }
-                typeface = fontRegular
-                setTextColor(textPrimary)
+                typeface = fonts.regular
+                setTextColor(Palette.textPrimary)
                 setPadding(dp(16), dp(10), dp(16), dp(10))
                 textDirection = View.TEXT_DIRECTION_RTL
                 setOnClickListener { showBusiness(p) }
@@ -505,16 +475,16 @@ class MainActivity : ComponentActivity(), LocationListener {
             elevation = dp(6).toFloat()
         }
         card.addView(TextView(this).apply {
-            textSize = 18f; typeface = fontBold; setTextColor(textPrimary)
+            textSize = 18f; typeface = fonts.bold; setTextColor(Palette.textPrimary)
             textDirection = View.TEXT_DIRECTION_RTL
         })
         card.addView(TextView(this).apply {
-            textSize = 14f; typeface = fontRegular; setTextColor(textSecondary)
+            textSize = 14f; typeface = fonts.regular; setTextColor(Palette.textSecondary)
             textDirection = View.TEXT_DIRECTION_RTL
         })
         // Opening hours row (hidden when the business has none in the data)
         card.addView(TextView(this).apply {
-            textSize = 13f; typeface = fontMedium; setTextColor(googleBlue)
+            textSize = 13f; typeface = fonts.medium; setTextColor(Palette.googleBlue)
             textDirection = View.TEXT_DIRECTION_RTL
             setPadding(0, dp(4), 0, 0)
         })
@@ -533,18 +503,18 @@ class MainActivity : ComponentActivity(), LocationListener {
         TextView(this).apply {
             text = label
             gravity = Gravity.CENTER
-            typeface = fontMedium
+            typeface = fonts.medium
             if (filled) {
                 setTextColor(Color.WHITE)
-                background = rounded(googleBlue, 24f)
+                background = rounded(Palette.googleBlue, 24f)
                 compoundDrawableTintList = ColorStateList.valueOf(Color.WHITE)
             } else {
-                setTextColor(googleBlue)
-                background = rounded(googleBlue, 24f).apply {
+                setTextColor(Palette.googleBlue)
+                background = rounded(Palette.googleBlue, 24f).apply {
                     setColor(Color.WHITE)
-                    setStroke(dp(1), googleBlue)
+                    setStroke(dp(1), Palette.googleBlue)
                 }
-                compoundDrawableTintList = ColorStateList.valueOf(googleBlue)
+                compoundDrawableTintList = ColorStateList.valueOf(Palette.googleBlue)
             }
             setCompoundDrawablesRelativeWithIntrinsicBounds(iconRes, 0, 0, 0)
             compoundDrawablePadding = dp(8)
@@ -616,12 +586,12 @@ class MainActivity : ComponentActivity(), LocationListener {
         }
         card.addView(TextView(this).apply {
             text = "ברוכים הבאים ל-PocketIL"
-            textSize = 17f; typeface = fontBold; setTextColor(textPrimary)
+            textSize = 17f; typeface = fonts.bold; setTextColor(Palette.textPrimary)
             textDirection = View.TEXT_DIRECTION_RTL
         })
         card.addView(TextView(this).apply {
             text = "לשימוש באפליקציה צריך להוריד פעם אחת את קבצי הנתונים (מסד עסקים + מפה), או לייבא אותם מהמכשיר. ההורדה מתבצעת רק בבחירתך, ממסך ההגדרות."
-            textSize = 14f; typeface = fontRegular; setTextColor(textSecondary)
+            textSize = 14f; typeface = fonts.regular; setTextColor(Palette.textSecondary)
             textDirection = View.TEXT_DIRECTION_RTL
             setPadding(0, dp(4), 0, 0)
         })
@@ -629,8 +599,8 @@ class MainActivity : ComponentActivity(), LocationListener {
             text = "פתיחת ההגדרות"
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            typeface = fontMedium
-            background = rounded(googleBlue, 24f)
+            typeface = fonts.medium
+            background = rounded(Palette.googleBlue, 24f)
             setOnClickListener {
                 downloadPromptCard.visibility = View.GONE
                 openSettings()
@@ -655,13 +625,13 @@ class MainActivity : ComponentActivity(), LocationListener {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16), dp(48), dp(16), dp(12))
         }
-        val back = iconView(R.drawable.ic_close_24, textSecondary).apply {
+        val back = iconView(R.drawable.ic_close_24, Palette.textSecondary).apply {
             setOnClickListener { closeSettings() }
         }
         header.addView(back)
         header.addView(TextView(this).apply {
             text = "הגדרות"
-            textSize = 20f; typeface = fontBold; setTextColor(textPrimary)
+            textSize = 20f; typeface = fonts.bold; setTextColor(Palette.textPrimary)
             setPadding(dp(16), 0, 0, 0)
         })
         panel.addView(header)
@@ -678,7 +648,7 @@ class MainActivity : ComponentActivity(), LocationListener {
 
     private fun sectionTitle(text: String): TextView = TextView(this).apply {
         this.text = text
-        textSize = 14f; typeface = fontBold; setTextColor(googleBlue)
+        textSize = 14f; typeface = fonts.bold; setTextColor(Palette.googleBlue)
         setPadding(0, dp(20), 0, dp(8))
         textDirection = View.TEXT_DIRECTION_RTL
     }
@@ -691,20 +661,20 @@ class MainActivity : ComponentActivity(), LocationListener {
             textDirection = View.TEXT_DIRECTION_RTL
             setOnClickListener { onTap() }
         }
-        row.addView(iconView(iconRes, textSecondary))
+        row.addView(iconView(iconRes, Palette.textSecondary))
         val texts = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), 0, 0, 0)
         }
         texts.addView(TextView(this).apply {
             this.text = title
-            textSize = 16f; typeface = fontMedium; setTextColor(textPrimary)
+            textSize = 16f; typeface = fonts.medium; setTextColor(Palette.textPrimary)
             textDirection = View.TEXT_DIRECTION_RTL
         })
         if (subtitle != null) {
             texts.addView(TextView(this).apply {
                 this.text = subtitle
-                textSize = 13f; typeface = fontRegular; setTextColor(textSecondary)
+                textSize = 13f; typeface = fonts.regular; setTextColor(Palette.textSecondary)
                 textDirection = View.TEXT_DIRECTION_RTL
             })
         }
@@ -717,7 +687,7 @@ class MainActivity : ComponentActivity(), LocationListener {
 
         settingsContent.addView(sectionTitle("נתונים ומפות"))
         dataStatusText = TextView(this).apply {
-            textSize = 13f; typeface = fontRegular; setTextColor(textSecondary)
+            textSize = 13f; typeface = fonts.regular; setTextColor(Palette.textSecondary)
             textDirection = View.TEXT_DIRECTION_RTL
             setPadding(0, 0, 0, dp(4))
         }
@@ -735,7 +705,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         downloadProgressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
         progressRow.addView(downloadProgressBar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         downloadProgressText = TextView(this).apply {
-            textSize = 13f; typeface = fontRegular; setTextColor(textSecondary)
+            textSize = 13f; typeface = fonts.regular; setTextColor(Palette.textSecondary)
             textDirection = View.TEXT_DIRECTION_RTL
         }
         progressRow.addView(downloadProgressText)
@@ -927,9 +897,9 @@ class MainActivity : ComponentActivity(), LocationListener {
         link(text, full, "תנו לי כוכב בגיטהאב", repoUrl)
         val view = TextView(this).apply {
             this.text = text
-            typeface = fontRegular
+            typeface = fonts.regular
             textSize = 15f
-            setTextColor(textPrimary)
+            setTextColor(Palette.textPrimary)
             textDirection = View.TEXT_DIRECTION_RTL
             movementMethod = LinkMovementMethod.getInstance()
             setPadding(dp(24), dp(16), dp(24), dp(8))
@@ -965,14 +935,13 @@ class MainActivity : ComponentActivity(), LocationListener {
     override fun onResume() {
         super.onResume()
         mapView.onResume()
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
-            == PackageManager.PERMISSION_GRANTED) startLocationUpdates()
+        if (locationController.hasPermission) locationController.start()
     }
 
     override fun onPause() {
         super.onPause()
         mapView.onPause()
-        locationManager?.removeUpdates(this)
+        locationController.stop()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
