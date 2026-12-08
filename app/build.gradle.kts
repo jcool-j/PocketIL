@@ -72,3 +72,6 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
+
+// Note: PKCS12 keystores use one password for both store and key, so the
+// KEYSTORE_PASSWORD and KEY_PASSWORD repo secrets hold the same value.
