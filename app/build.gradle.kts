@@ -39,7 +39,7 @@ android {
 dependencies {
     // MapLibre GL Native - renders the offline israel_map.pmtiles vector map
     implementation("org.maplibre.gl:android-sdk:11.5.2")
-    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 }

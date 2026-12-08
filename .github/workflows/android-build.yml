@@ -1,0 +1,46 @@
+name: Android build
+
+on:
+  push:
+    paths:
+      - 'app/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/android-build.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Build APKs
+        run: gradle :app:assembleRelease :app:assembleDebug --no-daemon
+
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pocketil-apks
+          path: app/build/outputs/apk/**/*.apk
+
+      - name: Publish app-latest release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view app-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create app-latest --repo "$GITHUB_REPOSITORY" --title "PocketIL app (latest build)" --notes "Automated APK build from main. Data files ship in the data-* releases." --prerelease
+          for apk in app/build/outputs/apk/release/*.apk app/build/outputs/apk/debug/*.apk; do
+            [ -f "$apk" ] && gh release upload app-latest "$apk" --repo "$GITHUB_REPOSITORY" --clobber
+          done

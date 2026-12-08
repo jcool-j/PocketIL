@@ -2,9 +2,11 @@ package io.github.jcool_j.pocketil
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -26,10 +28,9 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
+import androidx.activity.ComponentActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import android.app.Activity
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import org.maplibre.android.MapLibre
@@ -49,9 +50,11 @@ import java.util.Locale
  * - Tap a business marker or search result: bottom card with navigate / call
  * - Tap anywhere on the map: info about that point + nearby businesses list
  *
+ * App language is Hebrew (RTL) regardless of the device locale.
+ * UI font: Heebo (bundled). Map label glyphs: Noto Sans (bundled ranges).
  * Offline data lives in filesDir: israel_map.pmtiles + israel_directory.db.
  */
-class MainActivity : Activity(), LocationListener {
+class MainActivity : ComponentActivity(), LocationListener {
 
     private lateinit var mapView: MapView
     private var map: MapLibreMap? = null
@@ -62,15 +65,33 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var downloadProgress: ProgressBar
     private lateinit var directory: DirectoryDb
 
+    private lateinit var fontRegular: Typeface
+    private lateinit var fontMedium: Typeface
+    private lateinit var fontBold: Typeface
+
     private var deviceLocation: LatLng? = null
     private val businessMarkers = mutableListOf<Marker>()
     private val markerPlaces = mutableMapOf<Long, Place>()
     private var shownBusiness: Place? = null
 
+    /** Force Hebrew + RTL as the app's language, whatever the device locale is. */
+    override fun attachBaseContext(newBase: Context) {
+        val hebrew = Locale("he", "IL")
+        Locale.setDefault(hebrew)
+        val config = Configuration(newBase.resources.configuration)
+        config.setLocale(hebrew)
+        config.setLayoutDirection(hebrew)
+        super.attachBaseContext(newBase.createConfigurationContext(config))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         MapLibre.getInstance(this)
         directory = DirectoryDb(this)
+
+        fontRegular = Typeface.createFromAsset(assets, "fonts/heebo_regular.ttf")
+        fontMedium = Typeface.createFromAsset(assets, "fonts/heebo_medium.ttf")
+        fontBold = Typeface.createFromAsset(assets, "fonts/heebo_bold.ttf")
 
         val root = FrameLayout(this)
         mapView = MapView(this)
@@ -79,6 +100,7 @@ class MainActivity : Activity(), LocationListener {
         // Floating search bar (top, rounded white card) - Google Maps style
         searchBox = EditText(this).apply {
             hint = "חפש עסק, כתובת או טלפון"
+            typeface = fontRegular
             setSingleLine()
             textDirection = View.TEXT_DIRECTION_RTL
             setPadding(dp(16), 0, dp(16), 0)
@@ -110,6 +132,7 @@ class MainActivity : Activity(), LocationListener {
         root.addView(downloadProgress, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
 
         setContentView(root)
+        window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
         mapView.onCreate(savedInstanceState)
         setupMap()
         setupSearch()
@@ -158,12 +181,13 @@ class MainActivity : Activity(), LocationListener {
         mapView.getMapAsync { m ->
             map = m
             // TODO(verify): PMTiles-from-file support on MapLibre Android; fall back
-            // to converting to MBTiles in the pipeline if unsupported. Hebrew glyphs
-            // ship in app assets with the map styling task.
+            // to converting to MBTiles in the pipeline if unsupported. Noto Sans
+            // glyph ranges (incl. Hebrew) ship in app assets for offline labels.
             val pmtiles = File(filesDir, "israel_map.pmtiles")
             val styleJson = """
             {
               "version": 8,
+              "glyphs": "asset://glyphs/{fontstack}/{range}.pbf",
               "sources": {
                 "israel": { "type": "vector", "url": "pmtiles://${pmtiles.absolutePath}" }
               },
@@ -260,7 +284,7 @@ class MainActivity : Activity(), LocationListener {
         if (header != null) {
             resultsList.addView(TextView(this).apply {
                 text = header
-                setTypeface(typeface, Typeface.BOLD)
+                typeface = fontBold
                 setPadding(dp(16), dp(12), dp(16), dp(4))
                 textDirection = View.TEXT_DIRECTION_RTL
             })
@@ -276,6 +300,7 @@ class MainActivity : Activity(), LocationListener {
                     ).joinToString(" · ")
                     if (sub.isNotBlank()) append("\n$sub")
                 }
+                typeface = fontRegular
                 setPadding(dp(16), dp(10), dp(16), dp(10))
                 textDirection = View.TEXT_DIRECTION_RTL
                 setOnClickListener { showBusiness(p) }
@@ -298,11 +323,11 @@ class MainActivity : Activity(), LocationListener {
             elevation = dp(6).toFloat()
         }
         card.addView(TextView(this).apply {
-            textSize = 18f; setTypeface(typeface, Typeface.BOLD)
+            textSize = 18f; typeface = fontBold
             textDirection = View.TEXT_DIRECTION_RTL
         })
         card.addView(TextView(this).apply {
-            textSize = 14f; setTextColor(Color.DKGRAY)
+            textSize = 14f; typeface = fontRegular; setTextColor(Color.DKGRAY)
             textDirection = View.TEXT_DIRECTION_RTL
         })
         val buttons = LinearLayout(this).apply {
@@ -320,7 +345,7 @@ class MainActivity : Activity(), LocationListener {
             text = label
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            setTypeface(typeface, Typeface.BOLD)
+            typeface = fontMedium
             background = rounded(Color.rgb(26, 115, 232), 24f) // Google blue
             val lp = LinearLayout.LayoutParams(0, dp(44), 1f)
             lp.setMargins(dp(6), dp(10), dp(6), 0)
@@ -365,9 +390,9 @@ class MainActivity : Activity(), LocationListener {
     // ---- Offline data download (first launch, Wi-Fi) --------------------------
 
     private fun ensureDataFiles() {
-        val dbFile = File(filesDir, "israel_directory.db")
-        val mapFile = File(filesDir, "israel_map.pmtiles")
-        if (dbFile.exists() && mapFile.exists()) {
+        val needed = listOf("israel_directory.db", "israel_map.pmtiles")
+            .filter { !File(filesDir, it).exists() }
+        if (needed.isEmpty()) {
             directory.open()
             return
         }
@@ -384,7 +409,7 @@ class MainActivity : Activity(), LocationListener {
                 return@launch
             }
             var ok = true
-            for (name in listOf("israel_directory.db", "israel_map.pmtiles")) {
+            for (name in needed) {
                 val url = release.files[name] ?: continue
                 ok = ok && DataDownloader.download(this@MainActivity, url, name) { }
             }

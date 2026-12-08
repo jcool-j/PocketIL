@@ -45,7 +45,7 @@ class DirectoryDb(context: Context) {
         val out = mutableListOf<Place>()
         d.rawQuery(
             """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.lat, p.lon
-               FROM places_fts f JOIN places p ON p.id = f.rowid
+               FROM places_fts JOIN places p ON p.id = places_fts.rowid
                WHERE places_fts MATCH ?
                LIMIT 200""", arrayOf(fts)
         ).use { c ->
