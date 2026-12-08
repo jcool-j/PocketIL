@@ -46,6 +46,9 @@ import io.github.jcool_j.pocketil.location.LocationController
 import io.github.jcool_j.pocketil.map.MapController
 import io.github.jcool_j.pocketil.map.MapStyleManager
 import io.github.jcool_j.pocketil.map.MarkerManager
+import io.github.jcool_j.pocketil.places.PlaceCardController
+import io.github.jcool_j.pocketil.search.SearchController
+import io.github.jcool_j.pocketil.ui.ResultsListView
 import io.github.jcool_j.pocketil.ui.Fonts
 import io.github.jcool_j.pocketil.ui.Palette
 import io.github.jcool_j.pocketil.ui.dp
@@ -84,7 +87,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var searchBox: EditText
     private lateinit var resultsScroll: ScrollView
     private lateinit var resultsList: LinearLayout
-    private lateinit var businessCard: LinearLayout
     private lateinit var centerProgress: ProgressBar
     private lateinit var downloadPromptCard: LinearLayout
     private lateinit var settingsPanel: LinearLayout
@@ -98,14 +100,15 @@ class MainActivity : ComponentActivity() {
     private lateinit var fonts: Fonts
 
     private var deviceLocation: LatLng? = null
-    private var shownBusiness: Place? = null
     private var downloading = false
-    private var searchJob: Job? = null
 
     private lateinit var locationController: LocationController
     private lateinit var styleManager: MapStyleManager
     private lateinit var markerManager: MarkerManager
     private lateinit var mapController: MapController
+    private lateinit var resultsView: ResultsListView
+    private lateinit var searchController: SearchController
+    private lateinit var placeCard: PlaceCardController
 
     private val importDbLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -199,9 +202,10 @@ class MainActivity : ComponentActivity() {
         })
 
         // ---- Business card
-        businessCard = buildBusinessCard()
-        businessCard.visibility = View.GONE
-        root.addView(businessCard, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply {
+        placeCard = PlaceCardController(this, fonts)
+        placeCard.buildView()
+        placeCard.card.visibility = View.GONE
+        root.addView(placeCard.card, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply {
             setMargins(dp(12), 0, dp(12), dp(24))
         })
 
@@ -225,22 +229,23 @@ class MainActivity : ComponentActivity() {
         markerManager = MarkerManager()
         mapController = MapController(this, lifecycleScope, mapView, directory,
             styleManager, markerManager, locationController)
-        mapController.onPlaceSelected = { showBusiness(it) }
-        mapController.onPointSelected = { point ->
-            shownBusiness = null
-            (businessCard.getChildAt(0) as TextView).text = "נקודה במפה"
-            (businessCard.getChildAt(1) as TextView).text = String.format(
-                Locale.US, "%.5f, %.5f", point.latitude, point.longitude)
-            (businessCard.getChildAt(2) as TextView).visibility = View.GONE
-            businessCard.visibility = View.VISIBLE
+        resultsView = ResultsListView(resultsScroll, resultsList, fonts)
+        resultsView.onPlaceSelected = { placeCard.showPlace(it) }
+        searchController = SearchController(lifecycleScope, directory,
+            refPoint = { mapController.refPoint() }, resultsView = resultsView)
+        placeCard.onFocusPlace = { pl ->
+            mapController.centerOn(LatLng(pl.lat, pl.lon), 16.0, animate = true)
         }
-        mapController.onAreaResults = { header, places -> showResults(header, places) }
+        placeCard.onShown = { resultsView.hide() }
+        mapController.onPlaceSelected = { placeCard.showPlace(it) }
+        mapController.onPointSelected = { point -> placeCard.showPoint(point) }
+        mapController.onAreaResults = { header, places -> resultsView.show(header, places) }
 
         setContentView(root)
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
         mapView.onCreate(savedInstanceState)
         mapController.setup()
-        setupSearch()
+        searchController.attach(searchBox)
         checkDataFiles()
         locationController.start()
     }
@@ -248,166 +253,6 @@ class MainActivity : ComponentActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         locationController.onRequestPermissionsResult(grantResults)
-    }
-
-    // ---- Search --------------------------------------------------------------
-
-    private fun setupSearch() {
-        searchBox.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable) {
-                val q = s.toString()
-                if (q.length < 2 || !directory.isReady) { hideResults(); return }
-                val ref = refPoint()
-                searchJob?.cancel()
-                searchJob = lifecycleScope.launch {
-                    val res = withContext(Dispatchers.IO) {
-                        directory.search(q, ref.latitude, ref.longitude)
-                    }
-                    if (isActive) showResults(null, res)
-                }
-            }
-        })
-    }
-
-    private fun showResults(header: String?, places: List<Place>) {
-        resultsList.removeAllViews()
-        if (places.isEmpty()) { hideResults(); return }
-        resultsScroll.visibility = View.VISIBLE
-        if (header != null) {
-            resultsList.addView(TextView(this).apply {
-                text = header
-                typeface = fonts.bold
-                setTextColor(Palette.textPrimary)
-                setPadding(dp(16), dp(12), dp(16), dp(4))
-                textDirection = View.TEXT_DIRECTION_RTL
-            })
-        }
-        for (p in places) {
-            resultsList.addView(TextView(this).apply {
-                text = buildString {
-                    append(p.name)
-                    val sub = listOfNotNull(
-                        p.street?.takeIf { it.isNotBlank() } ?: p.city?.takeIf { it.isNotBlank() },
-                        if (p.distanceMeters < 1000) "${p.distanceMeters.toInt()} מ׳"
-                        else String.format(Locale.US, "%.1f ק״מ", p.distanceMeters / 1000),
-                    ).joinToString(" · ")
-                    if (sub.isNotBlank()) append("\n$sub")
-                }
-                typeface = fonts.regular
-                setTextColor(Palette.textPrimary)
-                setPadding(dp(16), dp(10), dp(16), dp(10))
-                textDirection = View.TEXT_DIRECTION_RTL
-                setOnClickListener { showBusiness(p) }
-            })
-        }
-    }
-
-    private fun hideResults() {
-        resultsList.removeAllViews()
-        resultsScroll.visibility = View.GONE
-    }
-
-    // ---- Business card: navigate or call --------------------------------------
-
-    private fun buildBusinessCard(): LinearLayout {
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(12), dp(16), dp(12))
-            background = rounded(Color.WHITE, 20f)
-            elevation = dp(6).toFloat()
-        }
-        card.addView(TextView(this).apply {
-            textSize = 18f; typeface = fonts.bold; setTextColor(Palette.textPrimary)
-            textDirection = View.TEXT_DIRECTION_RTL
-        })
-        card.addView(TextView(this).apply {
-            textSize = 14f; typeface = fonts.regular; setTextColor(Palette.textSecondary)
-            textDirection = View.TEXT_DIRECTION_RTL
-        })
-        // Opening hours row (hidden when the business has none in the data)
-        card.addView(TextView(this).apply {
-            textSize = 13f; typeface = fonts.medium; setTextColor(Palette.googleBlue)
-            textDirection = View.TEXT_DIRECTION_RTL
-            setPadding(0, dp(4), 0, 0)
-        })
-        val buttons = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        buttons.addView(actionButton("ניווט", R.drawable.ic_navigation_24, true) { p -> openNavigation(p) })
-        buttons.addView(actionButton("חיוג", R.drawable.ic_call_24, false) { p -> callBusiness(p) })
-        card.addView(buttons)
-        return card
-    }
-
-    /** Google-Maps style chip button: icon + label, filled or outlined. */
-    private fun actionButton(label: String, iconRes: Int, filled: Boolean, onTap: (Place) -> Unit): TextView =
-        TextView(this).apply {
-            text = label
-            gravity = Gravity.CENTER
-            typeface = fonts.medium
-            if (filled) {
-                setTextColor(Color.WHITE)
-                background = rounded(Palette.googleBlue, 24f)
-                compoundDrawableTintList = ColorStateList.valueOf(Color.WHITE)
-            } else {
-                setTextColor(Palette.googleBlue)
-                background = rounded(Palette.googleBlue, 24f).apply {
-                    setColor(Color.WHITE)
-                    setStroke(dp(1), Palette.googleBlue)
-                }
-                compoundDrawableTintList = ColorStateList.valueOf(Palette.googleBlue)
-            }
-            setCompoundDrawablesRelativeWithIntrinsicBounds(iconRes, 0, 0, 0)
-            compoundDrawablePadding = dp(8)
-            val lp = LinearLayout.LayoutParams(0, dp(44), 1f)
-            lp.setMargins(dp(6), dp(10), dp(6), 0)
-            layoutParams = lp
-            setOnClickListener { shownBusiness?.let(onTap) }
-        }
-
-    private fun showBusiness(p: Place) {
-        shownBusiness = p
-        hideResults()
-        (businessCard.getChildAt(0) as TextView).text = p.name
-        (businessCard.getChildAt(1) as TextView).text = listOfNotNull(
-            p.street?.takeIf { it.isNotBlank() },
-            p.city?.takeIf { it.isNotBlank() },
-            p.phone?.takeIf { it.isNotBlank() },
-        ).joinToString(" · ")
-        val hoursView = businessCard.getChildAt(2) as TextView
-        val hours = p.openingHours?.takeIf { it.isNotBlank() }
-        if (hours != null) {
-            hoursView.text = "שעות פתיחה: $hours"
-            hoursView.visibility = View.VISIBLE
-        } else {
-            hoursView.visibility = View.GONE
-        }
-        businessCard.visibility = View.VISIBLE
-        mapController.centerOn(LatLng(p.lat, p.lon), 16.0, animate = true)
-    }
-
-    /** Navigate: opens the user's installed navigation app (Waze/Google Maps). */
-    private fun openNavigation(p: Place) {
-        val uri = Uri.parse("geo:${p.lat},${p.lon}?q=${p.lat},${p.lon}(${Uri.encode(p.name)})")
-        startActivity(Intent(Intent.ACTION_VIEW, uri))
-    }
-
-    /** Call: dials the business. Direct call if CALL_PHONE granted, else dialer. */
-    private fun callBusiness(p: Place) {
-        val phone = p.phone?.takeIf { it.isNotBlank() } ?: run {
-            Toast.makeText(this, "אין מספר טלפון לעסק הזה", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val uri = Uri.parse("tel:$phone")
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE)
-            == PackageManager.PERMISSION_GRANTED) {
-            startActivity(Intent(Intent.ACTION_CALL, uri))
-        } else {
-            startActivity(Intent(Intent.ACTION_DIAL, uri))
-        }
     }
 
     // ---- Data files: check only, never auto-download ---------------------------
