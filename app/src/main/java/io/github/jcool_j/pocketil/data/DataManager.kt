@@ -10,6 +10,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+import java.util.zip.ZipFile
 
 /** Owns the offline data files: presence checks, download, import, validation,
  * replacement and deletion. Downloads NEVER start by themselves - startDownload
@@ -48,11 +49,14 @@ class DataManager(
     fun statusText(): String {
         val db = File(activity.filesDir, "israel_directory.db")
         val mapF = File(activity.filesDir, "israel_map.pmtiles")
+        val routing = File(activity.filesDir, "israel_routing")
         fun mb(f: File) = String.format(Locale.US, "%.0f מ״ב", f.length() / 1048576.0)
         return buildString {
             append("מסד נתונים: "); append(if (db.exists()) "מותקן (${mb(db)})" else "לא מותקן")
             append("   ·   ")
             append("מפה: "); append(if (mapF.exists()) "מותקנת (${mb(mapF)})" else "לא מותקנת")
+            append("   ·   ")
+            append("ניווט: "); append(if (File(routing, "properties").isFile) "מותקן" else "לא מותקן")
         }
     }
 
@@ -80,6 +84,25 @@ class DataManager(
                 if (!DataDownloader.download(activity, url, name) { pct ->
                     activity.runOnUiThread { onProgress?.invoke(true, label, pct) }
                 }) { ok = false; failure = "ההורדה של $label נכשלה"; break }
+            }
+            // Routing graph: part of the same one-tap download ("הכל בקובץ
+            // אחד"). Optional so the app still works against data releases
+            // that predate routing; it is unpacked on arrival.
+            if (ok && !File(activity.filesDir, "israel_routing/properties").isFile) {
+                val url = release.files["israel_routing.zip"]
+                if (url != null) {
+                    if (DataDownloader.download(activity, url, "israel_routing.zip") { pct ->
+                        activity.runOnUiThread { onProgress?.invoke(true, "נתוני הניווט", pct) }
+                    }) {
+                        val okUnzip = withContext(Dispatchers.IO) {
+                            unzipRouting(File(activity.filesDir, "israel_routing.zip"))
+                        }
+                        File(activity.filesDir, "israel_routing.zip").delete()
+                        if (!okUnzip) { ok = false; failure = "נתוני הניווט שהתקבלו פגומים" }
+                    } else {
+                        ok = false; failure = "ההורדה של נתוני הניווט נכשלה"
+                    }
+                }
             }
             // A short/truncated file must fail loudly here, never "download succeeded".
             if (ok) {
@@ -148,9 +171,41 @@ class DataManager(
         directory.close()
         File(activity.filesDir, "israel_directory.db").delete()
         File(activity.filesDir, "israel_map.pmtiles").delete()
+        File(activity.filesDir, "israel_routing.zip").delete()
+        File(activity.filesDir, "israel_routing").deleteRecursively()
         onStatusChanged?.invoke()
         checkFiles()
         Toast.makeText(activity, "הנתונים נמחקו", Toast.LENGTH_SHORT).show()
+    }
+
+    /** Unpacks israel_routing.zip into filesDir/israel_routing/ and validates
+     * the GraphHopper graph (the "properties" file must exist). A partial or
+     * hostile zip leaves no broken graph behind. */
+    private fun unzipRouting(zip: File): Boolean = try {
+        val dest = File(activity.filesDir, "israel_routing")
+        dest.deleteRecursively()
+        dest.mkdirs()
+        val canonical = dest.canonicalPath
+        ZipFile(zip).use { zf ->
+            val entries = zf.entries()
+            while (entries.hasMoreElements()) {
+                val e = entries.nextElement()
+                val out = File(dest, e.name)
+                if (!out.canonicalPath.startsWith(canonical)) return false  // zip-slip
+                if (e.isDirectory) {
+                    out.mkdirs()
+                } else {
+                    out.parentFile?.mkdirs()
+                    zf.getInputStream(e).use { input ->
+                        out.outputStream().use { input.copyTo(it) }
+                    }
+                }
+            }
+        }
+        File(dest, "properties").isFile
+    } catch (_: Exception) {
+        File(activity.filesDir, "israel_routing").deleteRecursively()
+        false
     }
 
     /** Integrity check for an imported/downloaded directory DB:

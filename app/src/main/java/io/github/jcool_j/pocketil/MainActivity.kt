@@ -1,5 +1,6 @@
 package io.github.jcool_j.pocketil
 
+import android.app.AlertDialog
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
@@ -24,6 +25,7 @@ import io.github.jcool_j.pocketil.location.LocationController
 import io.github.jcool_j.pocketil.map.MapController
 import io.github.jcool_j.pocketil.map.MapStyleManager
 import io.github.jcool_j.pocketil.map.MarkerManager
+import io.github.jcool_j.pocketil.nav.RoutingManager
 import io.github.jcool_j.pocketil.places.PlaceCardController
 import io.github.jcool_j.pocketil.search.SearchController
 import io.github.jcool_j.pocketil.ui.ResultsListView
@@ -36,6 +38,8 @@ import io.github.jcool_j.pocketil.ui.iconView
 import io.github.jcool_j.pocketil.ui.rounded
 import kotlinx.coroutines.launch
 import org.maplibre.android.MapLibre
+import org.maplibre.android.annotations.Polyline
+import org.maplibre.android.annotations.PolylineOptions
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapView
 import java.util.Locale
@@ -73,6 +77,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var searchController: SearchController
     private lateinit var placeCard: PlaceCardController
     private lateinit var dataManager: DataManager
+    private lateinit var routingManager: RoutingManager
+    private var routeLine: Polyline? = null
     private lateinit var settings: SettingsPanel
 
     private val importDbLauncher =
@@ -224,6 +230,12 @@ class MainActivity : ComponentActivity() {
             centerProgress.visibility = if (show) View.VISIBLE else View.GONE
         }
 
+        // In-app offline routing (nav/ package). The only MainActivity wiring:
+        // place-card "מסלול" tap -> route from the device location -> draw +
+        // summary dialog. DataManager unpacks the graph with the main download.
+        routingManager = RoutingManager(filesDir, lifecycleScope)
+        placeCard.onRouteTo = { place -> onRouteToPlace(place) }
+
         setContentView(root)
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
         mapView.onCreate(savedInstanceState)
@@ -253,7 +265,7 @@ class MainActivity : ComponentActivity() {
             textDirection = View.TEXT_DIRECTION_RTL
         })
         card.addView(TextView(this).apply {
-            text = "לשימוש באפליקציה צריך להוריד פעם אחת את קבצי הנתונים (מסד עסקים + מפה), או לייבא אותם מהמכשיר. ההורדה מתבצעת רק בבחירתך, ממסך ההגדרות."
+            text = "לשימוש באפליקציה צריך להוריד פעם אחת את קבצי הנתונים (מסד עסקים + מפה + ניווט), או לייבא אותם מהמכשיר. ההורדה מתבצעת רק בבחירתך, ממסך ההגדרות."
             textSize = 14f; typeface = fonts.regular; setTextColor(Palette.textSecondary)
             textDirection = View.TEXT_DIRECTION_RTL
             setPadding(0, dp(4), 0, 0)
@@ -273,6 +285,43 @@ class MainActivity : ComponentActivity() {
             setMargins(0, dp(10), 0, 0)
         })
         return card
+    }
+
+    // ---- In-app routing (nav/) -----------------------------------------------
+
+    private fun onRouteToPlace(place: io.github.jcool_j.pocketil.data.Place) {
+        val from = locationController.deviceLocation
+        if (from == null) {
+            android.widget.Toast.makeText(this, "אין מיקום נוכחי עדיין", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        android.widget.Toast.makeText(this, "מחשב מסלול…", android.widget.Toast.LENGTH_SHORT).show()
+        routingManager.route(from, LatLng(place.lat, place.lon)) { route, err ->
+            if (route == null) {
+                android.widget.Toast.makeText(this, err, android.widget.Toast.LENGTH_LONG).show()
+            } else {
+                showRoute(route)
+            }
+        }
+    }
+
+    /** Draws the route polyline and shows the distance/ETA + Hebrew steps. */
+    private fun showRoute(route: RoutingManager.Route) {
+        val m = mapController.map ?: return
+        routeLine?.let { m.removePolyline(it) }
+        routeLine = m.addPolyline(PolylineOptions()
+            .addAll(route.points)
+            .color(Palette.googleBlue)
+            .width(5f))
+        AlertDialog.Builder(this)
+            .setTitle("מסלול · ${route.distanceText} · ${route.durationText}")
+            .setMessage(route.instructions.joinToString("\n"))
+            .setPositiveButton("סגור", null)
+            .setNeutralButton("ניקוי המסלול") { _, _ ->
+                routeLine?.let { mapController.map?.removePolyline(it) }
+                routeLine = null
+            }
+            .show()
     }
 
     // ---- Helpers & lifecycle --------------------------------------------------

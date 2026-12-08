@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Builds the offline routing graph (israel_routing/) from the Geofabrik
+     OSM extract with GraphHopper. The app ships the SAME graphhopper-core
+     version, so the graph format always matches the engine on the device. -->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>io.github.jcool_j.pocketil</groupId>
+    <artifactId>routing-graph-builder</artifactId>
+    <version>1.0.0</version>
+    <packaging>jar</packaging>
+
+    <properties>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <maven.compiler.release>17</maven.compiler.release>
+        <!-- MUST match the graphhopper-core dependency in app/build.gradle.kts -->
+        <graphhopper.version>9.1</graphhopper.version>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.graphhopper</groupId>
+            <artifactId>graphhopper-core</artifactId>
+            <version>${graphhopper.version}</version>
+        </dependency>
+        <!-- 6.0+ merged the OSM reader into core; no separate reader module. -->
+        <!-- GH 9.1 logs through the slf4j 1.7 API -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-simple</artifactId>
+            <version>1.7.36</version>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.5.0</version>
+                <configuration>
+                    <mainClass>io.github.jcool_j.pocketil.routing.BuildGraph</mainClass>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

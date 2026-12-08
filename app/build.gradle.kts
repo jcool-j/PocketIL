@@ -18,6 +18,8 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // graphhopper-core uses Java 11+ library APIs; desugar for minSdk 26.
+        isCoreLibraryDesugaringEnabled = true
     }
 
     // Release signing: CI injects POCKETIL_KEYSTORE (+ passwords) from repo
@@ -40,7 +42,7 @@ android {
             // Speed & size: strip unused code/resources from the release APK.
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             val ksPath = System.getenv("POCKETIL_KEYSTORE")
             signingConfig = if (!ksPath.isNullOrEmpty() && file(ksPath).exists())
                 signingConfigs.getByName("release") else signingConfigs.getByName("debug")
@@ -64,7 +66,14 @@ dependencies {
     implementation("org.maplibre.gl:android-sdk:11.13.5")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // Offline routing engine (nav/RoutingManager). Version MUST match
+    // pipeline/routing/pom.xml - the graph format is version-locked.
+    // janino is excluded: custom-model compilation cannot run on Android and
+    // the app never compiles models (see RoutingManager's DeviceCarWeighting).
+    implementation("com.graphhopper:graphhopper-core:9.1") {
+        exclude(group = "org.codehaus.janino")
+    }
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }
 
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {

@@ -55,7 +55,27 @@ jobs:
           --output=dist/israel_map.pmtiles
           --download --force
 
+      # GraphHopper 9.1 targets Java 17; run the routing build on 17 (the
+      # planetiler step above still uses the 25 toolchain set up earlier).
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build israel_routing.zip (GraphHopper)
+        env:
+          MAVEN_OPTS: -Xmx6g
+        run: |
+          mvn -q -B -f pipeline/routing/pom.xml compile exec:java \
+            -Dexec.args="$PWD/data/israel-and-palestine-latest.osm.pbf $PWD/dist/israel_routing"
+          rm -f dist/israel_routing.zip
+          (cd dist/israel_routing && zip -r -q ../israel_routing.zip .)
+          du -h dist/israel_routing.zip
+
+      # Branch pushes run this workflow for validation but must NEVER touch
+      # the production data release.
       - name: Publish data release
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -64,10 +84,11 @@ jobs:
           cat > dist/version.json <<JSON
           {"version":"$(date +%Y-%m)",
            "files":{"israel_directory.db":"israel_directory.db",
-                    "israel_map.pmtiles":"israel_map.pmtiles"}}
+                    "israel_map.pmtiles":"israel_map.pmtiles",
+                    "israel_routing.zip":"israel_routing.zip"}}
           JSON
           gh release delete "$TAG" --yes 2>/dev/null || true
           gh release create "$TAG" \
-            dist/israel_directory.db dist/israel_map.pmtiles dist/version.json \
+            dist/israel_directory.db dist/israel_map.pmtiles dist/israel_routing.zip dist/version.json \
             --title "Offline data $(date +%Y-%m)" \
             --notes "Monthly refresh: Overture + OSM (Geofabrik) of $(date +%Y-%m-%d)."

@@ -38,6 +38,9 @@ class PlaceCardController(
     /** Called when the card appears, so overlapping UI (results list) hides. */
     var onShown: (() -> Unit)? = null
 
+    /** Called when the user taps "מסלול": in-app route to this place. */
+    var onRouteTo: ((Place) -> Unit)? = null
+
     /** Card view contract: child 0 = name, 1 = subtitle, 2 = hours, 3 = buttons. */
     lateinit var card: LinearLayout
         private set
@@ -68,6 +71,7 @@ class PlaceCardController(
             gravity = Gravity.CENTER
         }
         buttons.addView(actionButton("ניווט", R.drawable.ic_navigation_24, true) { p -> openNavigation(p) })
+        buttons.addView(actionButton("מסלול", R.drawable.ic_route_24, false) { p -> onRouteTo?.invoke(p) })
         buttons.addView(actionButton("חיוג", R.drawable.ic_call_24, false) { p -> callBusiness(p) })
         card.addView(buttons)
         this.card = card
