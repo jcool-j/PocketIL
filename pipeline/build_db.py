@@ -161,6 +161,10 @@ def main() -> None:
     if os.path.exists(args.out):
         os.remove(args.out)
     db = sqlite3.connect(args.out)
+    # Speed & size: larger pages, no journal during the bulk load.
+    db.execute("PRAGMA page_size = 8192")
+    db.execute("PRAGMA journal_mode = OFF")
+    db.execute("PRAGMA synchronous = OFF")
     db.executescript(SCHEMA)
     with db:
         for r in rows:
@@ -177,6 +181,7 @@ def main() -> None:
                        " VALUES (?,?,?,?,?,?)",
                        (pid, r["name"], r.get("category"), r.get("city"),
                         r.get("street"), r.get("phone")))
+    db.execute("ANALYZE")
     db.execute("VACUUM")
     db.close()
     with_phone = sum(1 for r in rows if r.get("phone"))
