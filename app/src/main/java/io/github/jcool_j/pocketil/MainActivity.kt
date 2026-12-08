@@ -1,11 +1,16 @@
 package io.github.jcool_j.pocketil
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.net.Uri
 import android.os.Bundle
 import android.text.Editable
@@ -28,30 +33,39 @@ import android.app.Activity
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import org.maplibre.android.MapLibre
+import org.maplibre.android.annotations.Marker
+import org.maplibre.android.annotations.MarkerOptions
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapView
-import org.maplibre.android.style.sources.VectorSource
-import org.maplibre.android.style.layers.LineLayer
-import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.maps.MapLibreMap
 import java.io.File
+import java.util.Locale
 
 /**
- * PocketIL main screen. Google-Maps-style layout:
- * full-screen map, floating rounded search bar on top, result list below it,
- * and a bottom business card with two actions - navigate or call.
+ * PocketIL main screen, Google-Maps style:
+ * - Full-screen map with nearby businesses shown as markers (zoom >= 14.5)
+ * - Floating rounded search bar; results ordered by distance from the device GPS
+ * - Tap a business marker or search result: bottom card with navigate / call
+ * - Tap anywhere on the map: info about that point + nearby businesses list
  *
  * Offline data lives in filesDir: israel_map.pmtiles + israel_directory.db.
- * On first launch (Wi-Fi) they are downloaded from the latest data release.
  */
-class MainActivity : Activity() {
+class MainActivity : Activity(), LocationListener {
 
     private lateinit var mapView: MapView
+    private var map: MapLibreMap? = null
     private lateinit var searchBox: EditText
+    private lateinit var resultsScroll: ScrollView
     private lateinit var resultsList: LinearLayout
     private lateinit var businessCard: LinearLayout
     private lateinit var downloadProgress: ProgressBar
     private lateinit var directory: DirectoryDb
+
+    private var deviceLocation: LatLng? = null
+    private val businessMarkers = mutableListOf<Marker>()
+    private val markerPlaces = mutableMapOf<Long, Place>()
+    private var shownBusiness: Place? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -68,52 +82,84 @@ class MainActivity : Activity() {
             setSingleLine()
             textDirection = View.TEXT_DIRECTION_RTL
             setPadding(dp(16), 0, dp(16), 0)
-            background = rounded(Color.WHITE, 28f, elevationDp = 4)
+            background = rounded(Color.WHITE, 28f)
+            elevation = dp(4).toFloat()
         }
-        val searchParams = FrameLayout.LayoutParams(MATCH_PARENT, dp(52)).apply {
+        root.addView(searchBox, FrameLayout.LayoutParams(MATCH_PARENT, dp(52)).apply {
             setMargins(dp(12), dp(40), dp(12), 0)
-        }
-        root.addView(searchBox, searchParams)
+        })
 
-        // Search results drop-down under the search bar
-        val resultsScroll = ScrollView(this)
+        // Results / nearby list under the search bar
+        resultsScroll = ScrollView(this)
         resultsList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         resultsScroll.addView(resultsList)
-        resultsScroll.background = rounded(Color.WHITE, 16f, elevationDp = 2)
+        resultsScroll.background = rounded(Color.WHITE, 16f)
+        resultsScroll.elevation = dp(2).toFloat()
         resultsScroll.visibility = View.GONE
-        val resultsParams = FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+        root.addView(resultsScroll, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             setMargins(dp(12), dp(100), dp(12), 0)
-        }
-        root.addView(resultsScroll, resultsParams)
+        })
 
-        // Bottom business card: name/address/phone + navigate/call buttons
         businessCard = buildBusinessCard()
         businessCard.visibility = View.GONE
-        val cardParams = FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply {
+        root.addView(businessCard, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply {
             setMargins(dp(12), 0, dp(12), dp(24))
-        }
-        root.addView(businessCard, cardParams)
+        })
 
         downloadProgress = ProgressBar(this)
-        val progParams = FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER)
-        root.addView(downloadProgress, progParams)
+        root.addView(downloadProgress, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
 
         setContentView(root)
         mapView.onCreate(savedInstanceState)
         setupMap()
         setupSearch()
         ensureDataFiles()
-        maybeAskLocationPermission()
+        startLocationUpdates()
     }
 
-    // ---- Map ---------------------------------------------------------------
+    // ---- GPS -----------------------------------------------------------------
+
+    @SuppressLint("MissingPermission")
+    private fun startLocationUpdates() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
+            != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this,
+                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 1)
+            return
+        }
+        val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
+            lm.getLastKnownLocation(provider)?.let {
+                if (deviceLocation == null) deviceLocation = LatLng(it.latitude, it.longitude)
+            }
+            try { lm.requestLocationUpdates(provider, 10_000L, 10f, this) } catch (_: Exception) {}
+        }
+        deviceLocation?.let { loc ->
+            map?.moveCamera(CameraUpdateFactory.newLatLngZoom(loc, 14.0))
+        }
+    }
+
+    override fun onLocationChanged(location: Location) {
+        deviceLocation = LatLng(location.latitude, location.longitude)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startLocationUpdates()
+    }
+
+    /** Reference point for distance ordering: device GPS, falling back to map center. */
+    private fun refPoint(): LatLng =
+        deviceLocation ?: map?.cameraPosition?.target ?: LatLng(31.5, 34.9)
+
+    // ---- Map -----------------------------------------------------------------
 
     private fun setupMap() {
-        mapView.getMapAsync { map ->
-            // Style built around the local PMTiles file. Glyph + sprite assets for
-            // Hebrew labels ship in app assets (added with the map styling task).
+        mapView.getMapAsync { m ->
+            map = m
             // TODO(verify): PMTiles-from-file support on MapLibre Android; fall back
-            // to converting to MBTiles in the pipeline if unsupported.
+            // to converting to MBTiles in the pipeline if unsupported. Hebrew glyphs
+            // ship in app assets with the map styling task.
             val pmtiles = File(filesDir, "israel_map.pmtiles")
             val styleJson = """
             {
@@ -127,14 +173,72 @@ class MainActivity : Activity() {
               ]
             }
             """.trimIndent()
-            map.setStyle(org.maplibre.android.maps.Style.Builder().fromJson(styleJson))
-            map.uiSettings.isCompassEnabled = true
-            // Center on Israel
-            map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(31.5, 34.9), 7.0))
+            m.setStyle(org.maplibre.android.maps.Style.Builder().fromJson(styleJson))
+            m.uiSettings.isCompassEnabled = true
+            m.moveCamera(CameraUpdateFactory.newLatLngZoom(refPoint(), 7.0))
+
+            // Businesses on the map: when zoomed in, show nearby ones as markers
+            m.addOnCameraIdleListener {
+                val cam = m.cameraPosition
+                if (cam.zoom >= 14.5 && directory.isReady) {
+                    val radius = 20_000.0 / Math.pow(2.0, cam.zoom - 14.5) + 150.0
+                    showBusinessMarkers(directory.nearby(cam.target.latitude, cam.target.longitude,
+                        radiusMeters = radius.coerceAtMost(1200.0), limit = 60))
+                } else if (cam.zoom < 13.5) {
+                    clearBusinessMarkers()
+                }
+            }
+
+            // Tap a marker: business card. Tap the map: point info + nearby list.
+            m.setOnMarkerClickListener { marker ->
+                markerPlaces[marker.id]?.let { showBusiness(it) }
+                true
+            }
+            m.addOnMapClickListener { point ->
+                onMapTapped(point)
+                true
+            }
         }
     }
 
-    // ---- Search ------------------------------------------------------------
+    private fun clearBusinessMarkers() {
+        businessMarkers.forEach { map?.removeMarker(it) }
+        businessMarkers.clear()
+        markerPlaces.clear()
+    }
+
+    private fun showBusinessMarkers(places: List<Place>) {
+        val m = map ?: return
+        clearBusinessMarkers()
+        for (p in places) {
+            val marker = m.addMarker(MarkerOptions()
+                .position(LatLng(p.lat, p.lon))
+                .title(p.name))
+            markerPlaces[marker.id] = p
+            businessMarkers.add(marker)
+        }
+    }
+
+    /** Tap on the map: show the point's info and the businesses around it. */
+    private fun onMapTapped(point: LatLng) {
+        if (!directory.isReady) return
+        val nearest = directory.nearby(point.latitude, point.longitude,
+            radiusMeters = 200.0, limit = 1).firstOrNull()
+        if (nearest != null && nearest.distanceMeters <= 60.0) {
+            showBusiness(nearest)
+            return
+        }
+        // Plain point: show coordinates in the card, nearby POIs in the list.
+        shownBusiness = null
+        (businessCard.getChildAt(0) as TextView).text = "נקודה במפה"
+        (businessCard.getChildAt(1) as TextView).text = String.format(
+            Locale.US, "%.5f, %.5f", point.latitude, point.longitude)
+        businessCard.visibility = View.VISIBLE
+        showResults("עסקים ונקודות עניין באזור",
+            directory.nearby(point.latitude, point.longitude, radiusMeters = 500.0, limit = 30))
+    }
+
+    // ---- Search --------------------------------------------------------------
 
     private fun setupSearch() {
         searchBox.addTextChangedListener(object : TextWatcher {
@@ -143,61 +247,70 @@ class MainActivity : Activity() {
             override fun afterTextChanged(s: Editable) {
                 val q = s.toString()
                 if (q.length < 2 || !directory.isReady) { hideResults(); return }
-                showResults(directory.search(q, 31.5, 34.9))
+                val ref = refPoint()
+                showResults(null, directory.search(q, ref.latitude, ref.longitude))
             }
         })
     }
 
-    private fun showResults(places: List<Place>) {
+    private fun showResults(header: String?, places: List<Place>) {
         resultsList.removeAllViews()
         if (places.isEmpty()) { hideResults(); return }
-        (businessCard.parent as? FrameLayout)?.getChildAt(1)?.visibility = View.VISIBLE
-        resultsList.parent.let { (it as View).visibility = View.VISIBLE }
+        resultsScroll.visibility = View.VISIBLE
+        if (header != null) {
+            resultsList.addView(TextView(this).apply {
+                text = header
+                setTypeface(typeface, Typeface.BOLD)
+                setPadding(dp(16), dp(12), dp(16), dp(4))
+                textDirection = View.TEXT_DIRECTION_RTL
+            })
+        }
         for (p in places) {
-            val row = TextView(this).apply {
+            resultsList.addView(TextView(this).apply {
                 text = buildString {
                     append(p.name)
-                    p.street?.takeIf { it.isNotBlank() }?.let { append("\n$it") }
-                        ?: p.city?.takeIf { it.isNotBlank() }?.let { append("\n$it") }
+                    val sub = listOfNotNull(
+                        p.street?.takeIf { it.isNotBlank() } ?: p.city?.takeIf { it.isNotBlank() },
+                        if (p.distanceMeters < 1000) "${p.distanceMeters.toInt()} מ׳"
+                        else String.format(Locale.US, "%.1f ק״מ", p.distanceMeters / 1000),
+                    ).joinToString(" · ")
+                    if (sub.isNotBlank()) append("\n$sub")
                 }
                 setPadding(dp(16), dp(10), dp(16), dp(10))
                 textDirection = View.TEXT_DIRECTION_RTL
                 setOnClickListener { showBusiness(p) }
-            }
-            resultsList.addView(row)
+            })
         }
     }
 
     private fun hideResults() {
         resultsList.removeAllViews()
-        (resultsList.parent as View).visibility = View.GONE
+        resultsScroll.visibility = View.GONE
     }
 
-    // ---- Business card: navigate or call -----------------------------------
-
-    private var shownBusiness: Place? = null
+    // ---- Business card: navigate or call --------------------------------------
 
     private fun buildBusinessCard(): LinearLayout {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(12))
-            background = rounded(Color.WHITE, 20f, elevationDp = 6)
+            background = rounded(Color.WHITE, 20f)
+            elevation = dp(6).toFloat()
         }
         card.addView(TextView(this).apply {
-            id = View.generateViewId(); tag = "title"
             textSize = 18f; setTypeface(typeface, Typeface.BOLD)
             textDirection = View.TEXT_DIRECTION_RTL
         })
         card.addView(TextView(this).apply {
-            tag = "subtitle"; textSize = 14f; setTextColor(Color.DKGRAY)
+            textSize = 14f; setTextColor(Color.DKGRAY)
             textDirection = View.TEXT_DIRECTION_RTL
         })
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        buttons.addView(actionButton("ניווט לעסק") { p -> openNavigation(p) })
-        buttons.addView(actionButton("חיוג לעסק") { p -> callBusiness(p) })
+        buttons.addView(actionButton("ניווט") { p -> openNavigation(p) })
+        buttons.addView(actionButton("חיוג") { p -> callBusiness(p) })
         card.addView(buttons)
         return card
     }
@@ -225,9 +338,7 @@ class MainActivity : Activity() {
             p.phone?.takeIf { it.isNotBlank() },
         ).joinToString(" · ")
         businessCard.visibility = View.VISIBLE
-        mapView.getMapAsync { m ->
-            m.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(p.lat, p.lon), 16.0))
-        }
+        map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(p.lat, p.lon), 16.0))
     }
 
     /** Navigate: opens the user's installed navigation app (Waze/Google Maps). */
@@ -251,7 +362,7 @@ class MainActivity : Activity() {
         }
     }
 
-    // ---- Offline data download (first launch, Wi-Fi) ------------------------
+    // ---- Offline data download (first launch, Wi-Fi) --------------------------
 
     private fun ensureDataFiles() {
         val dbFile = File(filesDir, "israel_directory.db")
@@ -282,20 +393,12 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun maybeAskLocationPermission() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
-            != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this,
-                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 1)
-        }
+    // ---- Helpers & lifecycle --------------------------------------------------
+
+    private fun rounded(color: Int, radiusDp: Float) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = radiusDp * resources.displayMetrics.density
     }
-
-    // ---- Helpers & lifecycle ------------------------------------------------
-
-    private fun rounded(color: Int, radiusDp: Float, elevationDp: Int = 0) =
-        GradientDrawable().apply {
-            setColor(color); cornerRadius = radiusDp * resources.displayMetrics.density
-        }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
