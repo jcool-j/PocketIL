@@ -67,7 +67,8 @@ class DirectoryDb(context: Context) {
                FROM places_rtree r JOIN places p ON p.id = r.id
                WHERE r.min_lat >= ? AND r.max_lat <= ? AND r.min_lon >= ? AND r.max_lon <= ?
                LIMIT 500""",
-            arrayOf(lat - dLat, lat + dLat, lon - dLon, lon + dLon)
+            arrayOf((lat - dLat).toString(), (lat + dLat).toString(),
+                    (lon - dLon).toString(), (lon + dLon).toString())
         ).use { c ->
             while (c.moveToNext()) out.add(readPlace(c, lat, lon))
         }

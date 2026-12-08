@@ -166,7 +166,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         deviceLocation = LatLng(location.latitude, location.longitude)
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startLocationUpdates()
     }
@@ -204,9 +204,10 @@ class MainActivity : ComponentActivity(), LocationListener {
             // Businesses on the map: when zoomed in, show nearby ones as markers
             m.addOnCameraIdleListener {
                 val cam = m.cameraPosition
-                if (cam.zoom >= 14.5 && directory.isReady) {
+                val target = cam.target
+                if (cam.zoom >= 14.5 && directory.isReady && target != null) {
                     val radius = 20_000.0 / Math.pow(2.0, cam.zoom - 14.5) + 150.0
-                    showBusinessMarkers(directory.nearby(cam.target.latitude, cam.target.longitude,
+                    showBusinessMarkers(directory.nearby(target.latitude, target.longitude,
                         radiusMeters = radius.coerceAtMost(1200.0), limit = 60))
                 } else if (cam.zoom < 13.5) {
                     clearBusinessMarkers()
