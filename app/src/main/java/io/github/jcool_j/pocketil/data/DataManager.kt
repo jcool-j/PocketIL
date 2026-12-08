@@ -1,0 +1,183 @@
+package io.github.jcool_j.pocketil.data
+
+import android.database.sqlite.SQLiteDatabase
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
+
+/** Owns the offline data files: presence checks, download, import, validation,
+ * replacement and deletion. Downloads NEVER start by themselves - startDownload
+ * is only wired to the settings row the user taps. UI is notified through the
+ * callbacks below; this class holds no view references. */
+class DataManager(
+    private val activity: ComponentActivity,
+    private val scope: CoroutineScope,
+    private val directory: DirectoryDb,
+) {
+    /** Data files are missing (true) or complete (false): show the first-run prompt. */
+    var onMissingData: ((Boolean) -> Unit)? = null
+
+    /** Data changed: hide the prompt; reapply the map style when reapplyStyle is set. */
+    var onDataChanged: ((reapplyStyle: Boolean) -> Unit)? = null
+
+    /** Download progress: visible flag, current file label, percent. */
+    var onProgress: ((visible: Boolean, label: String?, pct: Int) -> Unit)? = null
+
+    /** Installed-status text changed (settings screen refreshes). */
+    var onStatusChanged: (() -> Unit)? = null
+
+    /** Import is copying/validating: show the centered spinner. */
+    var onCenterProgress: ((Boolean) -> Unit)? = null
+
+    var downloading = false
+        private set
+
+    fun checkFiles() {
+        val dbFile = File(activity.filesDir, "israel_directory.db")
+        val mapFile = File(activity.filesDir, "israel_map.pmtiles")
+        if (dbFile.exists()) directory.open()
+        onMissingData?.invoke(!dbFile.exists() || !mapFile.exists())
+    }
+
+    fun statusText(): String {
+        val db = File(activity.filesDir, "israel_directory.db")
+        val mapF = File(activity.filesDir, "israel_map.pmtiles")
+        fun mb(f: File) = String.format(Locale.US, "%.0f מ״ב", f.length() / 1048576.0)
+        return buildString {
+            append("מסד נתונים: "); append(if (db.exists()) "מותקן (${mb(db)})" else "לא מותקן")
+            append("   ·   ")
+            append("מפה: "); append(if (mapF.exists()) "מותקנת (${mb(mapF)})" else "לא מותקנת")
+        }
+    }
+
+    /** The ONLY place downloads start - the user tapped it in settings. */
+    fun startDownload() {
+        if (downloading) return
+        downloading = true
+        onProgress?.invoke(true, null, 0)
+        scope.launch {
+            val release = DataDownloader.latestRelease()
+            if (release == null) {
+                downloading = false
+                onProgress?.invoke(false, null, 0)
+                Toast.makeText(activity,
+                    "לא נמצא קובץ נתונים להורדה. בדקו חיבור ונסו שוב.", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            var ok = true
+            var failure: String? = null
+            for (name in listOf("israel_directory.db", "israel_map.pmtiles")) {
+                if (File(activity.filesDir, name).exists()) continue
+                val url = release.files[name]
+                if (url == null) { ok = false; failure = "חסר קובץ $name במהדורת הנתונים"; break }
+                val label = if (name.endsWith(".db")) "מסד הנתונים" else "קובץ המפה"
+                if (!DataDownloader.download(activity, url, name) { pct ->
+                    activity.runOnUiThread { onProgress?.invoke(true, label, pct) }
+                }) { ok = false; failure = "ההורדה של $label נכשלה"; break }
+            }
+            // A short/truncated file must fail loudly here, never "download succeeded".
+            if (ok) {
+                val bad = withContext(Dispatchers.IO) {
+                    when {
+                        !validateDirectoryDb(File(activity.filesDir, "israel_directory.db")) -> "db"
+                        !validatePmtiles(File(activity.filesDir, "israel_map.pmtiles")) -> "map"
+                        else -> null
+                    }
+                }
+                if (bad != null) {
+                    ok = false
+                    failure = if (bad == "db") "קובץ מסד הנתונים שהתקבל פגום"
+                        else "קובץ המפה שהתקבל פגום"
+                }
+            }
+            downloading = false
+            onProgress?.invoke(false, null, 0)
+            if (ok) {
+                directory.open()
+                onDataChanged?.invoke(true)
+                Toast.makeText(activity, "הנתונים הורדו בהצלחה", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(activity,
+                    failure ?: "ההורדה נכשלה, נסו שוב", Toast.LENGTH_LONG).show()
+            }
+            onStatusChanged?.invoke()
+        }
+    }
+
+    /** Copies a user-picked file into filesDir - fully offline, no download. */
+    fun import(uri: Uri, name: String) {
+        onCenterProgress?.invoke(true)
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    val tmp = File(activity.filesDir, "$name.part")
+                    val copied = activity.contentResolver.openInputStream(uri)?.use { input ->
+                        tmp.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    if (copied == null) { tmp.delete(); return@withContext false }
+                    // Validate BEFORE replacing the working copy: a corrupt or
+                    // wrong file is rejected and the old data keeps working.
+                    val valid = if (name.endsWith(".db")) validateDirectoryDb(tmp)
+                        else validatePmtiles(tmp)
+                    if (!valid) { tmp.delete(); return@withContext false }
+                    if (name == "israel_directory.db") directory.close()
+                    if (!tmp.renameTo(File(activity.filesDir, name))) { tmp.delete(); false } else true
+                } catch (_: Exception) { false }
+            }
+            onCenterProgress?.invoke(false)
+            if (ok) {
+                if (name == "israel_directory.db") directory.open()
+                onDataChanged?.invoke(!name.endsWith(".db"))
+                Toast.makeText(activity, "הקובץ יובא בהצלחה", Toast.LENGTH_SHORT).show()
+            } else {
+                directory.open()  // reopen the previous copy if it was closed
+                Toast.makeText(activity,
+                    "ייבוא הקובץ נכשל - הקובץ פגום או שאינו קובץ נתונים תקין", Toast.LENGTH_LONG).show()
+            }
+            onStatusChanged?.invoke()
+        }
+    }
+
+    fun delete() {
+        directory.close()
+        File(activity.filesDir, "israel_directory.db").delete()
+        File(activity.filesDir, "israel_map.pmtiles").delete()
+        onStatusChanged?.invoke()
+        checkFiles()
+        Toast.makeText(activity, "הנתונים נמחקו", Toast.LENGTH_SHORT).show()
+    }
+
+    /** Integrity check for an imported/downloaded directory DB:
+     * quick_check passes and the required tables exist. */
+    private fun validateDirectoryDb(f: File): Boolean = try {
+        if (!f.exists() || f.length() == 0L) {
+            false
+        } else {
+            SQLiteDatabase.openDatabase(f.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                val ok = db.rawQuery("PRAGMA quick_check", null)
+                    .use { it.moveToFirst() && it.getString(0) == "ok" }
+                ok && db.rawQuery(
+                    "SELECT count(*) FROM sqlite_master WHERE name IN ('places','places_fts','places_rtree')",
+                    null).use { it.moveToFirst() && it.getInt(0) == 3 }
+            }
+        }
+    } catch (_: Exception) { false }
+
+    /** PMTiles v3 archives start with the magic "PMTiles" followed by version byte 3. */
+    private fun validatePmtiles(f: File): Boolean = try {
+        if (!f.exists() || f.length() < 127) {
+            false
+        } else {
+            f.inputStream().use { s ->
+                val head = ByteArray(8)
+                s.read(head) == 8 && String(head, 0, 7) == "PMTiles" && head[7] == 3.toByte()
+            }
+        }
+    } catch (_: Exception) { false }
+}
