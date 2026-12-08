@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.database.sqlite.SQLiteDatabase
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -40,6 +41,8 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.maplibre.android.MapLibre
@@ -91,6 +94,10 @@ class MainActivity : ComponentActivity(), LocationListener {
     private val markerPlaces = mutableMapOf<Long, Place>()
     private var shownBusiness: Place? = null
     private var downloading = false
+    private var locationManager: LocationManager? = null
+    private var markerJob: Job? = null
+    private var tapJob: Job? = null
+    private var searchJob: Job? = null
 
     private val googleBlue = Color.rgb(26, 115, 232)
     private val textPrimary = Color.rgb(32, 33, 36)
@@ -233,6 +240,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             return
         }
         val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        locationManager = lm
         for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
             lm.getLastKnownLocation(provider)?.let {
                 if (deviceLocation == null) deviceLocation = LatLng(it.latitude, it.longitude)
@@ -280,10 +288,20 @@ class MainActivity : ComponentActivity(), LocationListener {
                 val cam = m.cameraPosition
                 val target = cam.target
                 if (cam.zoom >= 14.5 && directory.isReady && target != null) {
-                    val radius = 20_000.0 / Math.pow(2.0, cam.zoom - 14.5) + 150.0
-                    showBusinessMarkers(directory.nearby(target.latitude, target.longitude,
-                        radiusMeters = radius.coerceAtMost(1200.0), limit = 60))
+                    val radius = (20_000.0 / Math.pow(2.0, cam.zoom - 14.5) + 150.0)
+                        .coerceAtMost(1200.0)
+                    val lat = target.latitude
+                    val lon = target.longitude
+                    // DB query off the main thread; a newer idle event cancels the stale one.
+                    markerJob?.cancel()
+                    markerJob = lifecycleScope.launch {
+                        val places = withContext(Dispatchers.IO) {
+                            directory.nearby(lat, lon, radiusMeters = radius, limit = 60)
+                        }
+                        if (isActive) showBusinessMarkers(places)
+                    }
                 } else if (cam.zoom < 13.5) {
+                    markerJob?.cancel()
                     clearBusinessMarkers()
                 }
             }
@@ -391,20 +409,29 @@ class MainActivity : ComponentActivity(), LocationListener {
     /** Tap on the map: show the point's info and the businesses around it. */
     private fun onMapTapped(point: LatLng) {
         if (!directory.isReady) return
-        val nearest = directory.nearby(point.latitude, point.longitude,
-            radiusMeters = 200.0, limit = 1).firstOrNull()
-        if (nearest != null && nearest.distanceMeters <= 60.0) {
-            showBusiness(nearest)
-            return
+        tapJob?.cancel()
+        tapJob = lifecycleScope.launch {
+            val nearest = withContext(Dispatchers.IO) {
+                directory.nearby(point.latitude, point.longitude,
+                    radiusMeters = 200.0, limit = 1).firstOrNull()
+            }
+            if (!isActive) return@launch
+            if (nearest != null && nearest.distanceMeters <= 60.0) {
+                showBusiness(nearest)
+                return@launch
+            }
+            shownBusiness = null
+            (businessCard.getChildAt(0) as TextView).text = "נקודה במפה"
+            (businessCard.getChildAt(1) as TextView).text = String.format(
+                Locale.US, "%.5f, %.5f", point.latitude, point.longitude)
+            (businessCard.getChildAt(2) as TextView).visibility = View.GONE
+            businessCard.visibility = View.VISIBLE
+            val around = withContext(Dispatchers.IO) {
+                directory.nearby(point.latitude, point.longitude,
+                    radiusMeters = 500.0, limit = 30)
+            }
+            if (isActive) showResults("עסקים ונקודות עניין באזור", around)
         }
-        shownBusiness = null
-        (businessCard.getChildAt(0) as TextView).text = "נקודה במפה"
-        (businessCard.getChildAt(1) as TextView).text = String.format(
-            Locale.US, "%.5f, %.5f", point.latitude, point.longitude)
-        (businessCard.getChildAt(2) as TextView).visibility = View.GONE
-        businessCard.visibility = View.VISIBLE
-        showResults("עסקים ונקודות עניין באזור",
-            directory.nearby(point.latitude, point.longitude, radiusMeters = 500.0, limit = 30))
     }
 
     // ---- Search --------------------------------------------------------------
@@ -417,7 +444,13 @@ class MainActivity : ComponentActivity(), LocationListener {
                 val q = s.toString()
                 if (q.length < 2 || !directory.isReady) { hideResults(); return }
                 val ref = refPoint()
-                showResults(null, directory.search(q, ref.latitude, ref.longitude))
+                searchJob?.cancel()
+                searchJob = lifecycleScope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        directory.search(q, ref.latitude, ref.longitude)
+                    }
+                    if (isActive) showResults(null, res)
+                }
             }
         })
     }
@@ -754,15 +787,32 @@ class MainActivity : ComponentActivity(), LocationListener {
                 return@launch
             }
             var ok = true
+            var failure: String? = null
             for (name in listOf("israel_directory.db", "israel_map.pmtiles")) {
                 if (File(filesDir, name).exists()) continue
-                val url = release.files[name] ?: continue
+                val url = release.files[name]
+                if (url == null) { ok = false; failure = "חסר קובץ $name במהדורת הנתונים"; break }
                 val label = if (name.endsWith(".db")) "מסד הנתונים" else "קובץ המפה"
-                ok = ok && DataDownloader.download(this@MainActivity, url, name) { pct ->
+                if (!DataDownloader.download(this@MainActivity, url, name) { pct ->
                     runOnUiThread {
                         downloadProgressBar.progress = pct
                         downloadProgressText.text = "מוריד $label: $pct%"
                     }
+                }) { ok = false; failure = "ההורדה של $label נכשלה"; break }
+            }
+            // A short/truncated file must fail loudly here, never "download succeeded".
+            if (ok) {
+                val bad = withContext(Dispatchers.IO) {
+                    when {
+                        !validateDirectoryDb(File(filesDir, "israel_directory.db")) -> "db"
+                        !validatePmtiles(File(filesDir, "israel_map.pmtiles")) -> "map"
+                        else -> null
+                    }
+                }
+                if (bad != null) {
+                    ok = false
+                    failure = if (bad == "db") "קובץ מסד הנתונים שהתקבל פגום"
+                        else "קובץ המפה שהתקבל פגום"
                 }
             }
             downloading = false
@@ -773,11 +823,40 @@ class MainActivity : ComponentActivity(), LocationListener {
                 downloadPromptCard.visibility = View.GONE
                 Toast.makeText(this@MainActivity, "הנתונים הורדו בהצלחה", Toast.LENGTH_SHORT).show()
             } else {
-                Toast.makeText(this@MainActivity, "ההורדה נכשלה, נסו שוב", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@MainActivity,
+                    failure ?: "ההורדה נכשלה, נסו שוב", Toast.LENGTH_LONG).show()
             }
             updateDataStatus()
         }
     }
+
+    /** Integrity check for an imported/downloaded directory DB:
+     * quick_check passes and the required tables exist. */
+    private fun validateDirectoryDb(f: File): Boolean = try {
+        if (!f.exists() || f.length() == 0L) {
+            false
+        } else {
+            SQLiteDatabase.openDatabase(f.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                val ok = db.rawQuery("PRAGMA quick_check", null)
+                    .use { it.moveToFirst() && it.getString(0) == "ok" }
+                ok && db.rawQuery(
+                    "SELECT count(*) FROM sqlite_master WHERE name IN ('places','places_fts','places_rtree')",
+                    null).use { it.moveToFirst() && it.getInt(0) == 3 }
+            }
+        }
+    } catch (_: Exception) { false }
+
+    /** PMTiles v3 archives start with the magic "PMTiles" followed by version byte 3. */
+    private fun validatePmtiles(f: File): Boolean = try {
+        if (!f.exists() || f.length() < 127) {
+            false
+        } else {
+            f.inputStream().use { s ->
+                val head = ByteArray(8)
+                s.read(head) == 8 && String(head, 0, 7) == "PMTiles" && head[7] == 3.toByte()
+            }
+        }
+    } catch (_: Exception) { false }
 
     private fun deleteData() {
         directory.close()
@@ -794,13 +873,18 @@ class MainActivity : ComponentActivity(), LocationListener {
         lifecycleScope.launch {
             val ok = withContext(Dispatchers.IO) {
                 try {
-                    if (name == "israel_directory.db") directory.close()
+                    val tmp = File(filesDir, "$name.part")
                     val copied = contentResolver.openInputStream(uri)?.use { input ->
-                        val tmp = File(filesDir, "$name.part")
                         tmp.outputStream().use { output -> input.copyTo(output) }
-                        tmp.renameTo(File(filesDir, name))
                     }
-                    copied != null
+                    if (copied == null) { tmp.delete(); return@withContext false }
+                    // Validate BEFORE replacing the working copy: a corrupt or
+                    // wrong file is rejected and the old data keeps working.
+                    val valid = if (name.endsWith(".db")) validateDirectoryDb(tmp)
+                        else validatePmtiles(tmp)
+                    if (!valid) { tmp.delete(); return@withContext false }
+                    if (name == "israel_directory.db") directory.close()
+                    if (!tmp.renameTo(File(filesDir, name))) { tmp.delete(); false } else true
                 } catch (_: Exception) { false }
             }
             centerProgress.visibility = View.GONE
@@ -810,7 +894,9 @@ class MainActivity : ComponentActivity(), LocationListener {
                 downloadPromptCard.visibility = View.GONE
                 Toast.makeText(this@MainActivity, "הקובץ יובא בהצלחה", Toast.LENGTH_SHORT).show()
             } else {
-                Toast.makeText(this@MainActivity, "ייבוא הקובץ נכשל", Toast.LENGTH_LONG).show()
+                directory.open()  // reopen the previous copy if it was closed
+                Toast.makeText(this@MainActivity,
+                    "ייבוא הקובץ נכשל - הקובץ פגום או שאינו קובץ נתונים תקין", Toast.LENGTH_LONG).show()
             }
             updateDataStatus()
         }
@@ -874,8 +960,24 @@ class MainActivity : ComponentActivity(), LocationListener {
     }
 
     override fun onStart() { super.onStart(); mapView.onStart() }
-    override fun onResume() { super.onResume(); mapView.onResume() }
-    override fun onPause() { super.onPause(); mapView.onPause() }
+    override fun onResume() {
+        super.onResume()
+        mapView.onResume()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
+            == PackageManager.PERMISSION_GRANTED) startLocationUpdates()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        mapView.onPause()
+        locationManager?.removeUpdates(this)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        mapView.onSaveInstanceState(outState)
+    }
+
     override fun onStop() { super.onStop(); mapView.onStop() }
     override fun onDestroy() { super.onDestroy(); directory.close(); mapView.onDestroy() }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }

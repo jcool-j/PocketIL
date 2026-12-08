@@ -37,23 +37,32 @@ object DataDownloader {
                          onProgress: (Int) -> Unit): Boolean = withContext(Dispatchers.IO) {
         val out = File(context.filesDir, name)
         val tmp = File(context.filesDir, "$name.part")
-        val conn = URL(url).openConnection() as HttpURLConnection
-        if (conn.responseCode != 200) return@withContext false
-        val total = conn.contentLengthLong.coerceAtLeast(1)
-        conn.inputStream.use { input ->
-            tmp.outputStream().use { output ->
-                val buf = ByteArray(64 * 1024)
-                var read: Long = 0
-                while (true) {
-                    val n = input.read(buf)
-                    if (n < 0) break
-                    output.write(buf, 0, n)
-                    read += n
-                    onProgress(((read * 100) / total).toInt())
+        try {
+            val conn = URL(url).openConnection() as HttpURLConnection
+            if (conn.responseCode != 200) return@withContext false
+            val expected = conn.contentLengthLong
+            val total = expected.coerceAtLeast(1)
+            conn.inputStream.use { input ->
+                tmp.outputStream().use { output ->
+                    val buf = ByteArray(64 * 1024)
+                    var read: Long = 0
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        output.write(buf, 0, n)
+                        read += n
+                        onProgress(((read * 100) / total).toInt())
+                    }
                 }
             }
+            // Fail loudly on a truncated body or a failed rename - never report
+            // success for a file that is not fully in place.
+            if (expected > 0 && tmp.length() != expected) return@withContext false
+            tmp.renameTo(out)
+        } catch (_: Exception) {
+            false
+        } finally {
+            tmp.delete()  // no-op after a successful rename
         }
-        tmp.renameTo(out)
-        true
     }
 }

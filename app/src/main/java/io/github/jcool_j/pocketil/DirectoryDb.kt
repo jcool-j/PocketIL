@@ -36,7 +36,8 @@ class DirectoryDb(context: Context) {
 
     fun close() = db?.close().also { db = null }
 
-    /** FTS5 prefix search, results sorted by distance from (lat, lon). */
+    /** FTS5 prefix search: best text matches (bm25 pool of 1000), ranked by
+     * name-match quality and then by distance from (lat, lon). */
     fun search(query: String, lat: Double, lon: Double, limit: Int = 30): List<Place> {
         val d = db ?: return emptyList()
         val fts = query.trim().split(Regex("\\s+"))
@@ -48,33 +49,68 @@ class DirectoryDb(context: Context) {
             """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon
                FROM places_fts JOIN places p ON p.id = places_fts.rowid
                WHERE places_fts MATCH ?
-               LIMIT 200""", arrayOf(fts)
+               ORDER BY bm25(places_fts)
+               LIMIT 1000""", arrayOf(fts)
         ).use { c ->
             while (c.moveToNext()) {
                 out.add(readPlace(c, lat, lon))
             }
         }
-        return out.sortedBy { it.distanceMeters }.take(limit)
+        // Rank the bm25 pool by match quality, then distance: a far exact match
+        // still beats a near weak match, and a common term can no longer hide
+        // the nearest branch behind an arbitrary first-200 slice.
+        val ql = query.trim().lowercase()
+        fun tier(p: Place): Int = when {
+            p.name.lowercase().startsWith(ql) -> 0
+            p.name.lowercase().contains(ql) -> 1
+            else -> 2
+        }
+        return out.sortedWith(compareBy({ tier(it) }, { it.distanceMeters })).take(limit)
     }
 
-    /** All places within radiusMeters of (lat, lon) via the R-Tree index. */
+    /** Places within radiusMeters of (lat, lon), nearest first, via the R-Tree index.
+     * Starts from a small box and grows: once a box yields `limit` in-range places it
+     * provably holds the true nearest `limit`, so dense areas stay fast and correct. */
     fun nearby(lat: Double, lon: Double, radiusMeters: Double = 2000.0, limit: Int = 50): List<Place> {
-        val d = db ?: return emptyList()
+        if (db == null) return emptyList()
+        var radius = minOf(radiusMeters, 400.0)
+        var overflowAt = Double.MAX_VALUE  // smallest radius known to overflow the SQL cap
+        while (true) {
+            val r = nearbyInBox(lat, lon, radius, limit)
+            when {
+                r.overflow && radius > 50.0 -> { overflowAt = radius; radius /= 2.5 }
+                r.places.size >= limit || radius >= radiusMeters -> return r.places
+                else -> {
+                    val next = minOf(radius * 2.5, radiusMeters)
+                    if (next >= overflowAt) return r.places  // growing only re-enters the overflow
+                    radius = next
+                }
+            }
+        }
+    }
+
+    private class BoxResult(val places: List<Place>, val overflow: Boolean)
+
+    /** One R-Tree box query; overlap (not containment) is the correct R-Tree test. */
+    private fun nearbyInBox(lat: Double, lon: Double, radiusMeters: Double, limit: Int): BoxResult {
+        val d = db ?: return BoxResult(emptyList(), false)
         val dLat = radiusMeters / 111_320.0
         val dLon = radiusMeters / (111_320.0 * cos(Math.toRadians(lat)).coerceAtLeast(0.01))
         val out = mutableListOf<Place>()
         d.rawQuery(
             """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon
                FROM places_rtree r JOIN places p ON p.id = r.id
-               WHERE r.min_lat >= ? AND r.max_lat <= ? AND r.min_lon >= ? AND r.max_lon <= ?
-               LIMIT 500""",
+               WHERE r.max_lat >= ? AND r.min_lat <= ? AND r.max_lon >= ? AND r.min_lon <= ?
+               LIMIT 2001""",
             arrayOf((lat - dLat).toString(), (lat + dLat).toString(),
                     (lon - dLon).toString(), (lon + dLon).toString())
         ).use { c ->
             while (c.moveToNext()) out.add(readPlace(c, lat, lon))
         }
-        return out.filter { it.distanceMeters <= radiusMeters }
+        val overflow = out.size > 2000
+        val inRange = out.filter { it.distanceMeters <= radiusMeters }
             .sortedBy { it.distanceMeters }.take(limit)
+        return BoxResult(inRange, overflow)
     }
 
     private fun readPlace(c: android.database.Cursor, lat: Double, lon: Double): Place {
