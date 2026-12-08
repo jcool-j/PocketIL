@@ -17,6 +17,10 @@ import android.net.Uri
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.method.LinkMovementMethod
+import android.text.style.URLSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -353,6 +357,8 @@ class MainActivity : ComponentActivity(), LocationListener {
         val items = arrayOf(
             "ייבוא מסד נתונים מהמכשיר (israel_directory.db)",
             "ייבוא קובץ מפה מהמכשיר (israel_map.pmtiles)",
+            "הורדת הנתונים מחדש מהאינטרנט",
+            "אודות PocketIL",
         )
         AlertDialog.Builder(this)
             .setTitle("הגדרות")
@@ -360,9 +366,58 @@ class MainActivity : ComponentActivity(), LocationListener {
                 when (which) {
                     0 -> importDbLauncher.launch(arrayOf("*/*"))
                     1 -> importMapLauncher.launch(arrayOf("*/*"))
+                    2 -> redownloadData()
+                    3 -> showAbout()
                 }
             }
             .show()
+    }
+
+    /** Deletes the local data files and downloads them again. */
+    private fun redownloadData() {
+        directory.close()
+        File(filesDir, "israel_directory.db").delete()
+        File(filesDir, "israel_map.pmtiles").delete()
+        ensureDataFiles()
+    }
+
+    // ---- About: developer, star request, licenses ------------------------------
+
+    private fun showAbout() {
+        val profileUrl = "https://mitmachim.top/user/%D7%94%D7%91%D7%A8%D7%99%D7%A1%D7%A7%D7%A2%D7%A8-%D7%A8%D7%91"
+        val repoUrl = "https://github.com/jcool-j/PocketIL"
+        val devLine = "פותח באהבה לקהילת מתמחים טופ, ע״י @הבריסקער-רב"
+        val starLine = "אם אהבתם תנו לי כוכב בגיטהאב, זה יעזור לי להמשיך!"
+        val licenses = "רישיונות ותודות:\n" +
+            "• נתוני המפה: © OpenStreetMap contributors, רישיון ODbL\n" +
+            "• אריחי המפה: © OpenMapTiles, רישיון CC-BY 4.0\n" +
+            "• מאגר העסקים: Overture Maps Foundation, רישיון CDLA-Permissive 2.0\n" +
+            "• נתוני data.gov.il: רישיון הנתונים הפתוחים של ממשלת ישראל\n" +
+            "• גופן Heebo וגופני Noto Sans: SIL Open Font License 1.1\n" +
+            "• מנוע המפה: MapLibre GL Native, רישיון BSD\n" +
+            "• האפליקציה: קוד פתוח, רישיון MIT"
+        val full = "$devLine\n$starLine\n\n$licenses"
+        val text = SpannableString(full)
+        link(text, full, "@הבריסקער-רב", profileUrl)
+        link(text, full, "תנו לי כוכב בגיטהאב", repoUrl)
+        val view = TextView(this).apply {
+            this.text = text
+            typeface = fontRegular
+            textSize = 15f
+            textDirection = View.TEXT_DIRECTION_RTL
+            movementMethod = LinkMovementMethod.getInstance()
+            setPadding(dp(24), dp(16), dp(24), dp(8))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("אודות PocketIL")
+            .setView(view)
+            .setPositiveButton("סגור", null)
+            .show()
+    }
+
+    private fun link(text: SpannableString, full: String, anchor: String, url: String) {
+        val i = full.indexOf(anchor)
+        if (i >= 0) text.setSpan(URLSpan(url), i, i + anchor.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 
     /** Copies a user-picked file into filesDir - fully offline, no download. */
