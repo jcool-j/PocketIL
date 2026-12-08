@@ -8,4 +8,10 @@
 -keep class javax.lang.model.** { *; }
 # Optional GraphHopper dependency excluded in gradle (custom-weighting only).
 -dontwarn org.codehaus.janino.**
+-dontwarn org.codehaus.commons.compiler.**
 -dontwarn com.fasterxml.jackson.**
+# Dead code on device (kept transitively): the OSM reader needs StAX, which
+# Android lacks; the app never imports OSM on-device.
+-dontwarn javax.xml.stream.**
+-dontwarn com.ctc.wstx.**
+-dontwarn aQute.bnd.**
