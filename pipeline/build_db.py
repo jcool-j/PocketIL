@@ -66,6 +66,11 @@ def normalize_phone(raw: str | None) -> str | None:
         return f"{digits[:2]}-{digits[2:]}"
     if digits.startswith("0") and len(digits) == 10:       # 03/04/08 + 7 digits already? no-op guard
         return f"{digits[:3]}-{digits[3:]}"
+    # Foreign numbers (the bbox includes Aqaba/Jordan and PA areas): keep the
+    # cleaned original rather than dropping the data.
+    raw_digits = re.sub(r"\D", "", digits)
+    if len(raw_digits) >= 8:
+        return s if s.startswith("+") else ("+" + raw_digits if raw_digits.startswith(("96", "97")) else raw_digits)
     return None
 
 
