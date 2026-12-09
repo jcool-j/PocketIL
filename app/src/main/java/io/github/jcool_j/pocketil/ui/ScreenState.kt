@@ -1,10 +1,10 @@
 package io.github.jcool_j.pocketil.ui
 
 /** Which screen layer is on top right now. Controllers report enter/exit;
- * MainActivity owns back handling. Stages 3-4 of the report will add
- * RESULTS and PLACE_CARD layers here. */
+ * MainActivity owns back handling (stage 3: settings first, then the place
+ * sheet, then search results). */
 class ScreenState {
-    enum class Layer { MAP, SETTINGS }
+    enum class Layer { MAP, SETTINGS, RESULTS, PLACE }
 
     var top: Layer = Layer.MAP
         private set

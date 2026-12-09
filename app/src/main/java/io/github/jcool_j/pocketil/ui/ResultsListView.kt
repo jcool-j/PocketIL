@@ -40,6 +40,11 @@ class ResultsListView(
     /** Called when a history row's remove button is tapped. */
     var onHistoryRemoved: ((String) -> Unit)? = null
 
+    /** Called whenever the list card appears or disappears (stage 3: lets the
+     * main shell hide the category chips while results are up and track the
+     * RESULTS screen layer). */
+    var onVisibilityChanged: ((Boolean) -> Unit)? = null
+
     /** Generic place list with an optional header (map-tap results). */
     fun show(header: String?, places: List<Place>) =
         showPlaces(header, places, Content.GENERIC)
@@ -60,6 +65,7 @@ class ResultsListView(
             list.addView(historyRow(entry))
         }
         capHeight()
+        onVisibilityChanged?.invoke(true)
     }
 
     /** One status line, e.g. "no results" or "database not installed". */
@@ -78,12 +84,15 @@ class ResultsListView(
             textDirection = View.TEXT_DIRECTION_RTL
         })
         capHeight()
+        onVisibilityChanged?.invoke(true)
     }
 
     fun hide() {
+        val wasVisible = scroll.visibility == View.VISIBLE
         list.removeAllViews()
         content = Content.NONE
         scroll.visibility = View.GONE
+        if (wasVisible) onVisibilityChanged?.invoke(false)
     }
 
     // ---- rows ----------------------------------------------------------------
@@ -99,6 +108,7 @@ class ResultsListView(
             list.addView(placeRow(p))
         }
         capHeight()
+        onVisibilityChanged?.invoke(true)
     }
 
     private fun placeRow(p: Place): View {

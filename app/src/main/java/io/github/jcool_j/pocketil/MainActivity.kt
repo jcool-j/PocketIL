@@ -28,6 +28,8 @@ import io.github.jcool_j.pocketil.map.MarkerManager
 import io.github.jcool_j.pocketil.nav.RoutingManager
 import io.github.jcool_j.pocketil.places.PlaceBottomSheet
 import io.github.jcool_j.pocketil.search.SearchController
+import io.github.jcool_j.pocketil.search.SearchRepository
+import io.github.jcool_j.pocketil.ui.CategoryChipsView
 import io.github.jcool_j.pocketil.ui.ResultsListView
 import io.github.jcool_j.pocketil.ui.ScreenState
 import io.github.jcool_j.pocketil.ui.SettingsPanel
@@ -64,6 +66,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var centerProgress: ProgressBar
     private lateinit var downloadPromptCard: LinearLayout
     private lateinit var myLocationFab: FrameLayout
+    private lateinit var fabColumn: LinearLayout
+    private lateinit var chips: CategoryChipsView
     private lateinit var directory: DirectoryDb
 
     private lateinit var fonts: Fonts
@@ -118,12 +122,13 @@ class MainActivity : ComponentActivity() {
         mapView = MapView(this)
         root.addView(mapView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
-        // ---- Top search bar (Google Maps style): search icon, text, settings icon
+        // ---- Top: floating search bar + category chips row (stage 3 shell)
+        val topContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val searchBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = rounded(Color.WHITE, 28f)
-            elevation = dp(4).toFloat()
+            background = rounded(Color.WHITE, 26f)
+            elevation = dp(6).toFloat()
             setPadding(dp(16), 0, dp(16), 0)
         }
         searchBar.addView(iconView(R.drawable.ic_search_24, Palette.textSecondary))
@@ -140,14 +145,23 @@ class MainActivity : ComponentActivity() {
         }
         searchBar.addView(searchBox, LinearLayout.LayoutParams(0, dp(52), 1f))
         val settingsButton = iconView(R.drawable.ic_settings_24, Palette.textSecondary).apply {
+            contentDescription = "הגדרות"
             setOnClickListener { settings.open() }
         }
         searchBar.addView(settingsButton)
-        root.addView(searchBar, FrameLayout.LayoutParams(MATCH_PARENT, dp(52)).apply {
+        topContainer.addView(searchBar, LinearLayout.LayoutParams(MATCH_PARENT, dp(52)))
+
+        // Category chips under the search bar (hidden while results are up)
+        chips = CategoryChipsView(this, fonts)
+        chips.setCategories(defaultCategories())
+        topContainer.addView(chips.view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            topMargin = dp(8)
+        })
+        root.addView(topContainer, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             setMargins(dp(12), dp(40), dp(12), 0)
         })
 
-        // ---- Results list under the search bar
+        // ---- Results list under the search bar + chips
         resultsScroll = ScrollView(this)
         resultsList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         resultsScroll.addView(resultsList)
@@ -155,20 +169,35 @@ class MainActivity : ComponentActivity() {
         resultsScroll.elevation = dp(2).toFloat()
         resultsScroll.visibility = View.GONE
         root.addView(resultsScroll, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-            setMargins(dp(12), dp(100), dp(12), 0)
+            setMargins(dp(12), dp(146), dp(12), 0)
         })
 
-        // ---- My-location FAB (Google Maps style, end side above the bottom card)
+        // ---- Floating map buttons, end side: layers above my-location.
+        // The column rides above the place sheet via updateFabOffset().
+        fabColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val layersFab = FrameLayout(this).apply {
+            background = rounded(Color.WHITE, 28f)
+            elevation = dp(4).toFloat()
+            contentDescription = "שכבות מפה"
+            val iv = iconView(R.drawable.ic_layers_24, Palette.textSecondary)
+            addView(iv, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+            setOnClickListener { showLayersDialog() }
+        }
+        fabColumn.addView(layersFab, LinearLayout.LayoutParams(dp(52), dp(52)))
         myLocationFab = FrameLayout(this).apply {
             background = rounded(Color.WHITE, 28f)
             elevation = dp(4).toFloat()
+            contentDescription = "המיקום שלי"
             val iv = iconView(R.drawable.ic_my_location_24, Palette.textSecondary)
             addView(iv, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
             tag = iv
             setOnClickListener { mapController.goToMyLocation() }
         }
-        root.addView(myLocationFab, FrameLayout.LayoutParams(dp(52), dp(52), Gravity.BOTTOM or Gravity.END).apply {
-            setMargins(0, 0, dp(16), dp(150))
+        fabColumn.addView(myLocationFab, LinearLayout.LayoutParams(dp(52), dp(52)).apply {
+            topMargin = dp(12)
+        })
+        root.addView(fabColumn, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
+            setMargins(0, 0, dp(16), dp(32))
         })
 
         // ---- Business card
@@ -212,10 +241,35 @@ class MainActivity : ComponentActivity() {
         placeCard.onFocusPlace = { pl ->
             mapController.centerOn(LatLng(pl.lat, pl.lon), 16.0, animate = true)
         }
-        placeCard.onShown = { resultsView.hide() }
+        placeCard.onShown = {
+            resultsView.hide()
+            screenState.enter(ScreenState.Layer.PLACE)
+        }
+        // Stage 3: the map buttons ride above the sheet, following it while
+        // dragging (layout changes), settling on each state, back on dismiss.
+        placeCard.onStateChanged = { updateFabOffset() }
+        placeCard.onDismissed = {
+            screenState.exit(ScreenState.Layer.PLACE)
+            updateFabOffset()
+        }
+        placeCard.card.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateFabOffset() }
         mapController.onPlaceSelected = { placeCard.showPlace(it) }
         mapController.onPointSelected = { point -> placeCard.showPoint(point) }
         mapController.onAreaResults = { header, places -> resultsView.show(header, places) }
+        resultsView.onVisibilityChanged = { visible ->
+            if (visible) screenState.enter(ScreenState.Layer.RESULTS)
+            else screenState.exit(ScreenState.Layer.RESULTS)
+            chips.view.visibility = if (visible) View.GONE else View.VISIBLE
+        }
+        // A free-text query takes over from the chips, and vice versa.
+        searchBox.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable) {
+                if (s.isNotEmpty()) chips.clearSelection()
+            }
+        })
+        chips.onSelectionChanged = { cat -> onCategorySelected(cat) }
         dataManager = DataManager(this, lifecycleScope, directory)
         dataManager.onMissingData = { missing ->
             downloadPromptCard.visibility = if (missing) View.VISIBLE else View.GONE
@@ -287,6 +341,78 @@ class MainActivity : ComponentActivity() {
         return card
     }
 
+    // ---- Stage 3 shell: category chips, layers FAB, sheet-aware buttons -----
+
+    /** Google-Maps-style chip categories, mapped to the category ids stored
+     * in israel_directory.db (data-2026-12). */
+    private fun defaultCategories(): List<CategoryChipsView.Category> = listOf(
+        CategoryChipsView.Category("מסעדות", setOf("restaurant", "casual_eatery")),
+        CategoryChipsView.Category("בתי קפה", setOf("cafe", "coffee_shop")),
+        CategoryChipsView.Category("תחנות דלק", setOf("gas_station", "fuel", "gas", "fueling_station")),
+        CategoryChipsView.Category("בתי מלון", setOf("hotel")),
+        CategoryChipsView.Category("סופרמרקט", setOf("supermarket", "grocery", "greengrocer")),
+        CategoryChipsView.Category("בתי מרקחת", setOf("pharmacy", "pharmacy_and_drug_store")),
+        CategoryChipsView.Category("בנקים וכספומטים", setOf("bank", "bank_or_credit_union", "atm")),
+        CategoryChipsView.Category("חניה", setOf("parking", "parking_entrance")),
+        CategoryChipsView.Category("קניונים", setOf("shopping_mall", "mall")),
+        CategoryChipsView.Category("חופים", setOf("beach")),
+    )
+
+    private val searchRepository by lazy { SearchRepository(directory) }
+
+    /** Chip tap: GPS-ordered nearest places in that category (the user cares
+     * about distance ordering). Clearing the chip just closes the list. */
+    private fun onCategorySelected(cat: CategoryChipsView.Category?) {
+        if (cat == null) {
+            resultsView.hide()
+            return
+        }
+        if (searchBox.text.isNotEmpty()) searchBox.setText("")
+        searchBox.clearFocus()
+        if (!searchRepository.isReady) {
+            resultsView.showMessage("מסד הנתונים עוד לא מותקן. אפשר להוריד אותו מההגדרות.")
+            return
+        }
+        val ref = mapController.refPoint()
+        lifecycleScope.launch {
+            val res = searchRepository.byCategory(cat.dbCategories, ref.latitude, ref.longitude)
+            if (res.isEmpty()) resultsView.showMessage("לא נמצאו תוצאות בסביבה")
+            else resultsView.show("${cat.label} באזורך", res)
+        }
+    }
+
+    /** Layers dialog: only toggles for layers the data actually has (report
+     * 3.6). Today that is the business-marker layer; more arrive with the
+     * data that supports them. */
+    private fun showLayersDialog() {
+        val check = android.widget.CheckBox(this).apply {
+            text = "סמני עסקים על המפה"
+            isChecked = markersEnabled
+            typeface = fonts.regular
+            textSize = 16f
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("שכבות מפה")
+            .setView(check)
+            .setPositiveButton("סגור") { _, _ ->
+                markersEnabled = check.isChecked
+                mapController.setMarkersEnabled(markersEnabled)
+            }
+            .show()
+    }
+
+    private var markersEnabled = true
+
+    /** Keeps the floating buttons above the place sheet: while the sheet is
+     * up they ride 8dp over its top edge (tracking drags live), and they
+     * drop back to the bottom when it is gone. */
+    private fun updateFabOffset() {
+        val cardH = if (placeCard.card.visibility == View.VISIBLE) placeCard.card.height else 0
+        val target = if (cardH > 0) -(cardH + dp(8)).toFloat() else 0f
+        fabColumn.animate().translationY(target).setDuration(120).start()
+    }
+
     // ---- In-app routing (nav/) -----------------------------------------------
 
     private fun onRouteToPlace(place: io.github.jcool_j.pocketil.data.Place) {
@@ -328,8 +454,12 @@ class MainActivity : ComponentActivity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (screenState.top == ScreenState.Layer.SETTINGS) settings.close()
-        else super.onBackPressed()
+        when (screenState.top) {
+            ScreenState.Layer.SETTINGS -> settings.close()
+            ScreenState.Layer.PLACE -> placeCard.hide()
+            ScreenState.Layer.RESULTS -> resultsView.hide()
+            ScreenState.Layer.MAP -> super.onBackPressed()
+        }
     }
 
     override fun onStart() { super.onStart(); mapView.onStart() }
