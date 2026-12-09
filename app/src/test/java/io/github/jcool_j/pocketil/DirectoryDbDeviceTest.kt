@@ -10,14 +10,19 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
-import java.io.FileInputStream
 
 /**
- * Device-fidelity check: opens the REAL israel_directory.db from the data
- * release through android.database.sqlite (Robolectric runs the platform's
- * own SQLite natively) and exercises search + nearby + the diagnostics,
- * i.e. exactly what the main screen does. Reports FTS5/R-Tree availability
- * for the SDK level under test.
+ * Device-fidelity check: opens the committed fixture
+ * app/src/test/resources/israel_directory_fixture.db (same schema as the
+ * pipeline's israel_directory.db, a handful of Tel Aviv places) through
+ * DirectoryDb and exercises search + nearby + the diagnostics, i.e. exactly
+ * what the main screen does. Reports FTS5/R-Tree availability for the SDK
+ * level under test.
+ *
+ * This is the DB-dependent integration test; pure unit tests (e.g.
+ * SearchRankerTest) need no database. The fixture itself is verified on
+ * every CI run by app/src/test/fixtures/verify_fixture.py, so this test no
+ * longer depends on a /tmp file that nothing in CI produced.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [30, 33])
@@ -34,7 +39,10 @@ class DirectoryDbDeviceTest {
         }
         val ctx = ApplicationProvider.getApplicationContext<android.app.Application>()
         CrashReporter.install(ctx)
-        FileInputStream(File("/tmp/israel_directory.db")).use { input ->
+        val fixture = requireNotNull(javaClass.getResourceAsStream("/israel_directory_fixture.db")) {
+            "israel_directory_fixture.db missing from app/src/test/resources"
+        }
+        fixture.use { input ->
             File(ctx.filesDir, "israel_directory.db").outputStream().use { input.copyTo(it) }
         }
         val db = DirectoryDb(ctx)

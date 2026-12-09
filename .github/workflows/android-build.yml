@@ -8,6 +8,13 @@ on:
       - 'settings.gradle.kts'
       - 'gradle.properties'
       - '.github/workflows/android-build.yml'
+  pull_request:
+    paths:
+      - 'app/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/android-build.yml'
   workflow_dispatch:
 
 permissions:
@@ -27,6 +34,25 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
+
+      # The DB fixture backs DirectoryDbDeviceTest. Prove it is well-formed
+      # and answers the FTS5/R-Tree/category query shapes DirectoryDb uses,
+      # on every run, independent of the Android test runtime.
+      - name: Verify DB fixture
+        run: python3 app/src/test/fixtures/verify_fixture.py
+
+      # Unit tests (SearchRankerTest) plus the Robolectric DB test. A test
+      # failure stops the job before any APK is built or published.
+      - name: Unit tests
+        run: gradle :app:testDebugUnitTest --no-daemon
+
+      - name: Upload unit-test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports
+          path: app/build/reports/tests/
+          if-no-files-found: ignore
 
       - name: Decode release keystore
         env:
