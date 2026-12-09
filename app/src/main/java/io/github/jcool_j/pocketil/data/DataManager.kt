@@ -58,7 +58,11 @@ class DataManager(
                 release == null -> "בדיקת העדכון נכשלה - בדקו חיבור לאינטרנט"
                 installed == null -> "גרסת הנתונים הזמינה: ${release.tag} (הגרסה המותקנת לא ידועה)"
                 release.tag == installed -> "הנתונים מעודכנים ($installed)"
-                else -> "יש עדכון נתונים: ${release.tag} (מותקן: $installed)"
+                else -> {
+                    val mb = (release.sizes["israel_data_pack.zip"] ?: 0L) / 1048576
+                    val sizeText = if (mb > 0) " - הורדה של כ-$mb מ\"ב" else ""
+                    "יש עדכון נתונים: ${release.tag} (מותקן: $installed)$sizeText"
+                }
             }
             activity.runOnUiThread { onResult(msg) }
         }

@@ -16,7 +16,8 @@ object DataDownloader {
 
     private const val REPO = "jcool-j/PocketIL"
 
-    data class DataVersion(val tag: String, val files: Map<String, String>)
+    data class DataVersion(val tag: String, val files: Map<String, String>,
+                           val sizes: Map<String, Long> = emptyMap())
 
     data class AppVersion(val tag: String, val versionName: String?, val url: String)
 
@@ -58,11 +59,13 @@ object DataDownloader {
             if (!json.getString("tag_name").startsWith("data-")) continue
             val assets = json.getJSONArray("assets")
             val files = mutableMapOf<String, String>()
+            val sizes = mutableMapOf<String, Long>()
             for (j in 0 until assets.length()) {
                 val a = assets.getJSONObject(j)
                 files[a.getString("name")] = a.getString("browser_download_url")
+                sizes[a.getString("name")] = a.optLong("size", 0L)
             }
-            return@withContext DataVersion(json.getString("tag_name"), files)
+            return@withContext DataVersion(json.getString("tag_name"), files, sizes)
         }
         null
     }

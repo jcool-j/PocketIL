@@ -247,10 +247,11 @@ class MainActivity : ComponentActivity() {
                 dataManager.checkDataUpdate { msg ->
                     dataUpdateStatus = msg
                     settings.refreshMain()
+                    updateBadges()
                 }
             },
             dataUpdateText = { dataUpdateStatus },
-            onCheckAppUpdate = { checkAppUpdate() },
+            onCheckAppUpdate = { checkAppUpdate(silent = false) },
             appUpdateText = { appUpdateStatus },
             onDelete = { dataManager.delete() },
             onShareCrashLog = {
@@ -265,6 +266,8 @@ class MainActivity : ComponentActivity() {
         settingsView.setPadding(0, 0, 0, dp(66))
         root.addView(settingsView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         settings.onClose = { updateChrome() }
+
+        maybeAutoCheckUpdates()
 
         // ---- Bottom navigation bar (stage 3): Explore / Saved / Settings.
         // The tab set is a plain list - renaming or reordering is trivial.
@@ -643,31 +646,62 @@ class MainActivity : ComponentActivity() {
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
 
     /** App update CHECK from the GitHub repo - informs only. When a newer
-     * version exists, tapping the row again opens the release page. */
-    private fun checkAppUpdate() {
+     * version exists, tapping the row again opens the release page.
+     * [silent] (the automatic on-open check) never shows failure text. */
+    private fun checkAppUpdate(silent: Boolean = false) {
         val pending = appUpdateUrl
-        if (pending != null) {
+        if (pending != null && !silent) {
             startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(pending)))
             return
         }
-        appUpdateStatus = "בודק..."
-        settings.refreshMain()
+        if (!silent) {
+            appUpdateStatus = "בודק..."
+            settings.refreshMain()
+        }
         lifecycleScope.launch {
             val latest = io.github.jcool_j.pocketil.data.DataDownloader.latestAppRelease()
             val current = try {
                 packageManager.getPackageInfo(packageName, 0).versionName ?: ""
             } catch (_: Exception) { "" }
-            appUpdateStatus = when {
-                latest == null -> "בדיקת העדכון נכשלה - בדקו חיבור לאינטרנט"
-                latest.versionName == null -> "גרסה מותקנת $current - לא נמצא מידע על גרסה חדשה"
+            val msg = when {
+                latest == null -> if (silent) null else "בדיקת העדכון נכשלה - בדקו חיבור לאינטרנט"
+                latest.versionName == null ->
+                    if (silent) null else "גרסה מותקנת $current - לא נמצא מידע על גרסה חדשה"
                 isNewerVersion(latest.versionName, current) -> {
                     appUpdateUrl = latest.url
                     "יש גרסה חדשה: ${latest.versionName} (מותקנת $current) - לחצו להורדה"
                 }
-                else -> "האפליקציה מעודכנת ($current)"
+                else -> if (silent) null else "האפליקציה מעודכנת ($current)"
             }
+            if (msg != null) appUpdateStatus = msg
             settings.refreshMain()
+            updateBadges()
         }
+    }
+
+    /** Red dot on the settings tab while any update is waiting. */
+    private fun updateBadges() {
+        val waiting = dataUpdateStatus?.startsWith("יש עדכון") == true ||
+            appUpdateStatus?.startsWith("יש גרסה חדשה") == true
+        bottomBar.setBadge(BottomNavBar.Tab.SETTINGS, waiting)
+    }
+
+    /** P4: automatic, INFORM-ONLY update check on app open, at most once per
+     * 24h. Never downloads; failures stay silent; installed data keeps
+     * working offline whatever the result is. */
+    private fun maybeAutoCheckUpdates() {
+        val prefs = getSharedPreferences("update_checks", MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        if (now - prefs.getLong("last_auto_check", 0L) < 24L * 60 * 60 * 1000) return
+        prefs.edit().putLong("last_auto_check", now).apply()
+        dataManager.checkDataUpdate { msg ->
+            if (msg.startsWith("יש עדכון")) {
+                dataUpdateStatus = msg
+                settings.refreshMain()
+                updateBadges()
+            }
+        }
+        checkAppUpdate(silent = true)
     }
 
     /** Semver compare: true when [latest] is strictly newer than [current]. */

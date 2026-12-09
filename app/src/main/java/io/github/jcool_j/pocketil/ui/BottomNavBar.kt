@@ -31,6 +31,7 @@ class BottomNavBar(context: Context, private val fonts: Fonts) {
     }
 
     private val pillByTab = mutableMapOf<Tab, FrameLayout>()
+    private val badgeByTab = mutableMapOf<Tab, android.view.View>()
     private val iconByTab = mutableMapOf<Tab, android.widget.ImageView>()
     private val labelByTab = mutableMapOf<Tab, TextView>()
     private var selected: Tab = Tab.EXPLORE
@@ -42,6 +43,13 @@ class BottomNavBar(context: Context, private val fonts: Fonts) {
             val pill = FrameLayout(ctx)
             val icon = ctx.iconView(spec.iconRes, Palette.textSecondary)
             pill.addView(icon, FrameLayout.LayoutParams(ctx.dp(24), ctx.dp(24), Gravity.CENTER))
+            val badge = android.view.View(ctx).apply {
+                background = ctx.rounded(Palette.destructive, 5f)
+                visibility = android.view.View.GONE
+            }
+            pill.addView(badge, FrameLayout.LayoutParams(ctx.dp(10), ctx.dp(10),
+                Gravity.TOP or Gravity.END))
+            badgeByTab[spec.tab] = badge
 
             val label = TextView(ctx).apply {
                 text = spec.label
@@ -70,6 +78,11 @@ class BottomNavBar(context: Context, private val fonts: Fonts) {
                 android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         setSelected(selected)
+    }
+
+    /** Small red dot on a tab (e.g. "an update is waiting in settings"). */
+    fun setBadge(tab: Tab, show: Boolean) {
+        badgeByTab[tab]?.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
     }
 
     fun setSelected(tab: Tab) {
