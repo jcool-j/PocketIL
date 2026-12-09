@@ -203,7 +203,7 @@ class MainActivity : ComponentActivity() {
                     if (!locationController.hasPermission) locationController.start()
                     else mapController.goToMyLocation()
                 } catch (_: Exception) {
-                    android.widget.Toast.makeText(this, "לא ניתן לגשת למיקום כרגע",
+                    android.widget.Toast.makeText(this@MainActivity, "לא ניתן לגשת למיקום כרגע",
                         android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
