@@ -5,6 +5,17 @@ Fully offline maps and business directory of Israel (Android).
 
 PocketIL bundles all of Israel into 3 downloadable files (~261 MB total, one-tap download in the app):
 
+## הורדה | Download
+
+הקישורים תמיד מובילים לגרסה העדכנית ביותר (מהדורת `app-latest`).
+The links below always point to the latest release (`app-latest`).
+
+| גרסה | למי זה מתאים |
+| --- | --- |
+| [הורדה — arm64 (64-bit)](https://github.com/jcool-j/PocketIL/releases/download/app-latest/app-arm64-v8a-release.apk) | רוב הטלפונים מ-2016 ואילך — מומלץ |
+| [הורדה — universal](https://github.com/jcool-j/PocketIL/releases/download/app-latest/app-universal-release.apk) | עובד על כל מכשיר, קובץ גדול יותר — אם לא בטוחים, קחו את זה |
+| [הורדה — 32-bit (armeabi-v7a)](https://github.com/jcool-j/PocketIL/releases/download/app-latest/app-armeabi-v7a-release.apk) | מכשירים ישנים מאוד בלבד |
+
 | File | Format | Purpose |
 | --- | --- | --- |
 | `israel_map.pmtiles` | PMTiles (vector tiles) | Map rendering: roads, buildings, street names, parks |
