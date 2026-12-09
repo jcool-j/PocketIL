@@ -20,3 +20,5 @@
 -dontwarn java.awt.**
 -dontwarn javax.imageio.**
 -dontwarn org.apache.xmlgraphics.**
+# slf4j 1.7 probes for a binder that the app does not ship.
+-dontwarn org.slf4j.impl.StaticLoggerBinder
