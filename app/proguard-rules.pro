@@ -34,3 +34,7 @@
 -keepclassmembers class * { @com.google.gson.annotations.SerializedName <fields>; }
 -dontwarn com.google.auto.value.**
 -dontwarn org.maplibre.**
+
+# Bundled SQLite (androidx.sqlite): JNI-bound classes must survive R8.
+-keep class androidx.sqlite.** { *; }
+-dontwarn androidx.sqlite.**

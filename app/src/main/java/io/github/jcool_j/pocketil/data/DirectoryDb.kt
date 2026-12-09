@@ -1,7 +1,11 @@
 package io.github.jcool_j.pocketil.data
 
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.SQLiteStatement
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.driver.bundled.SQLITE_OPEN_FULLMUTEX
+import androidx.sqlite.driver.bundled.SQLITE_OPEN_READONLY
 import java.io.File
 import kotlin.math.*
 
@@ -20,11 +24,17 @@ data class Place(
 )
 
 /** Opens the bundled israel_directory.db and runs FTS5 text search +
- * R-Tree proximity queries against it. */
+ * R-Tree proximity queries against it.
+ *
+ * Uses the AndroidX BUNDLED SQLite (sqlite-bundled), not the device's:
+ * stock Android and MIUI ship SQLite without the FTS5 and R-Tree modules,
+ * which crashed every query on 0.3.0-0.4.0. The LIKE/bbox fallbacks stay as
+ * a safety net if the bundled native library somehow fails to load. */
 class DirectoryDb(context: Context) {
 
     private val dbFile: File = File(context.filesDir, "israel_directory.db")
-    private var db: SQLiteDatabase? = null
+    private var db: SQLiteConnection? = null
+    private val driver = BundledSQLiteDriver()
 
     /** Device-SQLite capabilities. FTS5 and R-Tree are OPTIONAL SQLite modules:
      * many devices (incl. MIUI builds) ship SQLite without one or both, and
@@ -46,12 +56,15 @@ class DirectoryDb(context: Context) {
     fun open() {
         if (db == null && dbFile.exists()) {
             try {
-                val d = SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY)
+                // FULLMUTEX: queries arrive from pooled Dispatchers.IO threads.
+                val d = driver.open(dbFile.path, SQLITE_OPEN_READONLY or SQLITE_OPEN_FULLMUTEX)
                 fts5Available = try {
-                    d.rawQuery("SELECT rowid FROM places_fts WHERE places_fts MATCH '\"a\"' LIMIT 1", null).use { true }
+                    query(d, "SELECT rowid FROM places_fts WHERE places_fts MATCH '\"a\"' LIMIT 1") {}
+                    true
                 } catch (_: Exception) { false }
                 rtreeAvailable = try {
-                    d.rawQuery("SELECT id FROM places_rtree LIMIT 1", null).use { true }
+                    query(d, "SELECT id FROM places_rtree LIMIT 1") {}
+                    true
                 } catch (_: Exception) { false }
                 db = d
             } catch (e: Exception) {
@@ -59,6 +72,18 @@ class DirectoryDb(context: Context) {
                 io.github.jcool_j.pocketil.CrashReporter.logNonFatal("DirectoryDb.open", e)
                 db = null
             }
+        }
+    }
+
+    /** Prepare + bind-all-as-text + step loop. Numeric comparisons are safe
+     * with text binds: REAL-affinity columns coerce the text, exactly like
+     * android.database's rawQuery(String args) did. */
+    private inline fun query(conn: SQLiteConnection, sql: String,
+                             args: List<String> = emptyList(),
+                             read: (SQLiteStatement) -> Unit) {
+        conn.prepare(sql).use { st ->
+            args.forEachIndexed { i, a -> st.bindText(i + 1, a) }
+            while (st.step()) read(st)
         }
     }
 
@@ -73,12 +98,12 @@ class DirectoryDb(context: Context) {
             return sb.toString()
         }
         sb.append("גרסת SQLite: ").append(try {
-            d.rawQuery("SELECT sqlite_version()", null).use { it.moveToFirst(); it.getString(0) }
+            var v = "?"; query(d, "SELECT sqlite_version()") { v = it.getText(0) }; v
         } catch (e: Exception) { "שגיאה: $e" })
         sb.append("\nFTS5 (חיפוש טקסט): ").append(if (fts5Available) "נתמך" else "לא נתמך במכשיר - משתמשים בחיפוש LIKE")
         sb.append("\nR-Tree (חיפוש סביבה): ").append(if (rtreeAvailable) "נתמך" else "לא נתמך במכשיר - משתמשים בטווח קואורדינטות")
         sb.append("\nמקומות במאגר: ").append(try {
-            d.rawQuery("SELECT count(*) FROM places", null).use { it.moveToFirst(); it.getLong(0) }
+            var n = 0L; query(d, "SELECT count(*) FROM places") { n = it.getLong(0) }; n
         } catch (e: Exception) { "שגיאה: $e" })
         sb.append("\nבדיקת סביבה (קילומטר מת\"א): ").append(try {
             "${nearby(32.0809, 34.7806, radiusMeters = 1000.0, limit = 100).size} תוצאות"
@@ -86,7 +111,7 @@ class DirectoryDb(context: Context) {
         return sb.toString()
     }
 
-    fun close() = db?.close().also { db = null }
+    fun close() { db?.close(); db = null }
 
     /** FTS5 prefix search: best text matches (bm25 pool of 1000), ranked by
      * name-match quality and then by distance from (lat, lon). */
@@ -98,17 +123,13 @@ class DirectoryDb(context: Context) {
                 .filter { it.isNotEmpty() }
                 .joinToString(" ") { "\"${it.replace("\"", "")}\"*" }
             if (fts.isEmpty()) return emptyList()
-            d.rawQuery(
+            query(d,
                 """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon
                    FROM places_fts JOIN places p ON p.id = places_fts.rowid
                    WHERE places_fts MATCH ?
                    ORDER BY bm25(places_fts)
-                   LIMIT 1000""", arrayOf(fts)
-            ).use { c ->
-                while (c.moveToNext()) {
-                    out.add(readPlace(c, lat, lon))
-                }
-            }
+                   LIMIT 1000""", listOf(fts)
+            ) { st -> out.add(readPlace(st, lat, lon)) }
         } else {
             // No FTS5 on this device's SQLite: plain LIKE fallback. Every
             // token must appear in the name, city or street; capped so a
@@ -122,14 +143,10 @@ class DirectoryDb(context: Context) {
                 val w = "%" + t.replace("%", "").replace("_", "") + "%"
                 listOf(w, w, w)
             }
-            d.rawQuery(
+            query(d,
                 """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon
-                   FROM places p WHERE $where LIMIT 1000""", args.toTypedArray()
-            ).use { c ->
-                while (c.moveToNext()) {
-                    out.add(readPlace(c, lat, lon))
-                }
-            }
+                   FROM places p WHERE $where LIMIT 1000""", args
+            ) { st -> out.add(readPlace(st, lat, lon)) }
         }
         // Rank the bm25 pool by match quality, then distance: a far exact match
         // still beats a near weak match, and a common term can no longer hide
@@ -173,27 +190,23 @@ class DirectoryDb(context: Context) {
         val dLon = radiusMeters / (111_320.0 * cos(Math.toRadians(lat)).coerceAtLeast(0.01))
         val out = mutableListOf<Place>()
         if (rtreeAvailable) {
-            d.rawQuery(
+            query(d,
                 """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon
                    FROM places_rtree r JOIN places p ON p.id = r.id
                    WHERE r.max_lat >= ? AND r.min_lat <= ? AND r.max_lon >= ? AND r.min_lon <= ?
                    LIMIT 2001""",
-                arrayOf((lat - dLat).toString(), (lat + dLat).toString(),
+                listOf((lat - dLat).toString(), (lat + dLat).toString(),
                         (lon - dLon).toString(), (lon + dLon).toString())
-            ).use { c ->
-                while (c.moveToNext()) out.add(readPlace(c, lat, lon))
-            }
+            ) { st -> out.add(readPlace(st, lat, lon)) }
         } else {
             // No R-Tree on this device's SQLite: bounding box on the plain
             // lat/lon columns. Slower (indexless scan) but correct anywhere.
-            d.rawQuery(
+            query(d,
                 """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon
                    FROM places p WHERE p.lat BETWEEN ? AND ? AND p.lon BETWEEN ? AND ?""",
-                arrayOf((lat - dLat).toString(), (lat + dLat).toString(),
+                listOf((lat - dLat).toString(), (lat + dLat).toString(),
                         (lon - dLon).toString(), (lon + dLon).toString())
-            ).use { c ->
-                while (c.moveToNext()) out.add(readPlace(c, lat, lon))
-            }
+            ) { st -> out.add(readPlace(st, lat, lon)) }
         }
         val overflow = out.size > 2000
         val inRange = out.filter { it.distanceMeters <= radiusMeters }
@@ -226,32 +239,31 @@ class DirectoryDb(context: Context) {
         args.addAll(categories)
         val out = mutableListOf<Place>()
         if (rtreeAvailable) {
-            d.rawQuery(
+            query(d,
                 """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon
                    FROM places_rtree r JOIN places p ON p.id = r.id
                    WHERE r.max_lat >= ? AND r.min_lat <= ? AND r.max_lon >= ? AND r.min_lon <= ?
-                     AND p.category IN ($placeholders)""",
-                args.toTypedArray()
-            ).use { c -> while (c.moveToNext()) out.add(readPlace(c, lat, lon)) }
+                     AND p.category IN ($placeholders)""", args
+            ) { st -> out.add(readPlace(st, lat, lon)) }
         } else {
-            d.rawQuery(
+            query(d,
                 """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon
                    FROM places p WHERE p.lat BETWEEN ? AND ? AND p.lon BETWEEN ? AND ?
-                     AND p.category IN ($placeholders)""",
-                args.toTypedArray()
-            ).use { c -> while (c.moveToNext()) out.add(readPlace(c, lat, lon)) }
+                     AND p.category IN ($placeholders)""", args
+            ) { st -> out.add(readPlace(st, lat, lon)) }
         }
         return out.filter { it.distanceMeters <= radiusMeters }
             .sortedBy { it.distanceMeters }.take(limit)
     }
 
-    private fun readPlace(c: android.database.Cursor, lat: Double, lon: Double): Place {
+    private fun readPlace(c: SQLiteStatement, lat: Double, lon: Double): Place {
         val plat = c.getDouble(7); val plon = c.getDouble(8)
+        fun txt(i: Int): String? = if (c.isNull(i)) null else c.getText(i)
         return Place(
-            id = c.getLong(0), name = c.getString(1),
-            category = c.getString(2), city = c.getString(3),
-            street = c.getString(4), phone = c.getString(5),
-            openingHours = c.getString(6),
+            id = c.getLong(0), name = c.getText(1),
+            category = txt(2), city = txt(3),
+            street = txt(4), phone = txt(5),
+            openingHours = txt(6),
             lat = plat, lon = plon,
             distanceMeters = haversine(lat, lon, plat, plon),
         )

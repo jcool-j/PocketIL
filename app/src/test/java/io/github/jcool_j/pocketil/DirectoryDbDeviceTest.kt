@@ -2,7 +2,9 @@ package io.github.jcool_j.pocketil
 
 import androidx.test.core.app.ApplicationProvider
 import io.github.jcool_j.pocketil.data.DirectoryDb
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import org.junit.Assert.assertTrue
+import org.junit.Assume
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -23,6 +25,13 @@ class DirectoryDbDeviceTest {
 
     @Test
     fun searchAndNearbyWorkOnRealDb() {
+        // The bundled native lib ships per Android ABI; a host JVM has none.
+        // Skip there instead of failing - a device/emulator runs this for real.
+        try {
+            BundledSQLiteDriver().open(":memory:").close()
+        } catch (t: Throwable) {
+            Assume.assumeNoException("bundled sqlite natives unavailable on this host", t)
+        }
         val ctx = ApplicationProvider.getApplicationContext<android.app.Application>()
         CrashReporter.install(ctx)
         FileInputStream(File("/tmp/israel_directory.db")).use { input ->

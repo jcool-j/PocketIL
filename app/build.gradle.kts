@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.jcool_j.pocketil"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.4.2"
+        versionCode = 8
+        versionName = "0.4.3"
     }
 
     compileOptions {
@@ -70,6 +70,9 @@ dependencies {
 
     // MapLibre GL Native - renders the offline israel_map.pmtiles vector map
     implementation("org.maplibre.gl:android-sdk:11.13.5")
+    // Bundled SQLite with FTS5 + R-Tree: stock Android/MIUI SQLite lacks both
+    // modules and crashed every directory query (0.3.0-0.4.0 crashes).
+    implementation("androidx.sqlite:sqlite-bundled:2.7.1")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
