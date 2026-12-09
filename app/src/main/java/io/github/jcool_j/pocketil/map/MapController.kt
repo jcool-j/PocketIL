@@ -73,12 +73,16 @@ class MapController(
         location.deviceLocation ?: map?.cameraPosition?.target ?: LatLng(31.5, 34.9)
 
     fun goToMyLocation() {
-        val loc = location.deviceLocation
-        if (loc == null) {
-            Toast.makeText(context, "המיקום עדיין לא זמין", Toast.LENGTH_SHORT).show()
-            return
+        try {
+            val loc = location.deviceLocation
+            if (loc == null) {
+                Toast.makeText(context, "המיקום עדיין לא זמין", Toast.LENGTH_SHORT).show()
+                return
+            }
+            map?.animateCamera(CameraUpdateFactory.newLatLngZoom(loc, 15.5))
+        } catch (_: Exception) {
+            Toast.makeText(context, "לא ניתן לגשת למיקום כרגע", Toast.LENGTH_SHORT).show()
         }
-        map?.animateCamera(CameraUpdateFactory.newLatLngZoom(loc, 15.5))
     }
 
     fun centerOn(point: LatLng, zoom: Double, animate: Boolean) {

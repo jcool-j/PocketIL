@@ -197,7 +197,16 @@ class MainActivity : ComponentActivity() {
             val iv = iconView(R.drawable.ic_my_location_24, Palette.textSecondary)
             addView(iv, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
             tag = iv
-            setOnClickListener { mapController.goToMyLocation() }
+            setOnClickListener {
+                // Ask for the permission on first tap instead of just toasting.
+                try {
+                    if (!locationController.hasPermission) locationController.start()
+                    else mapController.goToMyLocation()
+                } catch (_: Exception) {
+                    android.widget.Toast.makeText(this, "לא ניתן לגשת למיקום כרגע",
+                        android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
         }
         fabColumn.addView(myLocationFab, LinearLayout.LayoutParams(dp(52), dp(52)).apply {
             topMargin = dp(12)

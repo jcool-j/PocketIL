@@ -28,27 +28,41 @@ class LocationController(private val activity: ComponentActivity) : LocationList
 
     private var locationManager: LocationManager? = null
 
+    /** Fine OR coarse ("approximate") counts: Android 12+ lets the user pick
+     * approximate only, and we must not keep re-prompting in that case. */
     val hasPermission: Boolean
         get() = ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_COARSE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
 
-    /** Starts updates; asks for the permission first when it is missing. */
+    /** Starts updates; asks for the permission first when it is missing.
+     * Every provider call is guarded: some devices (notably MIUI) throw
+     * SecurityException from getLastKnownLocation even when the permission
+     * check passes, and a missing provider throws IllegalArgumentException.
+     * Location must never crash the app - worst case we simply have no fix. */
     @SuppressLint("MissingPermission")
     fun start() {
-        if (!hasPermission) {
-            ActivityCompat.requestPermissions(activity,
-                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), REQUEST_CODE)
-            return
-        }
-        val lm = activity.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        locationManager = lm
-        for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
-            lm.getLastKnownLocation(provider)?.let {
-                if (deviceLocation == null) deviceLocation = LatLng(it.latitude, it.longitude)
+        try {
+            if (!hasPermission) {
+                ActivityCompat.requestPermissions(activity,
+                    arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION), REQUEST_CODE)
+                return
             }
-            try { lm.requestLocationUpdates(provider, 10_000L, 10f, this) } catch (_: Exception) {}
-        }
-        deviceLocation?.let { onLastKnown?.invoke(it) }
+            val lm = activity.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+                ?: return
+            locationManager = lm
+            for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
+                try {
+                    lm.getLastKnownLocation(provider)?.let {
+                        if (deviceLocation == null) deviceLocation = LatLng(it.latitude, it.longitude)
+                    }
+                    lm.requestLocationUpdates(provider, 10_000L, 10f, this)
+                } catch (_: Exception) {}
+            }
+            deviceLocation?.let { onLastKnown?.invoke(it) }
+        } catch (_: Exception) {}
     }
 
     fun stop() {
@@ -61,9 +75,11 @@ class LocationController(private val activity: ComponentActivity) : LocationList
     }
 
     override fun onLocationChanged(location: Location) {
-        val fix = LatLng(location.latitude, location.longitude)
-        deviceLocation = fix
-        onLocationFix?.invoke(fix)
+        try {
+            val fix = LatLng(location.latitude, location.longitude)
+            deviceLocation = fix
+            onLocationFix?.invoke(fix)
+        } catch (_: Exception) {}
     }
 
     companion object {
