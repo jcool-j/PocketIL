@@ -8,6 +8,9 @@ on:
   workflow_run:
     workflows: ["Update offline data"]
     types: [completed]
+    # Only a data build on main may refresh the pack on the live release;
+    # branch validation runs of update-data.yml must not reach it.
+    branches: [main]
 
 permissions:
   contents: write
@@ -15,7 +18,7 @@ permissions:
 jobs:
   pack:
     runs-on: ubuntu-latest
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main') }}
     steps:
       - uses: actions/checkout@v4
 
