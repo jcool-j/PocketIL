@@ -28,6 +28,9 @@ jobs:
       - name: Install Python dependencies
         run: pip install -r pipeline/requirements.txt
 
+      - name: Test pipeline scripts
+        run: bash pipeline/test_pipeline_scripts.sh
+
       - name: Download OSM extract (Geofabrik)
         run: bash pipeline/download_sources.sh
 
@@ -44,7 +47,13 @@ jobs:
         run: python3 pipeline/enrich_hours.py
 
       - name: Download Planetiler
-        run: curl -sL -o planetiler.jar https://github.com/onthegomap/planetiler/releases/latest/download/planetiler.jar
+        run: |
+          set -euo pipefail
+          curl -fsL --connect-timeout 30 --retry 5 --retry-delay 10 --retry-all-errors \
+            -o planetiler.jar \
+            https://github.com/onthegomap/planetiler/releases/latest/download/planetiler.jar
+          size=$(stat -c%s planetiler.jar)
+          [ "$size" -gt 1000000 ] || { echo "::error::planetiler.jar is only $size bytes"; exit 1; }
 
       - name: Build israel_map.pmtiles
         run: >-
@@ -69,6 +78,11 @@ jobs:
           rm -f dist/israel_routing.zip
           (cd dist/israel_routing && zip -r -q ../israel_routing.zip .)
           du -h dist/israel_routing.zip
+
+      # Integrity gate: a broken or partial package must never reach the
+      # release, even if every build step happened to exit 0.
+      - name: Verify package integrity
+        run: bash pipeline/verify_outputs.sh
 
       # Branch pushes run this workflow for validation but must NEVER touch
       # the production data release.
