@@ -9,6 +9,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.LinearLayout
+import io.github.jcool_j.pocketil.CrashReporter
 import io.github.jcool_j.pocketil.R
 import io.github.jcool_j.pocketil.data.DirectoryDb
 import io.github.jcool_j.pocketil.ui.Palette
@@ -114,6 +115,8 @@ class SearchController(
             query.isEmpty() -> showHistory()
             query.length < 2 -> resultsView.hide()
             !repository.isReady -> resultsView.showMessage(DB_MISSING)
+            repository.openError != null ->
+                resultsView.showMessage("שגיאה בפתיחת מסד הנתונים: ${repository.openError}")
             else -> {
                 val ref = refPoint()
                 searchJob = scope.launch {
@@ -121,7 +124,10 @@ class SearchController(
                     // A DB error here must never reach the uncaught handler.
                     val res = try {
                         repository.search(query, ref.latitude, ref.longitude)
-                    } catch (_: Exception) { emptyList() }
+                    } catch (e: Exception) {
+                        CrashReporter.logNonFatal("SearchController.search", e)
+                        emptyList()
+                    }
                     if (isActive && id == requestId) {
                         if (res.isEmpty()) resultsView.showMessage(NO_RESULTS)
                         else resultsView.showSearchResults(res)

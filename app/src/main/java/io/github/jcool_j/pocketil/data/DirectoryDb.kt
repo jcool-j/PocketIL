@@ -34,7 +34,14 @@ class DirectoryDb(context: Context) {
     private var fts5Available = false
     private var rtreeAvailable = false
 
+    /** Why the last open() failed, or null when it has not (or succeeded). */
+    var openError: String? = null
+        private set
+
     val isReady: Boolean get() = dbFile.exists()
+    val isOpen: Boolean get() = db != null
+    val hasFts5: Boolean get() = fts5Available
+    val hasRtree: Boolean get() = rtreeAvailable
 
     fun open() {
         if (db == null && dbFile.exists()) {
@@ -47,10 +54,36 @@ class DirectoryDb(context: Context) {
                     d.rawQuery("SELECT id FROM places_rtree LIMIT 1", null).use { true }
                 } catch (_: Exception) { false }
                 db = d
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                openError = e.toString()
+                io.github.jcool_j.pocketil.CrashReporter.logNonFatal("DirectoryDb.open", e)
                 db = null
             }
         }
+    }
+
+    /** Human-readable diagnostic snapshot for the settings diagnostics row:
+     * SQLite build, search-index availability, row counts, a live test query. */
+    fun diagnostics(): String {
+        val sb = StringBuilder()
+        val d = db
+        if (d == null) {
+            sb.append("מסד הנתונים לא פתוח")
+            if (openError != null) sb.append(" - שגיאת פתיחה: $openError")
+            return sb.toString()
+        }
+        sb.append("גרסת SQLite: ").append(try {
+            d.rawQuery("SELECT sqlite_version()", null).use { it.moveToFirst(); it.getString(0) }
+        } catch (e: Exception) { "שגיאה: $e" })
+        sb.append("\nFTS5 (חיפוש טקסט): ").append(if (fts5Available) "נתמך" else "לא נתמך במכשיר - משתמשים בחיפוש LIKE")
+        sb.append("\nR-Tree (חיפוש סביבה): ").append(if (rtreeAvailable) "נתמך" else "לא נתמך במכשיר - משתמשים בטווח קואורדינטות")
+        sb.append("\nמקומות במאגר: ").append(try {
+            d.rawQuery("SELECT count(*) FROM places", null).use { it.moveToFirst(); it.getLong(0) }
+        } catch (e: Exception) { "שגיאה: $e" })
+        sb.append("\nבדיקת סביבה (קילומטר מת\"א): ").append(try {
+            "${nearby(32.0809, 34.7806, radiusMeters = 1000.0, limit = 100).size} תוצאות"
+        } catch (e: Exception) { "שגיאה: $e" })
+        return sb.toString()
     }
 
     fun close() = db?.close().also { db = null }

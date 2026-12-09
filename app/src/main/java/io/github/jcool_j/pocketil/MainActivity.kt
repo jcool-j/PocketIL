@@ -118,8 +118,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        crashReporter = CrashReporter(this)
-        crashReporter.install()
+        crashReporter = CrashReporter.install(this)
         MapLibre.getInstance(this)
         directory = DirectoryDb(this)
 
@@ -206,7 +205,8 @@ class MainActivity : ComponentActivity() {
                 try {
                     if (!locationController.hasPermission) locationController.start()
                     else mapController.goToMyLocation()
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    CrashReporter.logNonFatal("MainActivity.myLocationFab", e)
                     android.widget.Toast.makeText(this@MainActivity, "לא ניתן לגשת למיקום כרגע",
                         android.widget.Toast.LENGTH_SHORT).show()
                 }
@@ -246,7 +246,8 @@ class MainActivity : ComponentActivity() {
                     startActivity(Intent.createChooser(it, "שיתוף דוח קריסה"))
                 }
             },
-            hasCrashLog = { crashReporter.hasLog })
+            hasCrashLog = { crashReporter.hasLog },
+            diagnosticsText = { directory.diagnostics() })
         val settingsView = settings.buildView()
         settingsView.visibility = View.GONE
         settingsView.setPadding(0, 0, 0, dp(66))
@@ -473,11 +474,18 @@ class MainActivity : ComponentActivity() {
             resultsView.showMessage("מסד הנתונים עוד לא מותקן. אפשר להוריד אותו מההגדרות.")
             return
         }
+        searchRepository.openError?.let {
+            resultsView.showMessage("שגיאה בפתיחת מסד הנתונים: $it")
+            return
+        }
         val ref = mapController.refPoint()
         lifecycleScope.launch {
             val res = try {
                 searchRepository.byCategory(cat.dbCategories, ref.latitude, ref.longitude)
-            } catch (_: Exception) { emptyList() }
+            } catch (e: Exception) {
+                CrashReporter.logNonFatal("MainActivity.categoryChip", e)
+                emptyList()
+            }
             if (res.isEmpty()) resultsView.showMessage("לא נמצאו תוצאות בסביבה")
             else resultsView.show("${cat.label} באזורך", res)
         }

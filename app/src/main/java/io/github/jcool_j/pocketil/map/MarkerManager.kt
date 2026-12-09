@@ -105,7 +105,9 @@ class MarkerManager {
     /** Marker failures (GeoJSON serialization, style state) must never
      * crash the app: worst case the map shows no businesses for a beat. */
     private inline fun guard(block: () -> Unit) {
-        try { block() } catch (_: Exception) {}
+        try { block() } catch (e: Exception) {
+            io.github.jcool_j.pocketil.CrashReporter.logNonFatal("MarkerManager", e)
+        }
     }
 
     private fun ensureLayers(style: Style) {

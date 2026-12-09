@@ -80,7 +80,8 @@ class MapController(
                 return
             }
             map?.animateCamera(CameraUpdateFactory.newLatLngZoom(loc, 15.5))
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            io.github.jcool_j.pocketil.CrashReporter.logNonFatal("MapController.goToMyLocation", e)
             Toast.makeText(context, "לא ניתן לגשת למיקום כרגע", Toast.LENGTH_SHORT).show()
         }
     }
@@ -135,7 +136,10 @@ class MapController(
                     withContext(Dispatchers.IO) {
                         directory.nearby(lat, lon, radiusMeters = radius, limit = limit)
                     }
-                } catch (_: Exception) { return@launch }
+                } catch (e: Exception) {
+                    io.github.jcool_j.pocketil.CrashReporter.logNonFatal("MapController.refreshMarkers", e)
+                    return@launch
+                }
                 if (isActive) markerManager.show(m, places)
             }
         } else if (cam.zoom < 11.5) {
@@ -154,7 +158,10 @@ class MapController(
                     directory.nearby(point.latitude, point.longitude,
                         radiusMeters = 200.0, limit = 1).firstOrNull()
                 }
-            } catch (_: Exception) { return@launch }
+            } catch (e: Exception) {
+                io.github.jcool_j.pocketil.CrashReporter.logNonFatal("MapController.onTap.nearest", e)
+                return@launch
+            }
             if (!isActive) return@launch
             if (nearest != null && nearest.distanceMeters <= 60.0) {
                 map?.let { markerManager.select(it, nearest) }
@@ -168,7 +175,10 @@ class MapController(
                     directory.nearby(point.latitude, point.longitude,
                         radiusMeters = 500.0, limit = 30)
                 }
-            } catch (_: Exception) { return@launch }
+            } catch (e: Exception) {
+                io.github.jcool_j.pocketil.CrashReporter.logNonFatal("MapController.onTap.around", e)
+                return@launch
+            }
             if (isActive) onAreaResults?.invoke("עסקים ונקודות עניין באזור", around)
         }
     }

@@ -38,6 +38,10 @@ CREATE VIRTUAL TABLE places_fts USING fts5(
     content='places', content_rowid='id',
     tokenize='unicode61 remove_diacritics 1'
 );
+-- Fallback path on devices whose SQLite lacks the R-Tree module: the app
+-- runs bounding-box queries straight on places(lat, lon), and this index
+-- keeps them fast there. Cheap on the R-Tree path too.
+CREATE INDEX places_lat_lon_idx ON places(lat, lon);
 """
 
 SPECIAL_RE = re.compile(r"^(1[ -]?(?:800|700|599|550|515|511)[ -]?\d{2,3}[ -]?\d{2,3})$")

@@ -3,6 +3,7 @@ package io.github.jcool_j.pocketil.data
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -17,20 +18,29 @@ object DataDownloader {
 
     data class DataVersion(val tag: String, val files: Map<String, String>)
 
-    /** Latest data release: tag + asset name -> browser download URL. */
+    /**
+     * Latest DATA release: tag + asset name -> browser download URL.
+     * Picks the newest release whose tag starts with "data-": /releases/latest
+     * can point at an app release, which must never break data downloads.
+     */
     suspend fun latestRelease(): DataVersion? = withContext(Dispatchers.IO) {
-        val conn = URL("https://api.github.com/repos/$REPO/releases/latest")
+        val conn = URL("https://api.github.com/repos/$REPO/releases?per_page=30")
             .openConnection() as HttpURLConnection
         conn.setRequestProperty("Accept", "application/vnd.github+json")
         if (conn.responseCode != 200) return@withContext null
-        val json = JSONObject(conn.inputStream.bufferedReader().readText())
-        val assets = json.getJSONArray("assets")
-        val files = mutableMapOf<String, String>()
-        for (i in 0 until assets.length()) {
-            val a = assets.getJSONObject(i)
-            files[a.getString("name")] = a.getString("browser_download_url")
+        val releases = JSONArray(conn.inputStream.bufferedReader().readText())
+        for (i in 0 until releases.length()) {
+            val json = releases.getJSONObject(i)
+            if (!json.getString("tag_name").startsWith("data-")) continue
+            val assets = json.getJSONArray("assets")
+            val files = mutableMapOf<String, String>()
+            for (j in 0 until assets.length()) {
+                val a = assets.getJSONObject(j)
+                files[a.getString("name")] = a.getString("browser_download_url")
+            }
+            return@withContext DataVersion(json.getString("tag_name"), files)
         }
-        DataVersion(json.getString("tag_name"), files)
+        null
     }
 
     suspend fun download(context: Context, url: String, name: String,

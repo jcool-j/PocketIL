@@ -15,6 +15,9 @@ class SearchRepository(private val directory: DirectoryDb) {
 
     val isReady: Boolean get() = directory.isReady
 
+    /** Why the db failed to open (device SQLite problem), or null when fine. */
+    val openError: String? get() = directory.openError
+
     /**
      * A pool wider than [limit] is fetched first, so ranking never trims
      * good matches before scoring them.

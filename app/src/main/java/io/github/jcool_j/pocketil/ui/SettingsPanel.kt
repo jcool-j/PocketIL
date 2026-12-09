@@ -34,6 +34,7 @@ class SettingsPanel(
     private val onDelete: () -> Unit,
     private val onShareCrashLog: (() -> Unit)? = null,
     private val hasCrashLog: () -> Boolean = { false },
+    private val diagnosticsText: () -> String = { "" },
 ) {
     lateinit var panel: LinearLayout
         private set
@@ -46,7 +47,7 @@ class SettingsPanel(
 
     private var page: Page = Page.MAIN
 
-    private enum class Page { MAIN, ABOUT }
+    private enum class Page { MAIN, ABOUT, DIAGNOSTICS }
 
     val isOpen: Boolean get() = panel.visibility == View.VISIBLE
 
@@ -104,7 +105,7 @@ class SettingsPanel(
     /** Back arrow / hardware back while open: closes the sub-page first.
      * Returns false when the whole panel closed (caller resets the tab). */
     fun back(): Boolean {
-        return if (page == Page.ABOUT) {
+        return if (page != Page.MAIN) {
             showMain()
             true
         } else {
@@ -180,6 +181,23 @@ class SettingsPanel(
             content.addView(context.listRow(fonts, R.drawable.ic_share_24, "שיתוף דוח קריסה",
                 "נשמר מהקריסה האחרונה - שלחו אותו אלינו לתיקון") { onShareCrashLog.invoke() })
         }
+        content.addView(context.listRow(fonts, R.drawable.ic_info_24, "אבחון מסד הנתונים",
+            "גרסת SQLite, מדדי החיפוש ובדיקת שאילתה חיה") { showDiagnostics() })
+    }
+
+    // ---- Diagnostics sub-page --------------------------------------------------
+
+    private fun showDiagnostics() {
+        page = Page.DIAGNOSTICS
+        titleView.text = "אבחון מסד הנתונים"
+        content.removeAllViews()
+        content.addView(TextView(context).apply {
+            text = diagnosticsText()
+            textSize = 15f; typeface = fonts.regular; setTextColor(Palette.textPrimary)
+            textDirection = View.TEXT_DIRECTION_RTL
+            setPadding(context.dp(16), context.dp(14), context.dp(16), 0)
+            setTextIsSelectable(true)
+        })
     }
 
     // ---- About sub-page ----------------------------------------------------------

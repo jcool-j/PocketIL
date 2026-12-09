@@ -23,9 +23,36 @@ class CrashReporter(context: Context) : Thread.UncaughtExceptionHandler {
 
     fun install() = Thread.setDefaultUncaughtExceptionHandler(this)
 
+    companion object {
+        @Volatile private var shared: CrashReporter? = null
+
+        /** Install the process-wide reporter; returns it for the settings row. */
+        fun install(context: Context): CrashReporter =
+            CrashReporter(context.applicationContext).also {
+                it.install()
+                shared = it
+            }
+
+        /**
+         * Record a CAUGHT error. Silent catches keep the app alive but hide
+         * bugs; logging them into the same file means the settings
+         * "share crash log" row also captures non-fatal failures.
+         */
+        fun logNonFatal(source: String, error: Throwable) =
+            shared?.appendNonFatal(source, error)
+    }
+
+    private fun appendNonFatal(source: String, error: Throwable) {
+        try {
+            logFile.appendText(
+                "\n--- non-fatal: $source @ ${Date()} ---\n${Log.getStackTraceString(error)}")
+        } catch (_: Exception) {}
+    }
+
     override fun uncaughtException(thread: Thread, error: Throwable) {
         try {
-            logFile.writeText("${Date()}\n${thread.name}\n${Log.getStackTraceString(error)}")
+            logFile.appendText(
+                "\n--- FATAL @ ${Date()} (${thread.name}) ---\n${Log.getStackTraceString(error)}")
         } catch (_: Exception) {}
         previous?.uncaughtException(thread, error) ?: kotlin.system.exitProcess(2)
     }
