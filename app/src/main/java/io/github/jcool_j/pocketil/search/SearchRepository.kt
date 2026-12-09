@@ -25,7 +25,16 @@ class SearchRepository(private val directory: DirectoryDb) {
             SearchRanker.rank(pool, query, limit)
         }
 
+    /** Nearest places in one of the given stored category ids (category chips,
+     * report stage 3). Distance-ordered, no text ranking involved. */
+    suspend fun byCategory(categories: Set<String>, lat: Double, lon: Double,
+                           limit: Int = CATEGORY_LIMIT): List<Place> =
+        withContext(Dispatchers.IO) {
+            directory.nearbyCategories(categories, lat, lon, limit = limit)
+        }
+
     private companion object {
+        const val CATEGORY_LIMIT = 30
         const val DEFAULT_LIMIT = 20
         const val POOL_SIZE = 100
     }

@@ -113,6 +113,41 @@ class DirectoryDb(context: Context) {
         return BoxResult(inRange, overflow)
     }
 
+    /** Nearest places whose stored category id is one of [categories], for the
+     * main-screen category chips (report stage 3). Same growing-box strategy
+     * as [nearby]: dense city centers stay fast. */
+    fun nearbyCategories(categories: Set<String>, lat: Double, lon: Double,
+                         radiusMeters: Double = 8000.0, limit: Int = 30): List<Place> {
+        if (db == null || categories.isEmpty()) return emptyList()
+        var radius = minOf(radiusMeters, 1000.0)
+        while (true) {
+            val r = categoryBox(categories, lat, lon, radius, limit)
+            if (r.size >= limit || radius >= radiusMeters) return r
+            radius = minOf(radius * 2.5, radiusMeters)
+        }
+    }
+
+    private fun categoryBox(categories: Set<String>, lat: Double, lon: Double,
+                            radiusMeters: Double, limit: Int): List<Place> {
+        val d = db ?: return emptyList()
+        val dLat = radiusMeters / 111_320.0
+        val dLon = radiusMeters / (111_320.0 * cos(Math.toRadians(lat)).coerceAtLeast(0.01))
+        val placeholders = categories.joinToString(",") { "?" }
+        val args = mutableListOf((lat - dLat).toString(), (lat + dLat).toString(),
+            (lon - dLon).toString(), (lon + dLon).toString())
+        args.addAll(categories)
+        val out = mutableListOf<Place>()
+        d.rawQuery(
+            """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon
+               FROM places_rtree r JOIN places p ON p.id = r.id
+               WHERE r.max_lat >= ? AND r.min_lat <= ? AND r.max_lon >= ? AND r.min_lon <= ?
+                 AND p.category IN ($placeholders)""",
+            args.toTypedArray()
+        ).use { c -> while (c.moveToNext()) out.add(readPlace(c, lat, lon)) }
+        return out.filter { it.distanceMeters <= radiusMeters }
+            .sortedBy { it.distanceMeters }.take(limit)
+    }
+
     private fun readPlace(c: android.database.Cursor, lat: Double, lon: Double): Place {
         val plat = c.getDouble(7); val plon = c.getDouble(8)
         return Place(
