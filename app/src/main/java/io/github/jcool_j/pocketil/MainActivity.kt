@@ -267,8 +267,6 @@ class MainActivity : ComponentActivity() {
         root.addView(settingsView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         settings.onClose = { updateChrome() }
 
-        maybeAutoCheckUpdates()
-
         // ---- Bottom navigation bar (stage 3): Explore / Saved / Settings.
         // The tab set is a plain list - renaming or reordering is trivial.
         bottomBar = BottomNavBar(this, fonts)
@@ -380,6 +378,9 @@ class MainActivity : ComponentActivity() {
         searchController.attach(searchBox)
         dataManager.checkFiles()
         locationController.start()
+        // Auto update check LAST: it reads dataManager/bottomBar, so it must
+        // run only after every lateinit above is assigned.
+        maybeAutoCheckUpdates()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
@@ -690,6 +691,8 @@ class MainActivity : ComponentActivity() {
      * 24h. Never downloads; failures stay silent; installed data keeps
      * working offline whatever the result is. */
     private fun maybeAutoCheckUpdates() {
+        // Guard against any future reordering: this touches lateinit state.
+        if (!::dataManager.isInitialized || !::bottomBar.isInitialized || !::settings.isInitialized) return
         val prefs = getSharedPreferences("update_checks", MODE_PRIVATE)
         val now = System.currentTimeMillis()
         if (now - prefs.getLong("last_auto_check", 0L) < 24L * 60 * 60 * 1000) return
