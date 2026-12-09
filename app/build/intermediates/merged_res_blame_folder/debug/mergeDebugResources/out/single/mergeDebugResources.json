@@ -1,110 +1,130 @@
 [
     {
-        "merged": "io.github.jcool_j.pocketil.app-debug-25:/mipmap-mdpi_ic_launcher_round.png.flat",
-        "source": "io.github.jcool_j.pocketil.app-main-27:/mipmap-mdpi/ic_launcher_round.png"
+        "merged": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_info_24.xml.flat",
+        "source": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-main-27:/drawable/ic_info_24.xml"
     },
     {
-        "merged": "io.github.jcool_j.pocketil.app-debug-25:/mipmap-mdpi_ic_launcher.png.flat",
-        "source": "io.github.jcool_j.pocketil.app-main-27:/mipmap-mdpi/ic_launcher.png"
+        "merged": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_star_24.xml.flat",
+        "source": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-main-27:/drawable/ic_star_24.xml"
     },
     {
-        "merged": "io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_search_24.xml.flat",
-        "source": "io.github.jcool_j.pocketil.app-main-27:/drawable/ic_search_24.xml"
+        "merged": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-debug-25:/drawable-nodpi_ic_launcher_foreground.png.flat",
+        "source": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-main-27:/drawable-nodpi/ic_launcher_foreground.png"
     },
     {
-        "merged": "io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_delete_24.xml.flat",
-        "source": "io.github.jcool_j.pocketil.app-main-27:/drawable/ic_delete_24.xml"
+        "merged": "io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_share_24.xml.flat",
+        "source": "io.github.jcool_j.pocketil.app-main-27:/drawable/ic_share_24.xml"
     },
     {
-        "merged": "io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_info_24.xml.flat",
-        "source": "io.github.jcool_j.pocketil.app-main-27:/drawable/ic_info_24.xml"
+        "merged": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-debug-25:/mipmap-xhdpi_ic_launcher.png.flat",
+        "source": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-main-27:/mipmap-xhdpi/ic_launcher.png"
     },
     {
-        "merged": "io.github.jcool_j.pocketil.app-debug-25:/mipmap-xxxhdpi_ic_launcher_round.png.flat",
-        "source": "io.github.jcool_j.pocketil.app-main-27:/mipmap-xxxhdpi/ic_launcher_round.png"
+        "merged": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_import_24.xml.flat",
+        "source": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-main-27:/drawable/ic_import_24.xml"
     },
     {
-        "merged": "io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_download_24.xml.flat",
-        "source": "io.github.jcool_j.pocketil.app-main-27:/drawable/ic_download_24.xml"
+        "merged": "io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_bookmark_24.xml.flat",
+        "source": "io.github.jcool_j.pocketil.app-main-27:/drawable/ic_bookmark_24.xml"
     },
     {
-        "merged": "io.github.jcool_j.pocketil.app-debug-25:/mipmap-xxxhdpi_ic_launcher.png.flat",
-        "source": "io.github.jcool_j.pocketil.app-main-27:/mipmap-xxxhdpi/ic_launcher.png"
+        "merged": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-debug-25:/mipmap-mdpi_ic_launcher.png.flat",
+        "source": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-main-27:/mipmap-mdpi/ic_launcher.png"
     },
     {
-        "merged": "io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_navigation_24.xml.flat",
-        "source": "io.github.jcool_j.pocketil.app-main-27:/drawable/ic_navigation_24.xml"
+        "merged": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-debug-25:/mipmap-hdpi_ic_launcher.png.flat",
+        "source": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-main-27:/mipmap-hdpi/ic_launcher.png"
     },
     {
-        "merged": "io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_star_24.xml.flat",
-        "source": "io.github.jcool_j.pocketil.app-main-27:/drawable/ic_star_24.xml"
+        "merged": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-debug-25:/mipmap-xxhdpi_ic_launcher_round.png.flat",
+        "source": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-main-27:/mipmap-xxhdpi/ic_launcher_round.png"
     },
     {
-        "merged": "io.github.jcool_j.pocketil.app-debug-25:/mipmap-xhdpi_ic_launcher.png.flat",
-        "source": "io.github.jcool_j.pocketil.app-main-27:/mipmap-xhdpi/ic_launcher.png"
+        "merged": "io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_arrow_back_24.xml.flat",
+        "source": "io.github.jcool_j.pocketil.app-main-27:/drawable/ic_arrow_back_24.xml"
     },
     {
-        "merged": "io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_call_24.xml.flat",
-        "source": "io.github.jcool_j.pocketil.app-main-27:/drawable/ic_call_24.xml"
+        "merged": "io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_bookmark_border_24.xml.flat",
+        "source": "io.github.jcool_j.pocketil.app-main-27:/drawable/ic_bookmark_border_24.xml"
     },
     {
-        "merged": "io.github.jcool_j.pocketil.app-debug-25:/mipmap-xxhdpi_ic_launcher.png.flat",
-        "source": "io.github.jcool_j.pocketil.app-main-27:/mipmap-xxhdpi/ic_launcher.png"
+        "merged": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_settings_24.xml.flat",
+        "source": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-main-27:/drawable/ic_settings_24.xml"
     },
     {
-        "merged": "io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_route_24.xml.flat",
-        "source": "io.github.jcool_j.pocketil.app-main-27:/drawable/ic_route_24.xml"
+        "merged": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_route_24.xml.flat",
+        "source": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-main-27:/drawable/ic_route_24.xml"
     },
     {
-        "merged": "io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_refresh_24.xml.flat",
-        "source": "io.github.jcool_j.pocketil.app-main-27:/drawable/ic_refresh_24.xml"
+        "merged": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-debug-25:/mipmap-anydpi-v26_ic_launcher_round.xml.flat",
+        "source": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-main-27:/mipmap-anydpi-v26/ic_launcher_round.xml"
     },
     {
-        "merged": "io.github.jcool_j.pocketil.app-debug-25:/mipmap-hdpi_ic_launcher.png.flat",
-        "source": "io.github.jcool_j.pocketil.app-main-27:/mipmap-hdpi/ic_launcher.png"
+        "merged": "io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_explore_24.xml.flat",
+        "source": "io.github.jcool_j.pocketil.app-main-27:/drawable/ic_explore_24.xml"
     },
     {
-        "merged": "io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_my_location_24.xml.flat",
-        "source": "io.github.jcool_j.pocketil.app-main-27:/drawable/ic_my_location_24.xml"
+        "merged": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_layers_24.xml.flat",
+        "source": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-main-27:/drawable/ic_layers_24.xml"
     },
     {
-        "merged": "io.github.jcool_j.pocketil.app-debug-25:/mipmap-hdpi_ic_launcher_round.png.flat",
-        "source": "io.github.jcool_j.pocketil.app-main-27:/mipmap-hdpi/ic_launcher_round.png"
+        "merged": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_my_location_24.xml.flat",
+        "source": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-main-27:/drawable/ic_my_location_24.xml"
     },
     {
-        "merged": "io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_layers_24.xml.flat",
-        "source": "io.github.jcool_j.pocketil.app-main-27:/drawable/ic_layers_24.xml"
+        "merged": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-debug-25:/mipmap-xxxhdpi_ic_launcher_round.png.flat",
+        "source": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-main-27:/mipmap-xxxhdpi/ic_launcher_round.png"
     },
     {
-        "merged": "io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_settings_24.xml.flat",
-        "source": "io.github.jcool_j.pocketil.app-main-27:/drawable/ic_settings_24.xml"
+        "merged": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_refresh_24.xml.flat",
+        "source": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-main-27:/drawable/ic_refresh_24.xml"
     },
     {
-        "merged": "io.github.jcool_j.pocketil.app-debug-25:/mipmap-xhdpi_ic_launcher_round.png.flat",
-        "source": "io.github.jcool_j.pocketil.app-main-27:/mipmap-xhdpi/ic_launcher_round.png"
+        "merged": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_download_24.xml.flat",
+        "source": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-main-27:/drawable/ic_download_24.xml"
     },
     {
-        "merged": "io.github.jcool_j.pocketil.app-debug-25:/mipmap-anydpi-v26_ic_launcher.xml.flat",
-        "source": "io.github.jcool_j.pocketil.app-main-27:/mipmap-anydpi-v26/ic_launcher.xml"
+        "merged": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-debug-25:/mipmap-xxxhdpi_ic_launcher.png.flat",
+        "source": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-main-27:/mipmap-xxxhdpi/ic_launcher.png"
     },
     {
-        "merged": "io.github.jcool_j.pocketil.app-debug-25:/drawable-nodpi_ic_launcher_foreground.png.flat",
-        "source": "io.github.jcool_j.pocketil.app-main-27:/drawable-nodpi/ic_launcher_foreground.png"
+        "merged": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-debug-25:/mipmap-hdpi_ic_launcher_round.png.flat",
+        "source": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-main-27:/mipmap-hdpi/ic_launcher_round.png"
     },
     {
-        "merged": "io.github.jcool_j.pocketil.app-debug-25:/mipmap-xxhdpi_ic_launcher_round.png.flat",
-        "source": "io.github.jcool_j.pocketil.app-main-27:/mipmap-xxhdpi/ic_launcher_round.png"
+        "merged": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-debug-25:/mipmap-xxhdpi_ic_launcher.png.flat",
+        "source": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-main-27:/mipmap-xxhdpi/ic_launcher.png"
     },
     {
-        "merged": "io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_close_24.xml.flat",
-        "source": "io.github.jcool_j.pocketil.app-main-27:/drawable/ic_close_24.xml"
+        "merged": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_navigation_24.xml.flat",
+        "source": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-main-27:/drawable/ic_navigation_24.xml"
     },
     {
-        "merged": "io.github.jcool_j.pocketil.app-debug-25:/mipmap-anydpi-v26_ic_launcher_round.xml.flat",
-        "source": "io.github.jcool_j.pocketil.app-main-27:/mipmap-anydpi-v26/ic_launcher_round.xml"
+        "merged": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-debug-25:/mipmap-xhdpi_ic_launcher_round.png.flat",
+        "source": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-main-27:/mipmap-xhdpi/ic_launcher_round.png"
     },
     {
-        "merged": "io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_import_24.xml.flat",
-        "source": "io.github.jcool_j.pocketil.app-main-27:/drawable/ic_import_24.xml"
+        "merged": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-debug-25:/mipmap-anydpi-v26_ic_launcher.xml.flat",
+        "source": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-main-27:/mipmap-anydpi-v26/ic_launcher.xml"
+    },
+    {
+        "merged": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_call_24.xml.flat",
+        "source": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-main-27:/drawable/ic_call_24.xml"
+    },
+    {
+        "merged": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_close_24.xml.flat",
+        "source": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-main-27:/drawable/ic_close_24.xml"
+    },
+    {
+        "merged": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_search_24.xml.flat",
+        "source": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-main-27:/drawable/ic_search_24.xml"
+    },
+    {
+        "merged": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-debug-25:/mipmap-mdpi_ic_launcher_round.png.flat",
+        "source": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-main-27:/mipmap-mdpi/ic_launcher_round.png"
+    },
+    {
+        "merged": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-debug-25:/drawable_ic_delete_24.xml.flat",
+        "source": "/home/sandbox/.gradle/daemon/8.11.1/io.github.jcool_j.pocketil.app-main-27:/drawable/ic_delete_24.xml"
     }
 ]

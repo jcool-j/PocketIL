@@ -177,6 +177,9 @@ dimen notification_small_icon_size_as_large
 dimen notification_subtext_size
 dimen notification_top_pad
 dimen notification_top_pad_large_text
+drawable ic_arrow_back_24
+drawable ic_bookmark_24
+drawable ic_bookmark_border_24
 drawable ic_call_24
 drawable ic_call_answer
 drawable ic_call_answer_low
@@ -187,6 +190,7 @@ drawable ic_call_decline_low
 drawable ic_close_24
 drawable ic_delete_24
 drawable ic_download_24
+drawable ic_explore_24
 drawable ic_import_24
 drawable ic_info_24
 drawable ic_launcher_foreground
@@ -197,6 +201,7 @@ drawable ic_refresh_24
 drawable ic_route_24
 drawable ic_search_24
 drawable ic_settings_24
+drawable ic_share_24
 drawable ic_star_24
 drawable maplibre_compass_icon
 drawable maplibre_info_bg_selector

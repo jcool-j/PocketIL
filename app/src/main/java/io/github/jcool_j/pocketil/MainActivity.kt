@@ -318,7 +318,8 @@ class MainActivity : ComponentActivity() {
         dataManager.onDataChanged = { reapplyStyle ->
             downloadPromptCard.visibility = View.GONE
             if (reapplyStyle) mapController.reapplyStyle()
-        }        dataManager.onProgress = { visible, label, pct -> settings.setProgress(visible, label, pct) }
+        }
+        dataManager.onProgress = { visible, label, pct -> settings.setProgress(visible, label, pct) }
         dataManager.onStatusChanged = { settings.refreshStatus() }
         dataManager.onCenterProgress = { show ->
             centerProgress.visibility = if (show) View.VISIBLE else View.GONE
