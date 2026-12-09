@@ -4,7 +4,7 @@ package io.github.jcool_j.pocketil.ui
  * MainActivity owns back handling (stage 3: settings first, then the place
  * sheet, then search results). */
 class ScreenState {
-    enum class Layer { MAP, SETTINGS, RESULTS, PLACE }
+    enum class Layer { MAP, SETTINGS, SAVED, RESULTS, PLACE }
 
     var top: Layer = Layer.MAP
         private set

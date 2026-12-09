@@ -21,6 +21,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import io.github.jcool_j.pocketil.data.DataManager
 import io.github.jcool_j.pocketil.data.DirectoryDb
+import io.github.jcool_j.pocketil.data.SavedStore
 import io.github.jcool_j.pocketil.location.LocationController
 import io.github.jcool_j.pocketil.map.MapController
 import io.github.jcool_j.pocketil.map.MapStyleManager
@@ -30,13 +31,17 @@ import io.github.jcool_j.pocketil.places.PlaceBottomSheet
 import io.github.jcool_j.pocketil.search.SearchController
 import io.github.jcool_j.pocketil.search.SearchRepository
 import io.github.jcool_j.pocketil.ui.CategoryChipsView
+import io.github.jcool_j.pocketil.ui.BottomNavBar
+import io.github.jcool_j.pocketil.ui.ModalSheet
 import io.github.jcool_j.pocketil.ui.ResultsListView
+import io.github.jcool_j.pocketil.ui.SavedPanel
 import io.github.jcool_j.pocketil.ui.ScreenState
 import io.github.jcool_j.pocketil.ui.SettingsPanel
 import io.github.jcool_j.pocketil.ui.Fonts
 import io.github.jcool_j.pocketil.ui.Palette
 import io.github.jcool_j.pocketil.ui.dp
 import io.github.jcool_j.pocketil.ui.iconView
+import io.github.jcool_j.pocketil.ui.pillButton
 import io.github.jcool_j.pocketil.ui.rounded
 import kotlinx.coroutines.launch
 import org.maplibre.android.MapLibre
@@ -68,6 +73,11 @@ class MainActivity : ComponentActivity() {
     private lateinit var myLocationFab: FrameLayout
     private lateinit var fabColumn: LinearLayout
     private lateinit var chips: CategoryChipsView
+    private lateinit var bottomBar: BottomNavBar
+    private lateinit var savedPanel: SavedPanel
+    private lateinit var savedStore: SavedStore
+    private lateinit var layersSheet: ModalSheet
+    private lateinit var routeSheet: ModalSheet
     private lateinit var directory: DirectoryDb
 
     private lateinit var fonts: Fonts
@@ -144,11 +154,7 @@ class MainActivity : ComponentActivity() {
             setPadding(dp(12), 0, dp(12), 0)
         }
         searchBar.addView(searchBox, LinearLayout.LayoutParams(0, dp(52), 1f))
-        val settingsButton = iconView(R.drawable.ic_settings_24, Palette.textSecondary).apply {
-            contentDescription = "הגדרות"
-            setOnClickListener { settings.open() }
-        }
-        searchBar.addView(settingsButton)
+        // No trailing gear: settings lives in the bottom navigation bar now.
         topContainer.addView(searchBar, LinearLayout.LayoutParams(MATCH_PARENT, dp(52)))
 
         // Category chips under the search bar (hidden while results are up)
@@ -197,7 +203,7 @@ class MainActivity : ComponentActivity() {
             topMargin = dp(12)
         })
         root.addView(fabColumn, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
-            setMargins(0, 0, dp(16), dp(32))
+            setMargins(0, 0, dp(16), dp(24))
         })
 
         // ---- Business card
@@ -212,7 +218,7 @@ class MainActivity : ComponentActivity() {
         downloadPromptCard = buildDownloadPrompt()
         downloadPromptCard.visibility = View.GONE
         root.addView(downloadPromptCard, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply {
-            setMargins(dp(12), 0, dp(12), dp(24))
+            setMargins(dp(12), 0, dp(12), dp(82))
         })
 
         // ---- Settings panel (full screen, own "tab" for data downloads)
@@ -224,7 +230,40 @@ class MainActivity : ComponentActivity() {
             onDelete = { dataManager.delete() })
         val settingsView = settings.buildView()
         settingsView.visibility = View.GONE
+        settingsView.setPadding(0, 0, 0, dp(66))
         root.addView(settingsView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        settings.onClose = { updateChrome() }
+
+        // ---- Bottom navigation bar (stage 3): Explore / Saved / Settings.
+        // The tab set is a plain list - renaming or reordering is trivial.
+        bottomBar = BottomNavBar(this, fonts)
+        bottomBar.build(listOf(
+            BottomNavBar.TabSpec(BottomNavBar.Tab.EXPLORE, "גילוי", R.drawable.ic_explore_24),
+            BottomNavBar.TabSpec(BottomNavBar.Tab.SAVED, "שמורים", R.drawable.ic_bookmark_24),
+            BottomNavBar.TabSpec(BottomNavBar.Tab.SETTINGS, "הגדרות", R.drawable.ic_settings_24),
+        ))
+        bottomBar.onTabSelected = { tab -> onTabSelected(tab) }
+
+        // ---- Saved places tab
+        savedStore = SavedStore(this)
+        savedPanel = SavedPanel(this, fonts, savedStore, onOpen = { p ->
+            savedPanel.close()
+            mapController.centerOn(LatLng(p.lat, p.lon), 16.0, animate = true)
+            placeCard.showPlace(p)
+        })
+        val savedView = savedPanel.buildView()
+        savedView.visibility = View.GONE
+        savedView.setPadding(0, 0, 0, dp(66))
+        root.addView(savedView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        savedPanel.onClose = { screenState.exit(ScreenState.Layer.SAVED); updateChrome() }
+
+        root.addView(bottomBar.view, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
+
+        // ---- Modal sheets (layers, route steps) - above everything
+        layersSheet = ModalSheet(this, fonts)
+        root.addView(layersSheet.buildView(), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        routeSheet = ModalSheet(this, fonts)
+        root.addView(routeSheet.buildView(), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
         centerProgress = ProgressBar(this)
         centerProgress.visibility = View.GONE
@@ -244,13 +283,14 @@ class MainActivity : ComponentActivity() {
         placeCard.onShown = {
             resultsView.hide()
             screenState.enter(ScreenState.Layer.PLACE)
+            updateChrome()
         }
         // Stage 3: the map buttons ride above the sheet, following it while
         // dragging (layout changes), settling on each state, back on dismiss.
         placeCard.onStateChanged = { updateFabOffset() }
         placeCard.onDismissed = {
             screenState.exit(ScreenState.Layer.PLACE)
-            updateFabOffset()
+            updateChrome()
         }
         placeCard.card.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateFabOffset() }
         mapController.onPlaceSelected = { placeCard.showPlace(it) }
@@ -260,6 +300,7 @@ class MainActivity : ComponentActivity() {
             if (visible) screenState.enter(ScreenState.Layer.RESULTS)
             else screenState.exit(ScreenState.Layer.RESULTS)
             chips.view.visibility = if (visible) View.GONE else View.VISIBLE
+            updateChrome()
         }
         // A free-text query takes over from the chips, and vice versa.
         searchBox.addTextChangedListener(object : android.text.TextWatcher {
@@ -277,8 +318,7 @@ class MainActivity : ComponentActivity() {
         dataManager.onDataChanged = { reapplyStyle ->
             downloadPromptCard.visibility = View.GONE
             if (reapplyStyle) mapController.reapplyStyle()
-        }
-        dataManager.onProgress = { visible, label, pct -> settings.setProgress(visible, label, pct) }
+        }        dataManager.onProgress = { visible, label, pct -> settings.setProgress(visible, label, pct) }
         dataManager.onStatusChanged = { settings.refreshStatus() }
         dataManager.onCenterProgress = { show ->
             centerProgress.visibility = if (show) View.VISIBLE else View.GONE
@@ -289,6 +329,13 @@ class MainActivity : ComponentActivity() {
         // summary dialog. DataManager unpacks the graph with the main download.
         routingManager = RoutingManager(filesDir, lifecycleScope)
         placeCard.onRouteTo = { place -> onRouteToPlace(place) }
+        // Save pill on the place sheet toggles the שמורים store.
+        placeCard.isSaved = { p -> savedStore.contains(p.id) }
+        placeCard.onSaveToggle = { p ->
+            val nowSaved = savedStore.toggle(p)
+            if (savedPanel.isOpen) savedPanel.refresh()
+            nowSaved
+        }
 
         setContentView(root)
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -310,7 +357,7 @@ class MainActivity : ComponentActivity() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(12))
-            background = rounded(Color.WHITE, 20f)
+            background = rounded(Color.WHITE, 28f)
             elevation = dp(6).toFloat()
         }
         card.addView(TextView(this).apply {
@@ -332,7 +379,7 @@ class MainActivity : ComponentActivity() {
             background = rounded(Palette.googleBlue, 24f)
             setOnClickListener {
                 downloadPromptCard.visibility = View.GONE
-                settings.open()
+                onTabSelected(BottomNavBar.Tab.SETTINGS)
             }
         }
         card.addView(open, LinearLayout.LayoutParams(MATCH_PARENT, dp(44)).apply {
@@ -342,6 +389,39 @@ class MainActivity : ComponentActivity() {
     }
 
     // ---- Stage 3 shell: category chips, layers FAB, sheet-aware buttons -----
+
+    /** Bottom-nav tab switching. Explore always returns to the plain map. */
+    private fun onTabSelected(tab: BottomNavBar.Tab) {
+        when (tab) {
+            BottomNavBar.Tab.EXPLORE -> {
+                if (settings.isOpen) settings.close()
+                if (savedPanel.isOpen) savedPanel.close()
+            }
+            BottomNavBar.Tab.SAVED -> {
+                if (settings.isOpen) settings.close()
+                savedPanel.open()
+                screenState.enter(ScreenState.Layer.SAVED)
+            }
+            BottomNavBar.Tab.SETTINGS -> {
+                if (savedPanel.isOpen) savedPanel.close()
+                settings.open()
+            }
+        }
+        updateChrome()
+    }
+
+    /** Bar visible on the three tabs; hidden under place sheet / results /
+     * modal sheets. Also re-parks the floating buttons. */
+    private fun updateChrome() {
+        val tabLayer = when (screenState.top) {
+            ScreenState.Layer.MAP, ScreenState.Layer.SETTINGS, ScreenState.Layer.SAVED -> true
+            else -> false
+        }
+        bottomBar.view.visibility =
+            if (tabLayer && !layersSheet.isShowing && !routeSheet.isShowing) View.VISIBLE else View.GONE
+        if (screenState.top == ScreenState.Layer.MAP) bottomBar.setSelected(BottomNavBar.Tab.EXPLORE)
+        updateFabOffset()
+    }
 
     /** Google-Maps-style chip categories, mapped to the category ids stored
      * in israel_directory.db (data-2026-12). */
@@ -381,35 +461,48 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Layers dialog: only toggles for layers the data actually has (report
-     * 3.6). Today that is the business-marker layer; more arrive with the
-     * data that supports them. */
+    /** Layers bottom sheet: only toggles for layers the data actually has
+     * (report 3.6). Today that is the business-marker layer. */
     private fun showLayersDialog() {
-        val check = android.widget.CheckBox(this).apply {
-            text = "סמני עסקים על המפה"
-            isChecked = markersEnabled
-            typeface = fonts.regular
-            textSize = 16f
-            setPadding(dp(8), dp(4), dp(8), dp(4))
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(layersSheet.titleView("שכבות מפה"))
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(56)
+            setPadding(dp(16), dp(6), dp(16), dp(6))
         }
-        AlertDialog.Builder(this)
-            .setTitle("שכבות מפה")
-            .setView(check)
-            .setPositiveButton("סגור") { _, _ ->
-                markersEnabled = check.isChecked
-                mapController.setMarkersEnabled(markersEnabled)
+        row.addView(iconView(R.drawable.ic_layers_24, Palette.textSecondary))
+        row.addView(TextView(this).apply {
+            text = "סמני עסקים על המפה"
+            textSize = 16f; typeface = fonts.regular; setTextColor(Palette.textPrimary)
+            textDirection = View.TEXT_DIRECTION_RTL
+            setPadding(dp(20), 0, 0, 0)
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        val toggle = android.widget.Switch(this).apply {
+            isChecked = markersEnabled
+            setOnCheckedChangeListener { _, checked ->
+                markersEnabled = checked
+                mapController.setMarkersEnabled(checked)
             }
-            .show()
+        }
+        row.addView(toggle)
+        body.addView(row)
+        layersSheet.onDismiss = { updateChrome() }
+        layersSheet.show(body)
+        updateChrome()
     }
 
     private var markersEnabled = true
 
-    /** Keeps the floating buttons above the place sheet: while the sheet is
-     * up they ride 8dp over its top edge (tracking drags live), and they
-     * drop back to the bottom when it is gone. */
+    /** Keeps the floating buttons clear of the bottom bar and the place
+     * sheet: above the bar on the map tab, riding 8dp over the sheet's top
+     * edge (tracking drags live), back to base when the sheet is gone. */
     private fun updateFabOffset() {
+        val barUp = bottomBar.view.visibility == View.VISIBLE
         val cardH = if (placeCard.card.visibility == View.VISIBLE) placeCard.card.height else 0
-        val target = if (cardH > 0) -(cardH + dp(8)).toFloat() else 0f
+        var target = if (barUp) -dp(58).toFloat() else 0f
+        if (cardH > 0) target -= (cardH + dp(8)).toFloat()
         fabColumn.animate().translationY(target).setDuration(120).start()
     }
 
@@ -431,7 +524,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Draws the route polyline and shows the distance/ETA + Hebrew steps. */
+    /** Route summary as a modal bottom sheet (stage 3): title with
+     * distance/ETA, scrollable Hebrew steps, pill actions. */
     private fun showRoute(route: RoutingManager.Route) {
         val m = mapController.map ?: return
         routeLine?.let { m.removePolyline(it) }
@@ -439,23 +533,45 @@ class MainActivity : ComponentActivity() {
             .addAll(route.points)
             .color(Palette.googleBlue)
             .width(5f))
-        AlertDialog.Builder(this)
-            .setTitle("מסלול · ${route.distanceText} · ${route.durationText}")
-            .setMessage(route.instructions.joinToString("\n"))
-            .setPositiveButton("סגור", null)
-            .setNeutralButton("ניקוי המסלול") { _, _ ->
-                routeLine?.let { mapController.map?.removePolyline(it) }
-                routeLine = null
-            }
-            .show()
+
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(routeSheet.titleView("מסלול · ${route.distanceText} · ${route.durationText}"))
+        val steps = TextView(this).apply {
+            text = route.instructions.joinToString("\n")
+            textSize = 15f; typeface = fonts.regular; setTextColor(Palette.textPrimary)
+            textDirection = View.TEXT_DIRECTION_RTL
+            setPadding(dp(20), 0, dp(20), 0)
+        }
+        val maxH = (resources.displayMetrics.heightPixels * 0.5).toInt()
+        body.addView(ScrollView(this).apply { addView(steps) },
+            LinearLayout.LayoutParams(MATCH_PARENT, maxH))
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(16), dp(10), dp(16), 0)
+        }
+        buttons.addView(pillButton(fonts, "ניקוי המסלול", null, false) {
+            routeLine?.let { mapController.map?.removePolyline(it) }
+            routeLine = null
+            routeSheet.dismiss()
+        }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginEnd = dp(8) })
+        buttons.addView(pillButton(fonts, "סגור", null, true) {
+            routeSheet.dismiss()
+        }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginStart = dp(8) })
+        body.addView(buttons)
+        routeSheet.onDismiss = { updateChrome() }
+        routeSheet.show(body)
+        updateChrome()
     }
 
     // ---- Helpers & lifecycle --------------------------------------------------
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        if (layersSheet.isShowing) { layersSheet.dismiss(); return }
+        if (routeSheet.isShowing) { routeSheet.dismiss(); return }
         when (screenState.top) {
-            ScreenState.Layer.SETTINGS -> settings.close()
+            ScreenState.Layer.SETTINGS -> { settings.back(); updateChrome() }
+            ScreenState.Layer.SAVED -> { savedPanel.close(); updateChrome() }
             ScreenState.Layer.PLACE -> placeCard.hide()
             ScreenState.Layer.RESULTS -> resultsView.hide()
             ScreenState.Layer.MAP -> super.onBackPressed()

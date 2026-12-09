@@ -28,6 +28,7 @@ import io.github.jcool_j.pocketil.data.Place
 import io.github.jcool_j.pocketil.ui.Fonts
 import io.github.jcool_j.pocketil.ui.Palette
 import io.github.jcool_j.pocketil.ui.dp
+import io.github.jcool_j.pocketil.ui.pillButton
 import io.github.jcool_j.pocketil.ui.rounded
 import org.maplibre.android.geometry.LatLng
 import java.util.Locale
@@ -80,6 +81,11 @@ open class PlaceBottomSheet(
     /** Called when the user taps "מסלול": in-app offline route to this place
      * (nav/RoutingManager, feature/navigation). */
     var onRouteTo: ((Place) -> Unit)? = null
+
+    /** Saved-state provider and toggle for the "שמירה" pill (שמורים tab).
+     * The toggle returns the new saved state so the pill can redraw. */
+    var isSaved: ((Place) -> Boolean)? = null
+    var onSaveToggle: ((Place) -> Boolean)? = null
 
     /** Card view contract kept from PlaceCardController: MainActivity adds
      * this view and toggles its visibility. Internally a [PlaceSheetView]. */
@@ -147,16 +153,16 @@ open class PlaceBottomSheet(
         sheet.addView(headerRow, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        // Actions: navigate (filled), in-app route + call (outlined)
+        // Actions: Google-Maps pill row - navigate (filled), route, save, call
         actionsRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
         }
-        actionsRow.addView(actionButton("ניווט", R.drawable.ic_navigation_24, true) { p -> openNavigation(p) })
-        actionsRow.addView(actionButton("מסלול", R.drawable.ic_route_24, false) { p -> onRouteTo?.invoke(p) })
-        callButton = actionButton("חיוג", R.drawable.ic_call_24, false) { p -> callBusiness(p) }
-        actionsRow.addView(callButton)
-        sheet.addView(actionsRow, LinearLayout.LayoutParams(
+        actionsScroll = android.widget.HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(actionsRow)
+        }
+        rebuildActions()
+        sheet.addView(actionsScroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         // Details (visible in HALF/FULL; scrollable when space is tight)
@@ -175,31 +181,40 @@ open class PlaceBottomSheet(
         return sheet
     }
 
-    /** Google-Maps style chip button: icon + label, filled or outlined. */
-    private fun actionButton(label: String, iconRes: Int, filled: Boolean, onTap: (Place) -> Unit): TextView =
-        TextView(context).apply {
-            text = label
-            gravity = Gravity.CENTER
-            typeface = fonts.medium
-            if (filled) {
-                setTextColor(Color.WHITE)
-                background = context.rounded(Palette.googleBlue, 24f)
-                compoundDrawableTintList = ColorStateList.valueOf(Color.WHITE)
-            } else {
-                setTextColor(Palette.googleBlue)
-                background = context.rounded(Palette.googleBlue, 24f).apply {
-                    setColor(Color.WHITE)
-                    setStroke(context.dp(1), Palette.googleBlue)
-                }
-                compoundDrawableTintList = ColorStateList.valueOf(Palette.googleBlue)
-            }
-            setCompoundDrawablesRelativeWithIntrinsicBounds(iconRes, 0, 0, 0)
-            compoundDrawablePadding = context.dp(8)
-            val lp = LinearLayout.LayoutParams(0, context.dp(44), 1f)
-            lp.setMargins(context.dp(6), context.dp(6), context.dp(6), context.dp(4))
-            layoutParams = lp
-            setOnClickListener { shownBusiness?.let(onTap) }
+    /** Google-Maps action pill row: filled primary + outlined secondaries,
+     * 36dp pills with hairline borders (stage 3 menu redesign). */
+    private lateinit var actionsScroll: android.widget.HorizontalScrollView
+    private lateinit var saveButton: TextView
+
+    private fun rebuildActions() {
+        actionsRow.removeAllViews()
+        actionsRow.addView(actionPill("ניווט", R.drawable.ic_navigation_24, true) { p -> openNavigation(p) })
+        actionsRow.addView(actionPill("מסלול", R.drawable.ic_route_24, false) { p -> onRouteTo?.invoke(p) })
+        saveButton = actionPill("שמירה", R.drawable.ic_bookmark_border_24, false) { p ->
+            val nowSaved = onSaveToggle?.invoke(p) ?: false
+            refreshSavePill(nowSaved)
         }
+        actionsRow.addView(saveButton)
+        callButton = actionPill("חיוג", R.drawable.ic_call_24, false) { p -> callBusiness(p) }
+        actionsRow.addView(callButton)
+    }
+
+    private fun refreshSavePill(saved: Boolean) {
+        saveButton.text = if (saved) "שמור" else "שמירה"
+        saveButton.setCompoundDrawablesRelativeWithIntrinsicBounds(
+            if (saved) R.drawable.ic_bookmark_24 else R.drawable.ic_bookmark_border_24, 0, 0, 0)
+    }
+
+    private fun actionPill(label: String, iconRes: Int, filled: Boolean, onTap: (Place) -> Unit): TextView {
+        val pill = context.pillButton(fonts, label, iconRes, filled) {
+            shownBusiness?.let(onTap)
+        }
+        pill.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, context.dp(36)).apply {
+            setMargins(context.dp(6), context.dp(4), context.dp(6), context.dp(4))
+        }
+        return pill
+    }
 
     private fun detailRow(text: String, colored: Boolean = false, ltr: Boolean = false): TextView =
         TextView(context).apply {
@@ -229,7 +244,8 @@ open class PlaceBottomSheet(
         // Never show a button for an action with no data behind it
         callButton.visibility =
             if (p.phone.isNullOrBlank()) View.GONE else View.VISIBLE
-        actionsRow.visibility = View.VISIBLE
+        actionsScroll.visibility = View.VISIBLE
+        refreshSavePill(isSaved?.invoke(p) ?: false)
 
         detailsColumn.removeAllViews()
         p.openingHours?.takeIf { it.isNotBlank() }?.let {
@@ -261,7 +277,7 @@ open class PlaceBottomSheet(
         subtitleView.text = String.format(
             Locale.US, "%.5f, %.5f", point.latitude, point.longitude)
         subtitleView.visibility = View.VISIBLE
-        actionsRow.visibility = View.GONE
+        actionsScroll.visibility = View.GONE
         detailsColumn.removeAllViews()
         open(State.PEEK)
     }
