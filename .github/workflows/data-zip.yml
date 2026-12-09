@@ -1,0 +1,40 @@
+name: Pack data release zip
+
+# Builds israel_data_pack.zip (db + map + routing in ONE file) into the latest
+# data-* release. Runs after the monthly data build, or manually - packaging
+# only, it never rebuilds or republishes the data itself.
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Update offline data"]
+    types: [completed]
+
+permissions:
+  contents: write
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and upload the pack zip
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName --jq '[.[] | select(.tagName | startswith("data-"))][0].tagName')
+          [ -n "$TAG" ] || { echo "no data-* release found"; exit 1; }
+          echo "Packing into $TAG"
+          mkdir -p pack
+          cd pack
+          for f in israel_directory.db israel_map.pmtiles israel_routing.zip; do
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$f" --clobber
+          done
+          rm -rf israel_routing && mkdir israel_routing
+          unzip -q israel_routing.zip -d israel_routing
+          rm -f israel_data_pack.zip
+          zip -q -6 -r israel_data_pack.zip israel_directory.db israel_map.pmtiles israel_routing
+          ls -la israel_data_pack.zip
+          gh release upload "$TAG" israel_data_pack.zip --repo "$GITHUB_REPOSITORY" --clobber

@@ -97,14 +97,16 @@ class MainActivity : ComponentActivity() {
     private var routeLine: Polyline? = null
     private lateinit var settings: SettingsPanel
 
-    private val importDbLauncher =
+    private val importPackLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            uri?.let { dataManager.import(it, "israel_directory.db") }
+            uri?.let { dataManager.importPack(it) }
         }
-    private val importMapLauncher =
-        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            uri?.let { dataManager.import(it, "israel_map.pmtiles") }
-        }
+
+    // Update-check results shown as the settings row subtitles (inform only;
+    // downloads start only from the user's own tap).
+    private var dataUpdateStatus: String? = null
+    private var appUpdateStatus: String? = null
+    private var appUpdateUrl: String? = null
 
     /** Force Hebrew + RTL as the app's language, whatever the device locale is. */
     override fun attachBaseContext(newBase: Context) {
@@ -238,8 +240,18 @@ class MainActivity : ComponentActivity() {
         settings = SettingsPanel(this, fonts, screenState,
             statusText = { dataManager.statusText() },
             onDownload = { dataManager.startDownload() },
-            onImportDb = { importDbLauncher.launch(arrayOf("*/*")) },
-            onImportMap = { importMapLauncher.launch(arrayOf("*/*")) },
+            onImportPack = { importPackLauncher.launch(arrayOf("*/*")) },
+            onCheckDataUpdate = {
+                dataUpdateStatus = "בודק..."
+                settings.refreshMain()
+                dataManager.checkDataUpdate { msg ->
+                    dataUpdateStatus = msg
+                    settings.refreshMain()
+                }
+            },
+            dataUpdateText = { dataUpdateStatus },
+            onCheckAppUpdate = { checkAppUpdate() },
+            appUpdateText = { appUpdateStatus },
             onDelete = { dataManager.delete() },
             onShareCrashLog = {
                 crashReporter.shareIntent()?.let {
@@ -629,4 +641,43 @@ class MainActivity : ComponentActivity() {
     override fun onStop() { super.onStop(); mapView.onStop() }
     override fun onDestroy() { super.onDestroy(); directory.close(); mapView.onDestroy() }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
+
+    /** App update CHECK from the GitHub repo - informs only. When a newer
+     * version exists, tapping the row again opens the release page. */
+    private fun checkAppUpdate() {
+        val pending = appUpdateUrl
+        if (pending != null) {
+            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(pending)))
+            return
+        }
+        appUpdateStatus = "בודק..."
+        settings.refreshMain()
+        lifecycleScope.launch {
+            val latest = io.github.jcool_j.pocketil.data.DataDownloader.latestAppRelease()
+            val current = try {
+                packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+            } catch (_: Exception) { "" }
+            appUpdateStatus = when {
+                latest == null -> "בדיקת העדכון נכשלה - בדקו חיבור לאינטרנט"
+                latest.versionName == null -> "גרסה מותקנת $current - לא נמצא מידע על גרסה חדשה"
+                isNewerVersion(latest.versionName, current) -> {
+                    appUpdateUrl = latest.url
+                    "יש גרסה חדשה: ${latest.versionName} (מותקנת $current) - לחצו להורדה"
+                }
+                else -> "האפליקציה מעודכנת ($current)"
+            }
+            settings.refreshMain()
+        }
+    }
+
+    /** Semver compare: true when [latest] is strictly newer than [current]. */
+    private fun isNewerVersion(latest: String, current: String): Boolean {
+        fun parts(v: String) = v.split(".").map { it.toIntOrNull() ?: 0 }
+        val a = parts(latest); val b = parts(current)
+        for (i in 0 until maxOf(a.size, b.size)) {
+            val x = a.getOrElse(i) { 0 }; val y = b.getOrElse(i) { 0 }
+            if (x != y) return x > y
+        }
+        return false
+    }
 }

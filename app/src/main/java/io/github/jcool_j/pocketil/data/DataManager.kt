@@ -39,6 +39,32 @@ class DataManager(
     var downloading = false
         private set
 
+    private val versionFile get() = File(activity.filesDir, "data_version.txt")
+
+    /** The data-* release tag the installed data came from, or null when
+     * unknown (manual import, or installed before version tracking). */
+    fun installedDataVersion(): String? = try {
+        versionFile.takeIf { it.isFile }?.readText()?.trim()?.takeIf { it.isNotEmpty() }
+    } catch (_: Exception) { null }
+
+    /**
+     * Update CHECK only - never downloads. Reports a human-readable result:
+     * current installed tag vs the newest data-* release tag.
+     */
+    fun checkDataUpdate(onResult: (String) -> Unit) {
+        scope.launch {
+            val release = DataDownloader.latestRelease()
+            val installed = installedDataVersion()
+            val msg = when {
+                release == null -> "בדיקת העדכון נכשלה - בדקו חיבור לאינטרנט"
+                installed == null -> "גרסת הנתונים הזמינה: ${release.tag} (הגרסה המותקנת לא ידועה)"
+                release.tag == installed -> "הנתונים מעודכנים ($installed)"
+                else -> "יש עדכון נתונים: ${release.tag} (מותקן: $installed)"
+            }
+            activity.runOnUiThread { onResult(msg) }
+        }
+    }
+
     fun checkFiles() {
         val dbFile = File(activity.filesDir, "israel_directory.db")
         val mapFile = File(activity.filesDir, "israel_map.pmtiles")
@@ -60,7 +86,9 @@ class DataManager(
         }
     }
 
-    /** The ONLY place downloads start - the user tapped it in settings. */
+    /** The ONLY place downloads start - the user tapped it in settings.
+     * One pack zip (db + map + routing) when the release has it; the legacy
+     * three-file flow stays for data releases that predate the pack. */
     fun startDownload() {
         if (downloading) return
         downloading = true
@@ -76,48 +104,67 @@ class DataManager(
             }
             var ok = true
             var failure: String? = null
-            for (name in listOf("israel_directory.db", "israel_map.pmtiles")) {
-                if (File(activity.filesDir, name).exists()) continue
-                val url = release.files[name]
-                if (url == null) { ok = false; failure = "חסר קובץ $name במהדורת הנתונים"; break }
-                val label = if (name.endsWith(".db")) "מסד הנתונים" else "קובץ המפה"
-                if (!DataDownloader.download(activity, url, name) { pct ->
-                    activity.runOnUiThread { onProgress?.invoke(true, label, pct) }
-                }) { ok = false; failure = "ההורדה של $label נכשלה"; break }
-            }
-            // Routing graph: part of the same one-tap download ("הכל בקובץ
-            // אחד"). Optional so the app still works against data releases
-            // that predate routing; it is unpacked on arrival.
-            if (ok && !File(activity.filesDir, "israel_routing/properties").isFile) {
-                val url = release.files["israel_routing.zip"]
-                if (url != null) {
-                    if (DataDownloader.download(activity, url, "israel_routing.zip") { pct ->
-                        activity.runOnUiThread { onProgress?.invoke(true, "נתוני הניווט", pct) }
-                    }) {
-                        val okUnzip = withContext(Dispatchers.IO) {
-                            unzipRouting(File(activity.filesDir, "israel_routing.zip"))
-                        }
-                        File(activity.filesDir, "israel_routing.zip").delete()
-                        if (!okUnzip) { ok = false; failure = "נתוני הניווט שהתקבלו פגומים" }
+            val packUrl = release.files["israel_data_pack.zip"]
+            if (packUrl != null) {
+                val got = DataDownloader.download(activity, packUrl, "israel_data_pack.zip") { pct ->
+                    activity.runOnUiThread { onProgress?.invoke(true, "חבילת הנתונים", pct) }
+                }
+                if (got) {
+                    val unpacked = withContext(Dispatchers.IO) {
+                        unpackPack(File(activity.filesDir, "israel_data_pack.zip"))
+                    }
+                    File(activity.filesDir, "israel_data_pack.zip").delete()
+                    if (unpacked) {
+                        try { versionFile.writeText(release.tag) } catch (_: Exception) {}
                     } else {
-                        ok = false; failure = "ההורדה של נתוני הניווט נכשלה"
+                        ok = false; failure = "חבילת הנתונים שהתקבלה פגומה"
+                    }
+                } else {
+                    ok = false; failure = "ההורדה של חבילת הנתונים נכשלה"
+                }
+            } else {
+                // Legacy flow for releases without the pack.
+                for (name in listOf("israel_directory.db", "israel_map.pmtiles")) {
+                    if (File(activity.filesDir, name).exists()) continue
+                    val url = release.files[name]
+                    if (url == null) { ok = false; failure = "חסר קובץ $name במהדורת הנתונים"; break }
+                    val label = if (name.endsWith(".db")) "מסד הנתונים" else "קובץ המפה"
+                    if (!DataDownloader.download(activity, url, name) { pct ->
+                        activity.runOnUiThread { onProgress?.invoke(true, label, pct) }
+                    }) { ok = false; failure = "ההורדה של $label נכשלה"; break }
+                }
+                if (ok && !File(activity.filesDir, "israel_routing/properties").isFile) {
+                    val url = release.files["israel_routing.zip"]
+                    if (url != null) {
+                        if (DataDownloader.download(activity, url, "israel_routing.zip") { pct ->
+                            activity.runOnUiThread { onProgress?.invoke(true, "נתוני הניווט", pct) }
+                        }) {
+                            val okUnzip = withContext(Dispatchers.IO) {
+                                unzipRouting(File(activity.filesDir, "israel_routing.zip"))
+                            }
+                            File(activity.filesDir, "israel_routing.zip").delete()
+                            if (!okUnzip) { ok = false; failure = "נתוני הניווט שהתקבלו פגומים" }
+                        } else {
+                            ok = false; failure = "ההורדה של נתוני הניווט נכשלה"
+                        }
                     }
                 }
-            }
-            // A short/truncated file must fail loudly here, never "download succeeded".
-            if (ok) {
-                val bad = withContext(Dispatchers.IO) {
-                    when {
-                        !validateDirectoryDb(File(activity.filesDir, "israel_directory.db")) -> "db"
-                        !validatePmtiles(File(activity.filesDir, "israel_map.pmtiles")) -> "map"
-                        else -> null
+                // A short/truncated file must fail loudly, never "succeeded".
+                if (ok) {
+                    val bad = withContext(Dispatchers.IO) {
+                        when {
+                            !validateDirectoryDb(File(activity.filesDir, "israel_directory.db")) -> "db"
+                            !validatePmtiles(File(activity.filesDir, "israel_map.pmtiles")) -> "map"
+                            else -> null
+                        }
+                    }
+                    if (bad != null) {
+                        ok = false
+                        failure = if (bad == "db") "קובץ מסד הנתונים שהתקבל פגום"
+                            else "קובץ המפה שהתקבל פגום"
                     }
                 }
-                if (bad != null) {
-                    ok = false
-                    failure = if (bad == "db") "קובץ מסד הנתונים שהתקבל פגום"
-                        else "קובץ המפה שהתקבל פגום"
-                }
+                if (ok) { try { versionFile.writeText(release.tag) } catch (_: Exception) {} }
             }
             downloading = false
             onProgress?.invoke(false, null, 0)
@@ -128,6 +175,87 @@ class DataManager(
             } else {
                 Toast.makeText(activity,
                     failure ?: "ההורדה נכשלה, נסו שוב", Toast.LENGTH_LONG).show()
+            }
+            onStatusChanged?.invoke()
+        }
+    }
+
+    /**
+     * Unpacks an israel_data_pack.zip into filesDir: validates EVERY part
+     * before replacing anything (corrupt pack leaves the old data working),
+     * guards against zip-slip, and swaps the files in only at the end.
+     */
+    private fun unpackPack(zip: File): Boolean {
+        val tmp = File(activity.filesDir, "data_pack_tmp")
+        return try {
+            tmp.deleteRecursively()
+            tmp.mkdirs()
+            val canonical = tmp.canonicalPath
+            ZipFile(zip).use { zf ->
+                val entries = zf.entries()
+                while (entries.hasMoreElements()) {
+                    val e = entries.nextElement()
+                    val out = File(tmp, e.name)
+                    if (!out.canonicalPath.startsWith(canonical)) return false  // zip-slip
+                    if (e.isDirectory) {
+                        out.mkdirs()
+                    } else {
+                        out.parentFile?.mkdirs()
+                        zf.getInputStream(e).use { input ->
+                            out.outputStream().use { input.copyTo(it) }
+                        }
+                    }
+                }
+            }
+            val newDb = File(tmp, "israel_directory.db")
+            val newMap = File(tmp, "israel_map.pmtiles")
+            if (!validateDirectoryDb(newDb)) return false
+            if (!validatePmtiles(newMap)) return false
+            if (!File(tmp, "israel_routing/properties").isFile) return false
+            // All parts valid: swap in. Close the db BEFORE replacing its file.
+            directory.close()
+            File(activity.filesDir, "israel_routing").deleteRecursively()
+            File(activity.filesDir, "israel_directory.db").delete()
+            File(activity.filesDir, "israel_map.pmtiles").delete()
+            if (!newDb.renameTo(File(activity.filesDir, "israel_directory.db"))) return false
+            if (!newMap.renameTo(File(activity.filesDir, "israel_map.pmtiles"))) return false
+            if (!File(tmp, "israel_routing").renameTo(File(activity.filesDir, "israel_routing"))) return false
+            true
+        } catch (e: Exception) {
+            io.github.jcool_j.pocketil.CrashReporter.logNonFatal("DataManager.unpackPack", e)
+            false
+        } finally {
+            tmp.deleteRecursively()
+            directory.open()  // reopen whatever is now in place (old or new)
+        }
+    }
+
+    /** Single-file import: a user-picked israel_data_pack.zip. Fully offline. */
+    fun importPack(uri: Uri) {
+        onCenterProgress?.invoke(true)
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    val tmp = File(activity.filesDir, "israel_data_pack.import")
+                    activity.contentResolver.openInputStream(uri)?.use { input ->
+                        tmp.outputStream().use { output -> input.copyTo(output) }
+                    } ?: return@withContext false
+                    val unpacked = unpackPack(tmp)
+                    tmp.delete()
+                    unpacked
+                } catch (e: Exception) {
+                    io.github.jcool_j.pocketil.CrashReporter.logNonFatal("DataManager.importPack", e)
+                    false
+                }
+            }
+            if (ok) versionFile.delete()  // imported pack: release tag unknown
+            onCenterProgress?.invoke(false)
+            if (ok) {
+                onDataChanged?.invoke(true)
+                Toast.makeText(activity, "חבילת הנתונים יובאה בהצלחה", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(activity,
+                    "ייבוא החבילה נכשל - הקובץ פגום או שאינו חבילת נתונים תקינה", Toast.LENGTH_LONG).show()
             }
             onStatusChanged?.invoke()
         }
@@ -173,6 +301,7 @@ class DataManager(
         File(activity.filesDir, "israel_map.pmtiles").delete()
         File(activity.filesDir, "israel_routing.zip").delete()
         File(activity.filesDir, "israel_routing").deleteRecursively()
+        versionFile.delete()
         onStatusChanged?.invoke()
         checkFiles()
         Toast.makeText(activity, "הנתונים נמחקו", Toast.LENGTH_SHORT).show()

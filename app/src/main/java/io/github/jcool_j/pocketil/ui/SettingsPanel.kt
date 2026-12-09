@@ -29,9 +29,12 @@ class SettingsPanel(
     private val screenState: ScreenState,
     private val statusText: () -> String,
     private val onDownload: () -> Unit,
-    private val onImportDb: () -> Unit,
-    private val onImportMap: () -> Unit,
+    private val onImportPack: () -> Unit,
     private val onDelete: () -> Unit,
+    private val onCheckDataUpdate: () -> Unit = {},
+    private val dataUpdateText: () -> String? = { null },
+    private val onCheckAppUpdate: () -> Unit = {},
+    private val appUpdateText: () -> String? = { null },
     private val onShareCrashLog: (() -> Unit)? = null,
     private val hasCrashLog: () -> Boolean = { false },
     private val diagnosticsText: () -> String = { "" },
@@ -139,7 +142,9 @@ class SettingsPanel(
         titleView.text = "הגדרות"
         content.removeAllViews()
 
-        content.addView(context.sectionHeader(fonts, "נתונים ומפות"))
+        // Google Maps settings style: icon-less rows, 16sp title + gray
+        // subtitle, sections separated by dividers, chevrons on sub-pages.
+        content.addView(context.sectionHeader(fonts, "נתונים אופליין"))
         statusView = TextView(context).apply {
             textSize = 13f; typeface = fonts.regular; setTextColor(Palette.textSecondary)
             textDirection = View.TEXT_DIRECTION_RTL
@@ -148,12 +153,14 @@ class SettingsPanel(
         content.addView(statusView)
         refreshStatus()
 
-        content.addView(context.listRow(fonts, R.drawable.ic_download_24, "הורדת קבצי הנתונים",
-            "מסד עסקים + מפת ישראל + ניווט, הורדה חד-פעמית") { onDownload() })
+        content.addView(context.listRow(fonts, null, "בדיקת עדכון נתונים",
+            dataUpdateText() ?: "משווה את הנתונים המותקנים מול הגרסה העדכנית") { onCheckDataUpdate() })
+        content.addView(context.listRow(fonts, null, "הורדת נתוני אופליין",
+            "מסד עסקים + מפת ישראל + ניווט בקובץ אחד (~260 מ\"ב)") { onDownload() })
 
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(context.dp(56), 0, context.dp(16), context.dp(8))
+            setPadding(context.dp(16), 0, context.dp(16), context.dp(8))
         }
         progressBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal)
         row.addView(progressBar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -166,23 +173,31 @@ class SettingsPanel(
         progressRow = row
         content.addView(row)
 
-        content.addView(context.listRow(fonts, R.drawable.ic_import_24, "ייבוא מסד נתונים מהמכשיר",
-            "קובץ israel_directory.db, בלי אינטרנט") { onImportDb() })
-        content.addView(context.listRow(fonts, R.drawable.ic_import_24, "ייבוא קובץ מפה מהמכשיר",
-            "קובץ israel_map.pmtiles, בלי אינטרנט") { onImportMap() })
-        content.addView(context.listRow(fonts, R.drawable.ic_delete_24, "מחיקת הנתונים מהמכשיר",
+        content.addView(context.listRow(fonts, null, "ייבוא חבילת נתונים מהמכשיר",
+            "קובץ israel_data_pack.zip אחד עם כל הנתונים, בלי אינטרנט") { onImportPack() })
+        content.addView(context.listRow(fonts, null, "מחיקת הנתונים מהמכשיר",
             "מסיר את הקבצים שהורדו או יובאו", titleColor = Palette.destructive) { onDelete() })
 
         content.addView(context.divider())
+        content.addView(context.sectionHeader(fonts, "אפליקציה"))
+        content.addView(context.listRow(fonts, null, "בדיקת עדכון אפליקציה",
+            appUpdateText() ?: "גרסה מותקנת ${versionName()} - לחצו לבדיקה") { onCheckAppUpdate() })
+
+        content.addView(context.divider())
         content.addView(context.sectionHeader(fonts, "אודות"))
-        content.addView(context.listRow(fonts, R.drawable.ic_info_24, "אודות PocketIL",
+        content.addView(context.listRow(fonts, null, "אודות PocketIL",
             "רישיונות, קרדיטים ומידע על המפתח") { showAbout() })
         if (hasCrashLog() && onShareCrashLog != null) {
-            content.addView(context.listRow(fonts, R.drawable.ic_share_24, "שיתוף דוח קריסה",
+            content.addView(context.listRow(fonts, null, "שיתוף דוח קריסה",
                 "נשמר מהקריסה האחרונה - שלחו אותו אלינו לתיקון") { onShareCrashLog.invoke() })
         }
-        content.addView(context.listRow(fonts, R.drawable.ic_info_24, "אבחון מסד הנתונים",
+        content.addView(context.listRow(fonts, null, "אבחון מסד הנתונים",
             "גרסת SQLite, מדדי החיפוש ובדיקת שאילתה חיה") { showDiagnostics() })
+    }
+
+    /** Re-renders the main page in place (update-check results arriving). */
+    fun refreshMain() {
+        if (page == Page.MAIN) showMain()
     }
 
     // ---- Diagnostics sub-page --------------------------------------------------

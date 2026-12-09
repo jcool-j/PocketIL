@@ -18,6 +18,30 @@ object DataDownloader {
 
     data class DataVersion(val tag: String, val files: Map<String, String>)
 
+    data class AppVersion(val tag: String, val versionName: String?, val url: String)
+
+    /** The rolling app-latest release, with the version the CI wrote into
+     * its notes ("versionName=X.Y.Z"). Used for the settings update CHECK
+     * only - nothing here downloads or installs anything. */
+    suspend fun latestAppRelease(): AppVersion? = withContext(Dispatchers.IO) {
+        try {
+            val conn = URL("https://api.github.com/repos/$REPO/releases?per_page=30")
+                .openConnection() as HttpURLConnection
+            conn.setRequestProperty("Accept", "application/vnd.github+json")
+            if (conn.responseCode != 200) return@withContext null
+            val releases = JSONArray(conn.inputStream.bufferedReader().readText())
+            for (i in 0 until releases.length()) {
+                val json = releases.getJSONObject(i)
+                if (json.getString("tag_name") != "app-latest") continue
+                val body = json.optString("body", "")
+                val version = Regex("versionName=([0-9.]+)").find(body)?.groupValues?.get(1)
+                return@withContext AppVersion("app-latest", version,
+                    json.getString("html_url"))
+            }
+            null
+        } catch (_: Exception) { null }
+    }
+
     /**
      * Latest DATA release: tag + asset name -> browser download URL.
      * Picks the newest release whose tag starts with "data-": /releases/latest
