@@ -465,7 +465,9 @@ class MainActivity : ComponentActivity() {
         }
         val ref = mapController.refPoint()
         lifecycleScope.launch {
-            val res = searchRepository.byCategory(cat.dbCategories, ref.latitude, ref.longitude)
+            val res = try {
+                searchRepository.byCategory(cat.dbCategories, ref.latitude, ref.longitude)
+            } catch (_: Exception) { emptyList() }
             if (res.isEmpty()) resultsView.showMessage("לא נמצאו תוצאות בסביבה")
             else resultsView.show("${cat.label} באזורך", res)
         }

@@ -129,9 +129,13 @@ class MapController(
             // DB query off the main thread; a newer idle event cancels the stale one.
             markerJob?.cancel()
             markerJob = scope.launch {
-                val places = withContext(Dispatchers.IO) {
-                    directory.nearby(lat, lon, radiusMeters = radius, limit = limit)
-                }
+                // A DB error here must never reach lifecycleScope's uncaught
+                // handler: it would crash the app from a mere camera move.
+                val places = try {
+                    withContext(Dispatchers.IO) {
+                        directory.nearby(lat, lon, radiusMeters = radius, limit = limit)
+                    }
+                } catch (_: Exception) { return@launch }
                 if (isActive) markerManager.show(m, places)
             }
         } else if (cam.zoom < 11.5) {
@@ -145,10 +149,12 @@ class MapController(
         if (!directory.isReady) return
         tapJob?.cancel()
         tapJob = scope.launch {
-            val nearest = withContext(Dispatchers.IO) {
-                directory.nearby(point.latitude, point.longitude,
-                    radiusMeters = 200.0, limit = 1).firstOrNull()
-            }
+            val nearest = try {
+                withContext(Dispatchers.IO) {
+                    directory.nearby(point.latitude, point.longitude,
+                        radiusMeters = 200.0, limit = 1).firstOrNull()
+                }
+            } catch (_: Exception) { return@launch }
             if (!isActive) return@launch
             if (nearest != null && nearest.distanceMeters <= 60.0) {
                 map?.let { markerManager.select(it, nearest) }
@@ -157,10 +163,12 @@ class MapController(
             }
             map?.let { markerManager.clearSelection(it) }
             onPointSelected?.invoke(point)
-            val around = withContext(Dispatchers.IO) {
-                directory.nearby(point.latitude, point.longitude,
-                    radiusMeters = 500.0, limit = 30)
-            }
+            val around = try {
+                withContext(Dispatchers.IO) {
+                    directory.nearby(point.latitude, point.longitude,
+                        radiusMeters = 500.0, limit = 30)
+                }
+            } catch (_: Exception) { return@launch }
             if (isActive) onAreaResults?.invoke("עסקים ונקודות עניין באזור", around)
         }
     }

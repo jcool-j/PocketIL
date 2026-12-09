@@ -118,7 +118,10 @@ class SearchController(
                 val ref = refPoint()
                 searchJob = scope.launch {
                     delay(DEBOUNCE_MS)
-                    val res = repository.search(query, ref.latitude, ref.longitude)
+                    // A DB error here must never reach the uncaught handler.
+                    val res = try {
+                        repository.search(query, ref.latitude, ref.longitude)
+                    } catch (_: Exception) { emptyList() }
                     if (isActive && id == requestId) {
                         if (res.isEmpty()) resultsView.showMessage(NO_RESULTS)
                         else resultsView.showSearchResults(res)
