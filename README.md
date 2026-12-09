@@ -3,13 +3,13 @@
 מפות אופליין ואינדקס עסקים של ישראל — 100% ללא חיבור לרשת.
 Fully offline maps and business directory of Israel (Android).
 
-PocketIL bundles all of Israel into 2-3 downloadable files:
+PocketIL bundles all of Israel into 3 downloadable files (~261 MB total, one-tap download in the app):
 
 | File | Format | Purpose |
 | --- | --- | --- |
 | `israel_map.pmtiles` | PMTiles (vector tiles) | Map rendering: roads, buildings, street names, parks |
 | `israel_directory.db` | SQLite (FTS5 + R-Tree) | Businesses, addresses, phones. Instant text search + nearby search |
-| `israel_routing.ghz` | GraphHopper/Valhalla (optional, later phase) | Offline turn-by-turn routing |
+| `israel_routing.zip` | GraphHopper 9.1 graph (car, CH + turn costs) | Offline in-app turn-by-turn routing with Hebrew instructions |
 
 ## Data sources & licenses
 
@@ -33,6 +33,7 @@ pipeline/                 Data pipeline (ETL) - runs monthly in GitHub Actions
   enrich_hours.py         Fills missing opening hours from AllThePlaces (CC0) and data.gov.il datasets
   analyze_coverage.py     Feasibility report: how many places have phones/websites, per category
   requirements.txt
+  routing/                Maven project (temurin 17, graphhopper-core 9.1) - builds israel_routing.zip from the Geofabrik PBF
 app/                      Android app (Kotlin, MapLibre GL Native) - package io.github.jcool_j.pocketil
 .github/workflows/
   update-data.yml         Monthly data refresh: runs the pipeline + Planetiler, publishes a GitHub Release
@@ -46,10 +47,10 @@ app/                      Android app (Kotlin, MapLibre GL Native) - package io.
 
 ## Roadmap
 
-1. **Data pipeline (ETL)** — extract, clean, dedup, build `israel_directory.db` + `israel_map.pmtiles` (this repo, `pipeline/`)
+1. **Data pipeline (ETL)** — extract, clean, dedup, build `israel_directory.db` + `israel_map.pmtiles` + `israel_routing.zip` (this repo, `pipeline/`)
 2. **Monthly automation** — GitHub Actions workflow publishes updated data files to Releases (`update-data.yml`)
-3. **Android app (MVP)** — MapLibre map from local PMTiles, FTS5 search, direct dial, open in external navigation. No voice search for now.
-4. **Later** — offline routing, community corrections ("suggest a fix")
+3. **Android app** — MapLibre map from local PMTiles, FTS5 search, GPS-ordered nearby results, place sheet with dial/website, in-app offline turn-by-turn routing (GraphHopper, Hebrew instructions). No voice search for now.
+4. **Later** — community corrections ("suggest a fix"), dark mode
 
 ## License
 
