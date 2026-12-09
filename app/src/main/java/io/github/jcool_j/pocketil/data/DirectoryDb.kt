@@ -26,11 +26,30 @@ class DirectoryDb(context: Context) {
     private val dbFile: File = File(context.filesDir, "israel_directory.db")
     private var db: SQLiteDatabase? = null
 
+    /** Device-SQLite capabilities. FTS5 and R-Tree are OPTIONAL SQLite modules:
+     * many devices (incl. MIUI builds) ship SQLite without one or both, and
+     * querying those virtual tables then throws "no such module". Detected
+     * once at open(); every query has a plain-table fallback so the app works
+     * on any Android SQLite. */
+    private var fts5Available = false
+    private var rtreeAvailable = false
+
     val isReady: Boolean get() = dbFile.exists()
 
     fun open() {
         if (db == null && dbFile.exists()) {
-            db = SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY)
+            try {
+                val d = SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY)
+                fts5Available = try {
+                    d.rawQuery("SELECT rowid FROM places_fts WHERE places_fts MATCH '\"a\"' LIMIT 1", null).use { true }
+                } catch (_: Exception) { false }
+                rtreeAvailable = try {
+                    d.rawQuery("SELECT id FROM places_rtree LIMIT 1", null).use { true }
+                } catch (_: Exception) { false }
+                db = d
+            } catch (_: Exception) {
+                db = null
+            }
         }
     }
 
@@ -40,20 +59,43 @@ class DirectoryDb(context: Context) {
      * name-match quality and then by distance from (lat, lon). */
     fun search(query: String, lat: Double, lon: Double, limit: Int = 30): List<Place> {
         val d = db ?: return emptyList()
-        val fts = query.trim().split(Regex("\\s+"))
-            .filter { it.isNotEmpty() }
-            .joinToString(" ") { "\"${it.replace("\"", "")}\"*" }
-        if (fts.isEmpty()) return emptyList()
         val out = mutableListOf<Place>()
-        d.rawQuery(
-            """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon
-               FROM places_fts JOIN places p ON p.id = places_fts.rowid
-               WHERE places_fts MATCH ?
-               ORDER BY bm25(places_fts)
-               LIMIT 1000""", arrayOf(fts)
-        ).use { c ->
-            while (c.moveToNext()) {
-                out.add(readPlace(c, lat, lon))
+        if (fts5Available) {
+            val fts = query.trim().split(Regex("\\s+"))
+                .filter { it.isNotEmpty() }
+                .joinToString(" ") { "\"${it.replace("\"", "")}\"*" }
+            if (fts.isEmpty()) return emptyList()
+            d.rawQuery(
+                """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon
+                   FROM places_fts JOIN places p ON p.id = places_fts.rowid
+                   WHERE places_fts MATCH ?
+                   ORDER BY bm25(places_fts)
+                   LIMIT 1000""", arrayOf(fts)
+            ).use { c ->
+                while (c.moveToNext()) {
+                    out.add(readPlace(c, lat, lon))
+                }
+            }
+        } else {
+            // No FTS5 on this device's SQLite: plain LIKE fallback. Every
+            // token must appear in the name, city or street; capped so a
+            // common token can't pull the whole table into memory.
+            val tokens = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            if (tokens.isEmpty()) return emptyList()
+            val where = tokens.joinToString(" AND ") {
+                "(lower(p.name) LIKE ? OR lower(COALESCE(p.city,'')) LIKE ? OR lower(COALESCE(p.street,'')) LIKE ?)"
+            }
+            val args = tokens.flatMap { t ->
+                val w = "%" + t.replace("%", "").replace("_", "") + "%"
+                listOf(w, w, w)
+            }
+            d.rawQuery(
+                """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon
+                   FROM places p WHERE $where LIMIT 1000""", args.toTypedArray()
+            ).use { c ->
+                while (c.moveToNext()) {
+                    out.add(readPlace(c, lat, lon))
+                }
             }
         }
         // Rank the bm25 pool by match quality, then distance: a far exact match
@@ -97,15 +139,28 @@ class DirectoryDb(context: Context) {
         val dLat = radiusMeters / 111_320.0
         val dLon = radiusMeters / (111_320.0 * cos(Math.toRadians(lat)).coerceAtLeast(0.01))
         val out = mutableListOf<Place>()
-        d.rawQuery(
-            """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon
-               FROM places_rtree r JOIN places p ON p.id = r.id
-               WHERE r.max_lat >= ? AND r.min_lat <= ? AND r.max_lon >= ? AND r.min_lon <= ?
-               LIMIT 2001""",
-            arrayOf((lat - dLat).toString(), (lat + dLat).toString(),
-                    (lon - dLon).toString(), (lon + dLon).toString())
-        ).use { c ->
-            while (c.moveToNext()) out.add(readPlace(c, lat, lon))
+        if (rtreeAvailable) {
+            d.rawQuery(
+                """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon
+                   FROM places_rtree r JOIN places p ON p.id = r.id
+                   WHERE r.max_lat >= ? AND r.min_lat <= ? AND r.max_lon >= ? AND r.min_lon <= ?
+                   LIMIT 2001""",
+                arrayOf((lat - dLat).toString(), (lat + dLat).toString(),
+                        (lon - dLon).toString(), (lon + dLon).toString())
+            ).use { c ->
+                while (c.moveToNext()) out.add(readPlace(c, lat, lon))
+            }
+        } else {
+            // No R-Tree on this device's SQLite: bounding box on the plain
+            // lat/lon columns. Slower (indexless scan) but correct anywhere.
+            d.rawQuery(
+                """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon
+                   FROM places p WHERE p.lat BETWEEN ? AND ? AND p.lon BETWEEN ? AND ?""",
+                arrayOf((lat - dLat).toString(), (lat + dLat).toString(),
+                        (lon - dLon).toString(), (lon + dLon).toString())
+            ).use { c ->
+                while (c.moveToNext()) out.add(readPlace(c, lat, lon))
+            }
         }
         val overflow = out.size > 2000
         val inRange = out.filter { it.distanceMeters <= radiusMeters }
@@ -137,13 +192,22 @@ class DirectoryDb(context: Context) {
             (lon - dLon).toString(), (lon + dLon).toString())
         args.addAll(categories)
         val out = mutableListOf<Place>()
-        d.rawQuery(
-            """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon
-               FROM places_rtree r JOIN places p ON p.id = r.id
-               WHERE r.max_lat >= ? AND r.min_lat <= ? AND r.max_lon >= ? AND r.min_lon <= ?
-                 AND p.category IN ($placeholders)""",
-            args.toTypedArray()
-        ).use { c -> while (c.moveToNext()) out.add(readPlace(c, lat, lon)) }
+        if (rtreeAvailable) {
+            d.rawQuery(
+                """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon
+                   FROM places_rtree r JOIN places p ON p.id = r.id
+                   WHERE r.max_lat >= ? AND r.min_lat <= ? AND r.max_lon >= ? AND r.min_lon <= ?
+                     AND p.category IN ($placeholders)""",
+                args.toTypedArray()
+            ).use { c -> while (c.moveToNext()) out.add(readPlace(c, lat, lon)) }
+        } else {
+            d.rawQuery(
+                """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon
+                   FROM places p WHERE p.lat BETWEEN ? AND ? AND p.lon BETWEEN ? AND ?
+                     AND p.category IN ($placeholders)""",
+                args.toTypedArray()
+            ).use { c -> while (c.moveToNext()) out.add(readPlace(c, lat, lon)) }
+        }
         return out.filter { it.distanceMeters <= radiusMeters }
             .sortedBy { it.distanceMeters }.take(limit)
     }
