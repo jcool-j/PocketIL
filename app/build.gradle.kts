@@ -62,6 +62,12 @@ android {
 }
 
 dependencies {
+    // On-device verification: runs DirectoryDb against the REAL data-release db
+    // through the real android.database SQLite (Robolectric native runtime).
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.13")
+    testImplementation("androidx.test:core:1.6.1")
+
     // MapLibre GL Native - renders the offline israel_map.pmtiles vector map
     implementation("org.maplibre.gl:android-sdk:11.13.5")
     implementation("androidx.activity:activity-ktx:1.9.3")
