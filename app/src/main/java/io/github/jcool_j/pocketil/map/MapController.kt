@@ -43,6 +43,9 @@ class MapController(
     private var markerJob: Job? = null
     private var tapJob: Job? = null
 
+    /** Master switch for the business-marker layer (layers FAB, stage 3). */
+    private var markersEnabled = true
+
     fun setup() {
         mapView.getMapAsync { m ->
             map = m
@@ -50,34 +53,7 @@ class MapController(
             m.uiSettings.isCompassEnabled = true
             m.moveCamera(CameraUpdateFactory.newLatLngZoom(refPoint(), 7.0))
 
-            m.addOnCameraIdleListener {
-                val cam = m.cameraPosition
-                val target = cam.target
-                if (cam.zoom >= 12.0 && directory.isReady && target != null) {
-                    // Clustering handles density, so markers show from a lower
-                    // zoom with a wider query than the old unclustered markers.
-                    val radius = when {
-                        cam.zoom >= 14.5 -> (20_000.0 / Math.pow(2.0, cam.zoom - 14.5) + 150.0)
-                            .coerceAtMost(1200.0)
-                        cam.zoom >= 13.0 -> 1800.0
-                        else -> 3000.0
-                    }
-                    val limit = if (cam.zoom >= 14.5) 150 else 400
-                    val lat = target.latitude
-                    val lon = target.longitude
-                    // DB query off the main thread; a newer idle event cancels the stale one.
-                    markerJob?.cancel()
-                    markerJob = scope.launch {
-                        val places = withContext(Dispatchers.IO) {
-                            directory.nearby(lat, lon, radiusMeters = radius, limit = limit)
-                        }
-                        if (isActive) markerManager.show(m, places)
-                    }
-                } else if (cam.zoom < 11.5) {
-                    markerJob?.cancel()
-                    markerManager.clear(m)
-                }
-            }
+            m.addOnCameraIdleListener { refreshMarkers(m) }
 
             // Marker sources/layers live inside the style: re-attach them
             // (with the last feature set) after every style load.
@@ -114,6 +90,50 @@ class MapController(
     /** Re-applies the style, e.g. after the PMTiles file was installed. */
     fun reapplyStyle() {
         map?.let { styleManager.apply(it) }
+    }
+
+    /** Layers FAB: show/hide the business markers. Hidden means no marker
+     * queries at all, not just invisible layers. */
+    fun setMarkersEnabled(enabled: Boolean) {
+        if (markersEnabled == enabled) return
+        markersEnabled = enabled
+        val m = map ?: return
+        if (enabled) refreshMarkers(m)
+        else {
+            markerJob?.cancel()
+            markerManager.clear(m)
+        }
+    }
+
+    /** Reloads the business markers for the current camera position. */
+    private fun refreshMarkers(m: MapLibreMap) {
+        if (!markersEnabled) return
+        val cam = m.cameraPosition
+        val target = cam.target
+        if (cam.zoom >= 12.0 && directory.isReady && target != null) {
+            // Clustering handles density, so markers show from a lower
+            // zoom with a wider query than the old unclustered markers.
+            val radius = when {
+                cam.zoom >= 14.5 -> (20_000.0 / Math.pow(2.0, cam.zoom - 14.5) + 150.0)
+                    .coerceAtMost(1200.0)
+                cam.zoom >= 13.0 -> 1800.0
+                else -> 3000.0
+            }
+            val limit = if (cam.zoom >= 14.5) 150 else 400
+            val lat = target.latitude
+            val lon = target.longitude
+            // DB query off the main thread; a newer idle event cancels the stale one.
+            markerJob?.cancel()
+            markerJob = scope.launch {
+                val places = withContext(Dispatchers.IO) {
+                    directory.nearby(lat, lon, radiusMeters = radius, limit = limit)
+                }
+                if (isActive) markerManager.show(m, places)
+            }
+        } else if (cam.zoom < 11.5) {
+            markerJob?.cancel()
+            markerManager.clear(m)
+        }
     }
 
     /** Tap on the map: show the point's info and the businesses around it. */
