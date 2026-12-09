@@ -1,0 +1,6 @@
+-keep class androidx.core.app.CoreComponentFactory { <init>(); }
+-keep class androidx.profileinstaller.ProfileInstallReceiver { <init>(); }
+-keep class androidx.startup.InitializationProvider { <init>(); }
+-keep class io.github.jcool_j.pocketil.MainActivity { <init>(); }
+-keep class org.maplibre.android.annotations.BubbleLayout { <init>(android.content.Context, android.util.AttributeSet); }
+

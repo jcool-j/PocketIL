@@ -1,0 +1,43 @@
+{
+    "logs": [
+        {
+            "outputFile": "io.github.jcool_j.pocketil.app-mergeDebugResources-23:/values-fr/values-fr.xml",
+            "map": [
+                {
+                    "source": "/home/sandbox/.gradle/caches/8.11.1/transforms/918e0d050aae19c5697a045c17affa1b/transformed/android-sdk-11.13.5/res/values-fr/values-fr.xml",
+                    "from": {
+                        "startLines": "2,3,4,5,6,7,8",
+                        "startColumns": "4,4,4,4,4,4,4",
+                        "startOffsets": "55,198,276,418,553,756,896",
+                        "endColumns": "142,77,141,134,202,139,190",
+                        "endOffsets": "193,271,413,548,751,891,1082"
+                    },
+                    "to": {
+                        "startLines": "9,10,11,12,13,14,15",
+                        "startColumns": "4,4,4,4,4,4,4",
+                        "startOffsets": "782,925,1003,1145,1280,1483,1623",
+                        "endColumns": "142,77,141,134,202,139,190",
+                        "endOffsets": "920,998,1140,1275,1478,1618,1809"
+                    }
+                },
+                {
+                    "source": "/home/sandbox/.gradle/caches/8.11.1/transforms/620080e2b604ab73417670fd89e20084/transformed/core-1.13.1/res/values-fr/values-fr.xml",
+                    "from": {
+                        "startLines": "2,3,4,5,6,7,8,9",
+                        "startColumns": "4,4,4,4,4,4,4,4",
+                        "startOffsets": "55,153,255,354,456,560,664,782",
+                        "endColumns": "97,101,98,101,103,103,117,100",
+                        "endOffsets": "148,250,349,451,555,659,777,878"
+                    },
+                    "to": {
+                        "startLines": "2,3,4,5,6,7,8,16",
+                        "startColumns": "4,4,4,4,4,4,4,4",
+                        "startOffsets": "55,153,255,354,456,560,664,1814",
+                        "endColumns": "97,101,98,101,103,103,117,100",
+                        "endOffsets": "148,250,349,451,555,659,777,1910"
+                    }
+                }
+            ]
+        }
+    ]
+}

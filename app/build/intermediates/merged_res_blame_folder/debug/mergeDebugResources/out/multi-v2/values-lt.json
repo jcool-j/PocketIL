@@ -1,0 +1,43 @@
+{
+    "logs": [
+        {
+            "outputFile": "io.github.jcool_j.pocketil.app-mergeDebugResources-23:/values-lt/values-lt.xml",
+            "map": [
+                {
+                    "source": "/home/sandbox/.gradle/caches/8.11.1/transforms/620080e2b604ab73417670fd89e20084/transformed/core-1.13.1/res/values-lt/values-lt.xml",
+                    "from": {
+                        "startLines": "2,3,4,5,6,7,8,9",
+                        "startColumns": "4,4,4,4,4,4,4,4",
+                        "startOffsets": "55,153,263,362,465,576,686,806",
+                        "endColumns": "97,109,98,102,110,109,119,100",
+                        "endOffsets": "148,258,357,460,571,681,801,902"
+                    },
+                    "to": {
+                        "startLines": "2,3,4,5,6,7,8,15",
+                        "startColumns": "4,4,4,4,4,4,4,4",
+                        "startOffsets": "55,153,263,362,465,576,686,1607",
+                        "endColumns": "97,109,98,102,110,109,119,100",
+                        "endOffsets": "148,258,357,460,571,681,801,1703"
+                    }
+                },
+                {
+                    "source": "/home/sandbox/.gradle/caches/8.11.1/transforms/918e0d050aae19c5697a045c17affa1b/transformed/android-sdk-11.13.5/res/values-lt/values-lt.xml",
+                    "from": {
+                        "startLines": "2,3,4,5,6,7",
+                        "startColumns": "4,4,4,4,4,4",
+                        "startOffsets": "55,133,267,404,593,721",
+                        "endColumns": "77,133,136,188,127,134",
+                        "endOffsets": "128,262,399,588,716,851"
+                    },
+                    "to": {
+                        "startLines": "9,10,11,12,13,14",
+                        "startColumns": "4,4,4,4,4,4",
+                        "startOffsets": "806,884,1018,1155,1344,1472",
+                        "endColumns": "77,133,136,188,127,134",
+                        "endOffsets": "879,1013,1150,1339,1467,1602"
+                    }
+                }
+            ]
+        }
+    ]
+}
