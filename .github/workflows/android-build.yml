@@ -67,3 +67,6 @@ jobs:
           for apk in app/build/outputs/apk/release/*.apk app/build/outputs/apk/debug/*.apk; do
             [ -f "$apk" ] && gh release upload app-latest "$apk" --repo "$GITHUB_REPOSITORY" --clobber
           done
+          # The tag must name the commit this release was built from.
+          git tag -f app-latest "$GITHUB_SHA"
+          git push -f origin app-latest
