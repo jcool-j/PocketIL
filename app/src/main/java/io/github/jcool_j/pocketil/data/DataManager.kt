@@ -1,6 +1,5 @@
 package io.github.jcool_j.pocketil.data
 
-import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -66,6 +65,7 @@ class DataManager(
     }
 
     fun checkFiles() {
+        PackSwapper.recover(activity.filesDir)  // repair a swap cut mid-way (P2)
         val dbFile = File(activity.filesDir, "israel_directory.db")
         val mapFile = File(activity.filesDir, "israel_map.pmtiles")
         if (dbFile.exists()) directory.open()
@@ -212,15 +212,10 @@ class DataManager(
             if (!validateDirectoryDb(newDb)) return false
             if (!validatePmtiles(newMap)) return false
             if (!File(tmp, "israel_routing/properties").isFile) return false
-            // All parts valid: swap in. Close the db BEFORE replacing its file.
+            // All parts valid: atomic-ish swap with rollback (P2). Close the
+            // db BEFORE its file can be replaced.
             directory.close()
-            File(activity.filesDir, "israel_routing").deleteRecursively()
-            File(activity.filesDir, "israel_directory.db").delete()
-            File(activity.filesDir, "israel_map.pmtiles").delete()
-            if (!newDb.renameTo(File(activity.filesDir, "israel_directory.db"))) return false
-            if (!newMap.renameTo(File(activity.filesDir, "israel_map.pmtiles"))) return false
-            if (!File(tmp, "israel_routing").renameTo(File(activity.filesDir, "israel_routing"))) return false
-            true
+            PackSwapper.swapIn(activity.filesDir, tmp)
         } catch (e: Exception) {
             io.github.jcool_j.pocketil.CrashReporter.logNonFatal("DataManager.unpackPack", e)
             false
@@ -256,40 +251,6 @@ class DataManager(
             } else {
                 Toast.makeText(activity,
                     "ייבוא החבילה נכשל - הקובץ פגום או שאינו חבילת נתונים תקינה", Toast.LENGTH_LONG).show()
-            }
-            onStatusChanged?.invoke()
-        }
-    }
-
-    /** Copies a user-picked file into filesDir - fully offline, no download. */
-    fun import(uri: Uri, name: String) {
-        onCenterProgress?.invoke(true)
-        scope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                try {
-                    val tmp = File(activity.filesDir, "$name.part")
-                    val copied = activity.contentResolver.openInputStream(uri)?.use { input ->
-                        tmp.outputStream().use { output -> input.copyTo(output) }
-                    }
-                    if (copied == null) { tmp.delete(); return@withContext false }
-                    // Validate BEFORE replacing the working copy: a corrupt or
-                    // wrong file is rejected and the old data keeps working.
-                    val valid = if (name.endsWith(".db")) validateDirectoryDb(tmp)
-                        else validatePmtiles(tmp)
-                    if (!valid) { tmp.delete(); return@withContext false }
-                    if (name == "israel_directory.db") directory.close()
-                    if (!tmp.renameTo(File(activity.filesDir, name))) { tmp.delete(); false } else true
-                } catch (_: Exception) { false }
-            }
-            onCenterProgress?.invoke(false)
-            if (ok) {
-                if (name == "israel_directory.db") directory.open()
-                onDataChanged?.invoke(!name.endsWith(".db"))
-                Toast.makeText(activity, "הקובץ יובא בהצלחה", Toast.LENGTH_SHORT).show()
-            } else {
-                directory.open()  // reopen the previous copy if it was closed
-                Toast.makeText(activity,
-                    "ייבוא הקובץ נכשל - הקובץ פגום או שאינו קובץ נתונים תקין", Toast.LENGTH_LONG).show()
             }
             onStatusChanged?.invoke()
         }
@@ -337,21 +298,20 @@ class DataManager(
         false
     }
 
-    /** Integrity check for an imported/downloaded directory DB:
-     * quick_check passes and the required tables exist. */
+    /** Integrity check for an imported/downloaded directory DB, run on the
+     * SAME engine the app queries with (bundled SQLite - P1): quick_check,
+     * required tables, and a full integrity pass plus FTS/R-Tree probes.
+     * Only ever called after a download/import, never on the UI thread. */
     private fun validateDirectoryDb(f: File): Boolean = try {
         if (!f.exists() || f.length() == 0L) {
             false
         } else {
-            SQLiteDatabase.openDatabase(f.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-                val ok = db.rawQuery("PRAGMA quick_check", null)
-                    .use { it.moveToFirst() && it.getString(0) == "ok" }
-                ok && db.rawQuery(
-                    "SELECT count(*) FROM sqlite_master WHERE name IN ('places','places_fts','places_rtree')",
-                    null).use { it.moveToFirst() && it.getInt(0) == 3 }
-            }
+            BundledDbHandle.openReadOnly(f.absolutePath).use { h -> DbValidation.full(h) }
         }
-    } catch (_: Exception) { false }
+    } catch (e: Exception) {
+        io.github.jcool_j.pocketil.CrashReporter.logNonFatal("DataManager.validateDb", e)
+        false
+    }
 
     /** PMTiles v3 archives start with the magic "PMTiles" followed by version byte 3. */
     private fun validatePmtiles(f: File): Boolean = try {

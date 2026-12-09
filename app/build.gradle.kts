@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.jcool_j.pocketil"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.5.0"
+        versionCode = 10
+        versionName = "0.5.1"
     }
 
     compileOptions {
@@ -67,6 +67,8 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.13")
     testImplementation("androidx.test:core:1.6.1")
+    // Host-side real sqlite with FTS5+R-Tree for DbValidationTest fixtures
+    testImplementation("org.xerial:sqlite-jdbc:3.46.1.3")
 
     // MapLibre GL Native - renders the offline israel_map.pmtiles vector map
     implementation("org.maplibre.gl:android-sdk:11.13.5")
