@@ -22,3 +22,15 @@
 -dontwarn org.apache.xmlgraphics.**
 # slf4j 1.7 probes for a binder that the app does not ship.
 -dontwarn org.slf4j.impl.StaticLoggerBinder
+
+# MapLibre GL + GeoJSON: clustered markers serialize Feature/FeatureCollection
+# through Gson into generated AutoValue models. Full-mode R8 strips the
+# generated adapters without these keeps -> crash on the first marker update
+# (my-location zoom refresh, map tap select).
+-keep class org.maplibre.** { *; }
+-keep class com.google.gson.** { *; }
+-keep class * implements com.google.gson.TypeAdapterFactory { *; }
+-keep class * extends com.google.gson.TypeAdapter { *; }
+-keepclassmembers class * { @com.google.gson.annotations.SerializedName <fields>; }
+-dontwarn com.google.auto.value.**
+-dontwarn org.maplibre.**

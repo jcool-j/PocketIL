@@ -47,7 +47,7 @@ class MarkerManager {
     private var selectedFeature: Feature? = null
 
     /** Replaces the current markers with the given places. */
-    fun show(map: MapLibreMap, places: List<Place>) {
+    fun show(map: MapLibreMap, places: List<Place>) = guard {
         val features = places.map { p ->
             Feature.fromGeometry(Point.fromLngLat(p.lon, p.lat)).apply {
                 addNumberProperty(PROP_ID, p.id)
@@ -61,7 +61,7 @@ class MarkerManager {
         (style.getSourceAs<GeoJsonSource>(SRC_BUSINESSES))?.setGeoJson(lastFeatures)
     }
 
-    fun clear(map: MapLibreMap?) {
+    fun clear(map: MapLibreMap?) = guard {
         lastFeatures = FeatureCollection.fromFeatures(emptyArray())
         selectedId = null
         selectedFeature = null
@@ -72,7 +72,7 @@ class MarkerManager {
     }
 
     /** Highlights one place (e.g. after it was selected). */
-    fun select(map: MapLibreMap, place: Place) {
+    fun select(map: MapLibreMap, place: Place) = guard {
         selectedId = place.id
         selectedFeature = Feature.fromGeometry(Point.fromLngLat(place.lon, place.lat)).apply {
             addNumberProperty(PROP_ID, place.id)
@@ -83,7 +83,7 @@ class MarkerManager {
             FeatureCollection.fromFeature(selectedFeature!!))
     }
 
-    fun clearSelection(map: MapLibreMap) {
+    fun clearSelection(map: MapLibreMap) = guard {
         selectedId = null
         selectedFeature = null
         (map.style?.getSourceAs<GeoJsonSource>(SRC_SELECTED))?.setGeoJson(
@@ -93,13 +93,19 @@ class MarkerManager {
     /** Re-adds the marker sources/layers after the style was (re)loaded and
      * re-applies the last feature set. Called by MapController when the style
      * finishes loading. */
-    fun reattach(map: MapLibreMap) {
-        val style = map.style ?: return
+    fun reattach(map: MapLibreMap) = guard {
+        val style = map.style ?: return@guard
         ensureLayers(style)
         (style.getSourceAs<GeoJsonSource>(SRC_BUSINESSES))?.setGeoJson(lastFeatures)
         (style.getSourceAs<GeoJsonSource>(SRC_SELECTED))?.setGeoJson(
             selectedFeature?.let { FeatureCollection.fromFeature(it) }
                 ?: FeatureCollection.fromFeatures(emptyArray()))
+    }
+
+    /** Marker failures (GeoJSON serialization, style state) must never
+     * crash the app: worst case the map shows no businesses for a beat. */
+    private inline fun guard(block: () -> Unit) {
+        try { block() } catch (_: Exception) {}
     }
 
     private fun ensureLayers(style: Style) {

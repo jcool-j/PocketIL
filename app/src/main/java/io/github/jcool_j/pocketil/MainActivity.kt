@@ -2,6 +2,7 @@ package io.github.jcool_j.pocketil
 
 import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Bundle
@@ -78,6 +79,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var savedStore: SavedStore
     private lateinit var layersSheet: ModalSheet
     private lateinit var routeSheet: ModalSheet
+    private lateinit var crashReporter: CrashReporter
     private lateinit var directory: DirectoryDb
 
     private lateinit var fonts: Fonts
@@ -116,6 +118,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        crashReporter = CrashReporter(this)
+        crashReporter.install()
         MapLibre.getInstance(this)
         directory = DirectoryDb(this)
 
@@ -236,7 +240,13 @@ class MainActivity : ComponentActivity() {
             onDownload = { dataManager.startDownload() },
             onImportDb = { importDbLauncher.launch(arrayOf("*/*")) },
             onImportMap = { importMapLauncher.launch(arrayOf("*/*")) },
-            onDelete = { dataManager.delete() })
+            onDelete = { dataManager.delete() },
+            onShareCrashLog = {
+                crashReporter.shareIntent()?.let {
+                    startActivity(Intent.createChooser(it, "שיתוף דוח קריסה"))
+                }
+            },
+            hasCrashLog = { crashReporter.hasLog })
         val settingsView = settings.buildView()
         settingsView.visibility = View.GONE
         settingsView.setPadding(0, 0, 0, dp(66))

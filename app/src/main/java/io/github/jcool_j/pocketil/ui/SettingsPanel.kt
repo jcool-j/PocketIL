@@ -32,6 +32,8 @@ class SettingsPanel(
     private val onImportDb: () -> Unit,
     private val onImportMap: () -> Unit,
     private val onDelete: () -> Unit,
+    private val onShareCrashLog: (() -> Unit)? = null,
+    private val hasCrashLog: () -> Boolean = { false },
 ) {
     lateinit var panel: LinearLayout
         private set
@@ -174,6 +176,10 @@ class SettingsPanel(
         content.addView(context.sectionHeader(fonts, "אודות"))
         content.addView(context.listRow(fonts, R.drawable.ic_info_24, "אודות PocketIL",
             "רישיונות, קרדיטים ומידע על המפתח") { showAbout() })
+        if (hasCrashLog() && onShareCrashLog != null) {
+            content.addView(context.listRow(fonts, R.drawable.ic_share_24, "שיתוף דוח קריסה",
+                "נשמר מהקריסה האחרונה - שלחו אותו אלינו לתיקון") { onShareCrashLog.invoke() })
+        }
     }
 
     // ---- About sub-page ----------------------------------------------------------
