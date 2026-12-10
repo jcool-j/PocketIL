@@ -23,7 +23,8 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class GuidanceScreenshotTest {
     private fun state(m: Double, now: String, next: String?) = NavigationSession.State(
-        32.0, 34.8, 1, now, next, m, 8400.0, 780_000L, false, false)
+        32.0, 34.8, 1, now, next, m, 8400.0, 780_000L, false, false,
+        if (next != null) NavigationSession.Maneuver.LEFT else null, "הגעתם ליעד")
 
     private fun render(name: String, bind: (GuidanceView) -> Unit) {
         Robolectric.buildActivity(Activity::class.java).setup().use { c ->
@@ -51,6 +52,14 @@ class GuidanceScreenshotTest {
     @Test fun allStates() {
         render("turn") { it.bind(state(300.0, "פנו ימינה אל שדרות דוד המלך הגדולה והמרכזית לכיוון מרכז העיר", "פנו שמאלה אל רחוב הרצל"), "כ-13 דקות · 8.4 ק״מ") }
         render("turn-far") { it.bind(state(1234.0, "המשיכו ישר", null), "כ-13 דקות · 8.4 ק״מ") }
+        render("right") { view ->
+            view.bind(state(80.0, "המשיכו ישר", "פנו ימינה אל רחוב הרצל").copy(
+                upcomingManeuver = NavigationSession.Maneuver.RIGHT), "כדקה · 550 מ׳")
+        }
+        render("destination") { view ->
+            view.bind(state(160.0, "המשיכו ישר", "הגעתם ליעד").copy(
+                upcomingManeuver = NavigationSession.Maneuver.DESTINATION, followingInstruction = null), "כדקה · 160 מ׳")
+        }
         render("waiting") { }
         render("rerouting") { it.showRerouting() }
         render("arrived") { it.showArrived() }

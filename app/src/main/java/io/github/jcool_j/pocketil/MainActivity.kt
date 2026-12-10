@@ -702,7 +702,7 @@ class MainActivity : ComponentActivity() {
     private fun beginSession(route: RoutingManager.Route) {
         navSession = io.github.jcool_j.pocketil.nav.NavigationSession(
             route.points.map { doubleArrayOf(it.latitude, it.longitude) },
-            route.steps.map { io.github.jcool_j.pocketil.nav.NavigationSession.Step(it.text, it.startIndex, it.distanceMeters) },
+            route.steps.map { io.github.jcool_j.pocketil.nav.NavigationSession.Step(it.text, it.startIndex, it.distanceMeters, it.maneuver) },
             route.timeMillis)
         navRerouting = false
     }

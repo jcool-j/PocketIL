@@ -9,6 +9,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import io.github.jcool_j.pocketil.R
 import io.github.jcool_j.pocketil.nav.NavigationSession
 import io.github.jcool_j.pocketil.ui.Fonts
 import io.github.jcool_j.pocketil.ui.Palette
@@ -90,6 +91,7 @@ class GuidanceView(private val context: Context, private val fonts: Fonts) {
 
     fun showWaiting(message: String) {
         distance.text = ""; distance.visibility = View.GONE
+        distance.setCompoundDrawablesRelative(null, null, null, null)
         instruction.text = message; next.visibility = View.GONE
     }
 
@@ -109,6 +111,7 @@ class GuidanceView(private val context: Context, private val fonts: Fonts) {
 
     fun showArrived() {
         distance.visibility = View.GONE; next.visibility = View.GONE
+        distance.setCompoundDrawablesRelative(null, null, null, null)
         instruction.text = "הגעתם ליעד"
         eta.text = ""
     }
@@ -116,9 +119,19 @@ class GuidanceView(private val context: Context, private val fonts: Fonts) {
     fun bind(s: NavigationSession.State, etaText: String) {
         distance.visibility = View.VISIBLE
         distance.text = NavigationSession.distanceHe(s.metersToManeuver)
-        instruction.text = s.instruction
-        next.visibility = if (s.nextInstruction.isNullOrBlank()) View.GONE else View.VISIBLE
-        next.text = s.nextInstruction?.let { "אחר כך: $it" }.orEmpty()
+        val icon = when (s.upcomingManeuver) {
+            NavigationSession.Maneuver.LEFT -> R.drawable.ic_nav_left_24
+            NavigationSession.Maneuver.RIGHT -> R.drawable.ic_nav_right_24
+            NavigationSession.Maneuver.STRAIGHT -> R.drawable.ic_nav_straight_24
+            NavigationSession.Maneuver.DESTINATION -> R.drawable.ic_nav_destination_24
+            null -> 0
+        }
+        distance.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
+        distance.compoundDrawablePadding = context.dp(10)
+        instruction.text = if (s.upcomingManeuver == NavigationSession.Maneuver.DESTINATION)
+            "היעד לפניכם" else s.nextInstruction ?: s.instruction
+        next.visibility = if (s.followingInstruction.isNullOrBlank()) View.GONE else View.VISIBLE
+        next.text = s.followingInstruction?.let { "אחר כך: $it" }.orEmpty()
         eta.text = etaText
     }
 

@@ -79,7 +79,7 @@ class SimulatedDriveTest {
 
     private fun session(r: RoutingManager.Route) = NavigationSession(
         r.points.map { doubleArrayOf(it.latitude, it.longitude) },
-        r.steps.map { NavigationSession.Step(it.text, it.startIndex, it.distanceMeters) }, r.timeMillis)
+        r.steps.map { NavigationSession.Step(it.text, it.startIndex, it.distanceMeters, it.maneuver) }, r.timeMillis)
 
     private val a = LatLng(32.0800, 34.7800)
     private val b = LatLng(32.0870, 34.78826)

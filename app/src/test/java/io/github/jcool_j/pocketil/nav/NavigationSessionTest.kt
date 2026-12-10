@@ -11,7 +11,7 @@ class NavigationSessionTest {
     )
     private val steps = listOf(
         NavigationSession.Step("צאו לדרך", 0, 1113.0),
-        NavigationSession.Step("פנו ימינה", 2, 940.0),
+        NavigationSession.Step("פנו ימינה", 2, 940.0, NavigationSession.Maneuver.RIGHT),
         NavigationSession.Step("הגעתם ליעד", 4, 0.0),
     )
     private fun s() = NavigationSession(pts, steps, 600_000)
@@ -20,6 +20,8 @@ class NavigationSessionTest {
         val st = s().update(32.0, 34.8)
         assertEquals(0, st.stepIndex); assertFalse(st.offRoute); assertFalse(st.arrived)
         assertEquals("פנו ימינה", st.nextInstruction)
+        assertEquals(NavigationSession.Maneuver.RIGHT, st.upcomingManeuver)
+        assertEquals("הגעתם ליעד", st.followingInstruction)
         assertEquals(1113.0, st.metersToManeuver, 10.0)
     }
     @Test fun advancesToNextStep() {

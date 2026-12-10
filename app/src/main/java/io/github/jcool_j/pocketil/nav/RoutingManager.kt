@@ -13,6 +13,7 @@ import com.graphhopper.routing.weighting.DefaultTurnCostProvider
 import com.graphhopper.routing.weighting.TurnCostProvider
 import com.graphhopper.util.CustomModel
 import com.graphhopper.util.EdgeIteratorState
+import com.graphhopper.util.Instruction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -65,7 +66,8 @@ class RoutingManager(
         val steps: List<Step> = emptyList(),
     ) {
         /** One turn instruction: text, index into [points] where it starts, length in meters. */
-        data class Step(val text: String, val startIndex: Int, val distanceMeters: Double)
+        data class Step(val text: String, val startIndex: Int, val distanceMeters: Double,
+                        val maneuver: NavigationSession.Maneuver? = null)
 
         /** "12.4 ק״מ" / "850 מ׳" */
         val distanceText: String
@@ -119,7 +121,7 @@ class RoutingManager(
                         val steps = best.instructions.map { it.getTurnDescription(tr) }
                         var offset = 0
                         val stepGeo = best.instructions.mapIndexed { i, ins ->
-                            val st = Route.Step(steps[i], offset, ins.distance)
+                            val st = Route.Step(steps[i], offset, ins.distance, maneuver(ins.sign))
                             offset += ins.points.size()
                             st
                         }
@@ -208,4 +210,14 @@ class RoutingManager(
             " \"speed\": [ { \"if\": \"true\", \"limit_to\": \"car_average_speed\" } ]" +
             "}"
     }
+}
+
+// Only use an icon when it can faithfully represent the engine's instruction.
+// Slight/sharp turns, forks, roundabouts and U-turns keep their full text.
+internal fun maneuver(sign: Int): NavigationSession.Maneuver? = when (sign) {
+    Instruction.TURN_LEFT -> NavigationSession.Maneuver.LEFT
+    Instruction.TURN_RIGHT -> NavigationSession.Maneuver.RIGHT
+    Instruction.CONTINUE_ON_STREET -> NavigationSession.Maneuver.STRAIGHT
+    Instruction.FINISH -> NavigationSession.Maneuver.DESTINATION
+    else -> null
 }

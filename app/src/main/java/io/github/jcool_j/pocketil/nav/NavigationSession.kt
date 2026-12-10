@@ -11,7 +11,10 @@ class NavigationSession(
     private val steps: List<Step>,
     private val totalMillis: Long,
 ) {
-    data class Step(val text: String, val startIndex: Int, val distanceMeters: Double)
+    enum class Maneuver { LEFT, RIGHT, STRAIGHT, DESTINATION }
+
+    data class Step(val text: String, val startIndex: Int, val distanceMeters: Double,
+                    val maneuver: Maneuver? = null)
 
     data class State(
         val snappedLat: Double, val snappedLon: Double,
@@ -23,6 +26,8 @@ class NavigationSession(
         val remainingMillis: Long,
         val offRoute: Boolean,
         val arrived: Boolean,
+        val upcomingManeuver: Maneuver? = null,
+        val followingInstruction: String? = null,
     )
 
     private val cum = DoubleArray(pts.size)   // meters from start to point i
@@ -52,7 +57,8 @@ class NavigationSession(
         val remaining = (totalMeters - along).coerceAtLeast(0.0)
         val frac = if (totalMeters > 0) remaining / totalMeters else 0.0
         val idx = stepFor(best.seg)
-        val nextStart = steps.getOrNull(idx + 1)?.startIndex
+        val upcoming = steps.getOrNull(idx + 1)
+        val nextStart = upcoming?.startIndex
         val toManeuver = if (nextStart == null) remaining
         else (cum[nextStart.coerceAtMost(pts.size - 1)] - along).coerceAtLeast(0.0)
         // Projection can land on the endpoint even while the vehicle is on
@@ -63,6 +69,7 @@ class NavigationSession(
             best.lat, best.lon, idx,
             steps.getOrNull(idx)?.text.orEmpty(), steps.getOrNull(idx + 1)?.text,
             toManeuver, remaining, (totalMillis * frac).toLong(), off, arrived,
+            upcoming?.maneuver, steps.getOrNull(idx + 2)?.text,
         )
     }
 
