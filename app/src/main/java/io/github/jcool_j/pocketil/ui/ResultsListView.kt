@@ -171,6 +171,10 @@ class ResultsListView(
                     textDirection = View.TEXT_DIRECTION_RTL
                 })
             }
+            addView(android.widget.ImageView(ctx).apply {
+                setImageResource(markerRes(place.category))
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(ctx.dp(32), ctx.dp(32)).apply { marginEnd = ctx.dp(14) })
             addView(labels, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             distance?.let {
                 addView(label(it, 12f, maxLines = 1), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
@@ -263,4 +267,19 @@ class ResultsListView(
         if (scroll.layoutParams.height != height) scroll.layoutParams = scroll.layoutParams.apply { this.height = height }
     }
 
+
+    private fun markerRes(category: String?): Int =
+        when (io.github.jcool_j.pocketil.map.MarkerManager.iconFor(category)) {
+            io.github.jcool_j.pocketil.map.CategoryIcons.FOOD -> R.drawable.map_marker_food
+            io.github.jcool_j.pocketil.map.CategoryIcons.HEALTH -> R.drawable.map_marker_health
+            io.github.jcool_j.pocketil.map.CategoryIcons.MONEY -> R.drawable.map_marker_money
+            io.github.jcool_j.pocketil.map.CategoryIcons.LODGING -> R.drawable.map_marker_lodging
+            io.github.jcool_j.pocketil.map.CategoryIcons.EDUCATION -> R.drawable.map_marker_education
+            io.github.jcool_j.pocketil.map.CategoryIcons.WORSHIP -> R.drawable.map_marker_worship
+            io.github.jcool_j.pocketil.map.CategoryIcons.CIVIC -> R.drawable.map_marker_civic
+            io.github.jcool_j.pocketil.map.CategoryIcons.TRANSPORT -> R.drawable.map_marker_transport
+            io.github.jcool_j.pocketil.map.CategoryIcons.RETAIL -> R.drawable.map_marker_retail
+            io.github.jcool_j.pocketil.map.CategoryIcons.LEISURE -> R.drawable.map_marker_leisure
+            else -> R.drawable.map_marker_default
+        }
 }
