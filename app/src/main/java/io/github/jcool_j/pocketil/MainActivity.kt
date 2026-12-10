@@ -589,16 +589,16 @@ class MainActivity : ComponentActivity() {
     /** Google-Maps-style chip categories, mapped to the category ids stored
      * in israel_directory.db (data-2026-12). */
     private fun defaultCategories(): List<CategoryChipsView.Category> = listOf(
-        CategoryChipsView.Category("מסעדות", setOf("restaurant", "casual_eatery")),
-        CategoryChipsView.Category("בתי קפה", setOf("cafe", "coffee_shop")),
-        CategoryChipsView.Category("תחנות דלק", setOf("gas_station", "fuel", "gas", "fueling_station")),
-        CategoryChipsView.Category("בתי מלון", setOf("hotel")),
-        CategoryChipsView.Category("סופרמרקט", setOf("supermarket", "grocery", "greengrocer")),
-        CategoryChipsView.Category("בתי מרקחת", setOf("pharmacy", "pharmacy_and_drug_store")),
-        CategoryChipsView.Category("בנקים וכספומטים", setOf("bank", "bank_or_credit_union", "atm")),
-        CategoryChipsView.Category("חניה", setOf("parking", "parking_entrance")),
-        CategoryChipsView.Category("קניונים", setOf("shopping_mall", "mall")),
-        CategoryChipsView.Category("חופים", setOf("beach")),
+        CategoryChipsView.Category("מסעדות", setOf("restaurant", "casual_eatery"), R.drawable.map_marker_food),
+        CategoryChipsView.Category("בתי קפה", setOf("cafe", "coffee_shop"), R.drawable.map_marker_food),
+        CategoryChipsView.Category("תחנות דלק", setOf("gas_station", "fuel", "gas", "fueling_station"), R.drawable.map_marker_transport),
+        CategoryChipsView.Category("בתי מלון", setOf("hotel"), R.drawable.map_marker_lodging),
+        CategoryChipsView.Category("סופרמרקט", setOf("supermarket", "grocery", "greengrocer"), R.drawable.map_marker_retail),
+        CategoryChipsView.Category("בתי מרקחת", setOf("pharmacy", "pharmacy_and_drug_store"), R.drawable.map_marker_health),
+        CategoryChipsView.Category("בנקים וכספומטים", setOf("bank", "bank_or_credit_union", "atm"), R.drawable.map_marker_money),
+        CategoryChipsView.Category("חניה", setOf("parking", "parking_entrance"), R.drawable.map_marker_transport),
+        CategoryChipsView.Category("קניונים", setOf("shopping_mall", "mall"), R.drawable.map_marker_retail),
+        CategoryChipsView.Category("חופים", setOf("beach"), R.drawable.map_marker_leisure),
     )
 
     /** Layers bottom sheet: only toggles for layers the data actually has

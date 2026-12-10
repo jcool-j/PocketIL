@@ -14,7 +14,7 @@ import android.widget.TextView
 
 /** One selected category at most. Off-screen chips can be reached by scrolling or focus. */
 class CategoryChipsView(context: Context, private val fonts: Fonts) {
-    data class Category(val label: String, val dbCategories: Set<String>)
+    data class Category(val label: String, val dbCategories: Set<String>, val iconRes: Int = 0)
 
     var onSelectionChanged: ((Category?) -> Unit)? = null
 
@@ -63,6 +63,15 @@ class CategoryChipsView(context: Context, private val fonts: Fonts) {
                         info.isChecked = host.isSelected
                         info.isSelected = false // Avoid reading the selection state twice.
                     }
+                }
+                if (cat.iconRes != 0) {
+                    androidx.core.content.ContextCompat.getDrawable(ctx, cat.iconRes)?.let { d ->
+                        val size = ctx.dp(20)
+                        d.setBounds(0, 0, size, size)
+                        setCompoundDrawablesRelative(d, null, null, null)
+                        compoundDrawablePadding = ctx.dp(6)
+                    }
+                    setPaddingRelative(ctx.dp(10), ctx.dp(6), ctx.dp(14), ctx.dp(6))
                 }
                 setOnClickListener { toggle(cat, this) }
             }
