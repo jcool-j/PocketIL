@@ -1,555 +1,515 @@
 package io.github.jcool_j.pocketil.places
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.net.Uri
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
-import android.view.ViewGroup
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
-import android.widget.ImageView
+import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.core.content.ContextCompat
-import androidx.core.widget.NestedScrollView
+import androidx.core.view.ViewCompat
 import io.github.jcool_j.pocketil.R
 import io.github.jcool_j.pocketil.data.Place
 import io.github.jcool_j.pocketil.ui.Fonts
 import io.github.jcool_j.pocketil.ui.Palette
+import io.github.jcool_j.pocketil.ui.divider
 import io.github.jcool_j.pocketil.ui.dp
 import io.github.jcool_j.pocketil.ui.pillButton
+import io.github.jcool_j.pocketil.ui.ripple
 import io.github.jcool_j.pocketil.ui.rounded
 import org.maplibre.android.geometry.LatLng
 import java.util.Locale
 import kotlin.math.abs
 
-/**
- * Google-Maps-style place sheet (report stage 4): a draggable bottom card
- * with three states - PEEK (name + actions), HALF (+ details), FULL (all
- * details, scrollable). Replaces the old fixed bottom card while keeping the
- * exact controller contract MainActivity wires up: [shownBusiness],
- * [onFocusPlace], [onShown], [card]/[buildView], [showPlace], [showPoint].
- *
- * No Material/CoordinatorLayout dependency: the sheet resizes itself inside
- * whatever parent it is added to (bottom-anchored FrameLayout today), so the
- * existing MainActivity wiring keeps working unchanged. A later wiring pass
- * can add it MATCH_PARENT x MATCH_PARENT without margins for an edge-to-edge
- * sheet; nothing here depends on the parent's exact bounds.
- *
- * Offline only: navigate opens a geo: intent in the user's installed
- * navigation app; call uses ACTION_DIAL (no CALL_PHONE permission request,
- * direct ACTION_CALL only if the permission was already granted).
- */
-open class PlaceBottomSheet(
-    private val context: Context,
-    private val fonts: Fonts,
-) {
-    /** Expansion states, collapsed to expanded. */
+/** Persistent, map-anchored place sheet. The host owns map focus, route and saved places. */
+open class PlaceBottomSheet(private val context: Context, private val fonts: Fonts) {
     enum class State { PEEK, HALF, FULL }
 
     var shownBusiness: Place? = null
         private set
-
-    /** Current expansion state. */
     var state: State = State.PEEK
         private set
 
-    /** Called when a place is shown, so the map can center on it. */
     var onFocusPlace: ((Place) -> Unit)? = null
-
-    /** Called when the card appears, so overlapping UI (results list) hides. */
     var onShown: (() -> Unit)? = null
-
-    /** Called when the sheet is dismissed (close button or swipe-down). */
     var onDismissed: (() -> Unit)? = null
-
-    /** Called after the sheet settles into a new [State]; lets the host move
-     * map buttons (FAB) out of the way. Wired up by MainActivity later. */
     var onStateChanged: ((State) -> Unit)? = null
-
-    /** Called when the user taps "מסלול": in-app offline route to this place
-     * (nav/RoutingManager, feature/navigation). */
     var onRouteTo: ((Place) -> Unit)? = null
-
-    /** Saved-state provider and toggle for the "שמירה" pill (שמורים tab).
-     * The toggle returns the new saved state so the pill can redraw. */
     var isSaved: ((Place) -> Boolean)? = null
     var onSaveToggle: ((Place) -> Boolean)? = null
 
-    /** Card view contract kept from PlaceCardController: MainActivity adds
-     * this view and toggles its visibility. Internally a [PlaceSheetView]. */
     lateinit var card: LinearLayout
         private set
-
-    private lateinit var sheet: PlaceSheetView
-    private lateinit var titleView: TextView
-    private lateinit var subtitleView: TextView
-    private lateinit var actionsRow: LinearLayout
+    private lateinit var sheet: Sheet
+    private lateinit var scroll: ScrollView
+    private lateinit var title: TextView
+    private lateinit var subtitle: TextView
+    private lateinit var actions: LinearLayout
+    private lateinit var routeButton: TextView
+    private lateinit var saveButton: TextView
     private lateinit var callButton: TextView
-    private lateinit var detailsColumn: LinearLayout
+    private lateinit var details: LinearLayout
+    private lateinit var handle: FrameLayout
+    private var hasDetails = false
 
     fun buildView(): LinearLayout {
-        val sheet = PlaceSheetView(context)
-        this.sheet = sheet
-
-        // Drag handle (also the visual affordance for the gesture)
-        val handleZone = FrameLayout(context).apply {
-            contentDescription = "כרטיס מקום - גרור להגדלה או לצמצום"
-        }
-        val handleBar = View(context).apply {
-            background = context.rounded(Color.rgb(218, 220, 224), 2f)
-        }
-        handleZone.addView(handleBar, FrameLayout.LayoutParams(
-            context.dp(36), context.dp(4), Gravity.CENTER))
-        sheet.addView(handleZone, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, context.dp(22)))
-
-        // Header: title + subtitle, with a close button at the end edge
-        val headerText = LinearLayout(context).apply {
+        if (::card.isInitialized) return card
+        sheet = Sheet()
+        card = sheet
+        val body = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            setPaddingRelative(context.dp(16), 0, context.dp(16), context.dp(16))
         }
-        titleView = TextView(context).apply {
-            textSize = 18f; typeface = fonts.bold; setTextColor(Palette.textPrimary)
-            textDirection = View.TEXT_DIRECTION_RTL
-            maxLines = 2
+        scroll = ScrollView(context).apply {
+            isFillViewport = false
+            addView(body, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
-        subtitleView = TextView(context).apply {
-            textSize = 14f; typeface = fonts.regular; setTextColor(Palette.textSecondary)
-            textDirection = View.TEXT_DIRECTION_RTL
-            maxLines = 2
+        sheet.addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        handle = FrameLayout(context).apply {
+            foreground = context.ripple()
+            isFocusable = true
+            setOnClickListener { toggleDetails() }
+            addView(View(context).apply {
+                background = context.rounded(Palette.hairline, 2f)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, FrameLayout.LayoutParams(context.dp(36), context.dp(4), Gravity.CENTER))
         }
-        headerText.addView(titleView)
-        headerText.addView(subtitleView)
-        val closeButton = FrameLayout(context).apply {
-            contentDescription = "סגירה"
-            val iv = ImageView(context).apply {
-                setImageResource(R.drawable.ic_close_24)
-                setColorFilter(Palette.textSecondary)
-            }
-            addView(iv, FrameLayout.LayoutParams(
-                context.dp(20), context.dp(20), Gravity.CENTER))
+        // The 48dp handle target overlaps no button and can be used by a keyboard or TalkBack.
+        body.addView(handle, LinearLayout.LayoutParams(MATCH_PARENT, context.dp(48)))
+        title = text(22f, true)
+        ViewCompat.setAccessibilityHeading(title, true)
+        subtitle = text(14f, false, Palette.textSecondary)
+        val texts = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(title)
+            addView(subtitle)
+        }
+        val close = ImageButton(context).apply {
+            background = context.ripple()
+            setImageResource(R.drawable.ic_close_24)
+            imageTintList = ColorStateList.valueOf(Palette.textSecondary)
+            contentDescription = "סגירת כרטיס מקום"
             setOnClickListener { dismiss() }
         }
-        val headerRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, context.dp(4))
-        }
-        headerRow.addView(headerText, LinearLayout.LayoutParams(
-            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        headerRow.addView(closeButton, LinearLayout.LayoutParams(
-            context.dp(40), context.dp(40)))
-        sheet.addView(headerRow, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        body.addView(LinearLayout(context).apply {
+            gravity = Gravity.TOP
+            addView(texts, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(close, LinearLayout.LayoutParams(context.dp(48), context.dp(48)).apply {
+                marginStart = context.dp(4)
+            })
+        })
 
-        // Actions: Google-Maps pill row - navigate (filled), route, save, call
-        actionsRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-        actionsScroll = android.widget.HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(actionsRow)
-        }
-        rebuildActions()
-        sheet.addView(actionsScroll, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-
-        // Details (visible in HALF/FULL; scrollable when space is tight)
-        detailsColumn = LinearLayout(context).apply {
+        actions = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, context.dp(4), 0, context.dp(4))
+            setPadding(0, context.dp(8), 0, 0)
         }
-        val detailsScroll = NestedScrollView(context).apply {
-            addView(detailsColumn, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        routeButton = action("מסלול", R.drawable.ic_route_24, true, "חישוב מסלול אופליין") {
+            onRouteTo?.invoke(it)
         }
-        sheet.addView(detailsScroll, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-
-        this.card = sheet
-        return sheet
+        val external = action("ניווט", R.drawable.ic_navigation_24, false, "פתיחת היעד באפליקציית ניווט") {
+            val p = it
+            openIntent(Intent(Intent.ACTION_VIEW,
+                Uri.parse("geo:${p.lat},${p.lon}?q=${p.lat},${p.lon}(${Uri.encode(p.name)})")),
+                "לא נמצאה אפליקציית ניווט")
+        }
+        saveButton = action("שמירה", R.drawable.ic_bookmark_border_24, false, "שמירת מקום") { p ->
+            onSaveToggle?.invoke(p)?.let(::updateSaved)
+        }
+        callButton = action("חיוג", R.drawable.ic_call_24, false, "חיוג לעסק") { p ->
+            PlaceDetails(p).phone?.let(::dial)
+        }
+        actions.addView(actionRow(routeButton, external))
+        actions.addView(actionRow(callButton, saveButton), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            topMargin = context.dp(8)
+        })
+        body.addView(actions)
+        details = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, context.dp(16), 0, 0)
+            visibility = View.GONE
+        }
+        body.addView(details)
+        sheet.visibility = View.GONE
+        return card
     }
 
-    /** Google-Maps action pill row: filled primary + outlined secondaries,
-     * 36dp pills with hairline borders (stage 3 menu redesign). */
-    private lateinit var actionsScroll: android.widget.HorizontalScrollView
-    private lateinit var saveButton: TextView
+    fun showPlace(p: Place) {
+        val info = PlaceDetails(p)
+        shownBusiness = p
+        hasDetails = true
+        title.text = info.name
+        subtitle.textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+        subtitle.text = info.subtitle
+        actions.visibility = View.VISIBLE
+        routeButton.visibility = if (onRouteTo != null) View.VISIBLE else View.GONE
+        callButton.visibility = if (info.phone != null) View.VISIBLE else View.GONE
+        saveButton.visibility = if (onSaveToggle != null) View.VISIBLE else View.GONE
+        (saveButton.parent as View).visibility = if (callButton.visibility == View.VISIBLE ||
+            saveButton.visibility == View.VISIBLE) View.VISIBLE else View.GONE
+        updateSaved(isSaved?.invoke(p) ?: false)
 
-    private fun rebuildActions() {
-        actionsRow.removeAllViews()
-        actionsRow.addView(actionPill("ניווט", R.drawable.ic_navigation_24, true) { p -> openNavigation(p) })
-        actionsRow.addView(actionPill("מסלול", R.drawable.ic_route_24, false) { p -> onRouteTo?.invoke(p) })
-        saveButton = actionPill("שמירה", R.drawable.ic_bookmark_border_24, false) { p ->
-            val nowSaved = onSaveToggle?.invoke(p) ?: false
-            refreshSavePill(nowSaved)
-        }
-        actionsRow.addView(saveButton)
-        callButton = actionPill("חיוג", R.drawable.ic_call_24, false) { p -> callBusiness(p) }
-        actionsRow.addView(callButton)
+        details.removeAllViews()
+        details.addView(context.divider())
+        detail("כתובת", info.address ?: "אין כתובת במאגר")
+        detail("שעות פתיחה", info.hours ?: "אין שעות פתיחה במאגר")
+        detail("טלפון", info.phone ?: "אין מספר במאגר", ltr = info.phone != null,
+            onTap = info.phone?.let { phone -> { dial(phone) } })
+        open()
+        onFocusPlace?.invoke(p)
     }
 
-    private fun refreshSavePill(saved: Boolean) {
+    fun showPoint(point: LatLng) {
+        shownBusiness = null
+        hasDetails = false
+        title.text = "נקודה במפה"
+        subtitle.textDirection = View.TEXT_DIRECTION_LTR
+        subtitle.text = String.format(Locale.US, "%.5f, %.5f", point.latitude, point.longitude)
+        actions.visibility = View.GONE
+        details.removeAllViews()
+        open()
+    }
+
+    fun hide() = dismiss(animate = false)
+
+    fun setState(target: State, animate: Boolean = true) {
+        if (card.visibility == View.VISIBLE) sheet.settleTo(target, animate)
+    }
+
+    internal fun dismiss(animate: Boolean = true) {
+        if (::card.isInitialized && card.visibility == View.VISIBLE) sheet.close(animate)
+    }
+
+    private fun open() {
+        handle.isClickable = hasDetails
+        handle.isFocusable = hasDetails
+        handle.importantForAccessibility = if (hasDetails) View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            else View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        sheet.open()
+        onShown?.invoke()
+    }
+
+    private fun toggleDetails() {
+        if (hasDetails) setState(if (state == State.PEEK) State.HALF else State.PEEK)
+    }
+
+    private fun bind(target: State) {
+        state = target
+        val peek = target == State.PEEK
+        details.visibility = if (hasDetails && !peek) View.VISIBLE else View.GONE
+        for (label in listOf(title, subtitle)) {
+            label.maxLines = if (peek) 2 else Int.MAX_VALUE
+            label.ellipsize = if (peek) TextUtils.TruncateAt.END else null
+        }
+        handle.contentDescription = if (peek) "הצגת פרטי המקום" else "צמצום פרטי המקום"
+        if (peek) scroll.scrollTo(0, 0)
+    }
+
+    private fun updateSaved(saved: Boolean) {
         saveButton.text = if (saved) "שמור" else "שמירה"
+        saveButton.contentDescription = if (saved) "הסרה מהמקומות השמורים" else "שמירת מקום"
         saveButton.setCompoundDrawablesRelativeWithIntrinsicBounds(
             if (saved) R.drawable.ic_bookmark_24 else R.drawable.ic_bookmark_border_24, 0, 0, 0)
     }
 
-    private fun actionPill(label: String, iconRes: Int, filled: Boolean, onTap: (Place) -> Unit): TextView {
-        val pill = context.pillButton(fonts, label, iconRes, filled) {
-            shownBusiness?.let(onTap)
-        }
-        pill.layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, context.dp(36)).apply {
-            setMargins(context.dp(6), context.dp(4), context.dp(6), context.dp(4))
-        }
-        return pill
+    private fun action(label: String, icon: Int, filled: Boolean, description: String,
+                       onTap: (Place) -> Unit): TextView = context.pillButton(fonts, label, icon, filled) {
+        shownBusiness?.let(onTap)
+    }.apply {
+        minHeight = context.dp(48)
+        setPaddingRelative(context.dp(8), context.dp(6), context.dp(8), context.dp(6))
+        contentDescription = description
+        isFocusable = true
     }
 
-    private fun detailRow(text: String, colored: Boolean = false, ltr: Boolean = false): TextView =
-        TextView(context).apply {
-            this.text = text
-            textSize = 14f
-            typeface = if (colored) fonts.medium else fonts.regular
-            setTextColor(if (colored) Palette.googleBlue else Palette.textSecondary)
-            textDirection = if (ltr) View.TEXT_DIRECTION_LTR else View.TEXT_DIRECTION_RTL
-            setPadding(0, context.dp(4), 0, context.dp(4))
-        }
-
-    /** Shows a business: name, address/category, opening hours, actions.
-     * Opens in PEEK state like the Google Maps place sheet. */
-    fun showPlace(p: Place) {
-        shownBusiness = p
-        onShown?.invoke()
-        titleView.text = p.name
-        titleView.textDirection = View.TEXT_DIRECTION_RTL
-        subtitleView.textDirection = View.TEXT_DIRECTION_RTL
-        subtitleView.text = listOfNotNull(
-            p.category?.takeIf { it.isNotBlank() },
-            p.street?.takeIf { it.isNotBlank() },
-            p.city?.takeIf { it.isNotBlank() },
-        ).joinToString(" · ")
-        subtitleView.visibility = if (subtitleView.text.isBlank()) View.GONE else View.VISIBLE
-
-        // Never show a button for an action with no data behind it
-        callButton.visibility =
-            if (p.phone.isNullOrBlank()) View.GONE else View.VISIBLE
-        actionsScroll.visibility = View.VISIBLE
-        refreshSavePill(isSaved?.invoke(p) ?: false)
-
-        detailsColumn.removeAllViews()
-        p.openingHours?.takeIf { it.isNotBlank() }?.let {
-            detailsColumn.addView(detailRow("שעות פתיחה: $it", colored = true))
-        }
-        val address = listOfNotNull(
-            p.street?.takeIf { it.isNotBlank() },
-            p.city?.takeIf { it.isNotBlank() },
-        ).joinToString(", ")
-        if (address.isNotBlank()) detailsColumn.addView(detailRow("כתובת: $address"))
-        p.phone?.takeIf { it.isNotBlank() }?.let {
-            detailsColumn.addView(detailRow(it, ltr = true))
-        }
-        p.category?.takeIf { it.isNotBlank() }?.let {
-            detailsColumn.addView(detailRow("קטגוריה: $it"))
-        }
-
-        open(State.PEEK)
-        onFocusPlace?.invoke(p)
-    }
-
-    /** Shows a bare map point (no business): coordinates only, no actions. */
-    fun showPoint(point: LatLng) {
-        shownBusiness = null
-        onShown?.invoke()
-        titleView.text = "נקודה במפה"
-        // Coordinates and numbers keep a fixed LTR direction under RTL layout
-        subtitleView.textDirection = View.TEXT_DIRECTION_LTR
-        subtitleView.text = String.format(
-            Locale.US, "%.5f, %.5f", point.latitude, point.longitude)
-        subtitleView.visibility = View.VISIBLE
-        actionsScroll.visibility = View.GONE
-        detailsColumn.removeAllViews()
-        open(State.PEEK)
-    }
-
-    /** Hides the sheet (swipe-down / close button path, no animation). */
-    fun hide() {
-        dismiss(animate = false)
-    }
-
-    /** Expands/collapses to a state; used by the host wiring and by taps. */
-    fun setState(target: State, animate: Boolean = true) {
-        if (card.visibility != View.VISIBLE) return
-        sheet.settleTo(target, animate)
-    }
-
-    internal fun dismiss(animate: Boolean = true) {
-        shownBusiness = null
-        sheet.dismiss(animate)
-        onDismissed?.invoke()
-    }
-
-    private fun open(target: State) {
-        card.visibility = View.VISIBLE
-        sheet.show(target)
-    }
-
-    /** Navigate: opens the user's installed navigation app (Waze/Google Maps). */
-    private fun openNavigation(p: Place) {
-        val uri = Uri.parse("geo:${p.lat},${p.lon}?q=${p.lat},${p.lon}(${Uri.encode(p.name)})")
-        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-    }
-
-    /** Call: dials the business. Direct call if CALL_PHONE granted, else dialer. */
-    private fun callBusiness(p: Place) {
-        val phone = p.phone?.takeIf { it.isNotBlank() } ?: run {
-            Toast.makeText(context, "אין מספר טלפון לעסק הזה", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val uri = Uri.parse("tel:$phone")
-        if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.CALL_PHONE)
-            == PackageManager.PERMISSION_GRANTED) {
-            context.startActivity(Intent(Intent.ACTION_CALL, uri))
-        } else {
-            context.startActivity(Intent(Intent.ACTION_DIAL, uri))
+    private fun actionRow(first: TextView, second: TextView) = LinearLayout(context).apply {
+        // A fixed minimum touch height with WRAP_CONTENT leaves room for font scaling.
+        addView(first, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        addView(second, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
+        dividerDrawable = object : android.graphics.drawable.ColorDrawable(Color.TRANSPARENT) {
+            override fun getIntrinsicWidth(): Int = context.dp(8)
         }
     }
 
-    /**
-     * The sheet view itself: a vertical LinearLayout that owns its expanded
-     * height and the drag gesture. Heights are derived from the parent's
-     * measured height, so it works both in the current WRAP_CONTENT
-     * bottom-anchored slot and in a future MATCH_PARENT container.
-     */
-    private inner class PlaceSheetView(context: Context) : LinearLayout(context) {
+    private fun detail(label: String, value: String, ltr: Boolean = false, onTap: (() -> Unit)? = null) {
+        val valueView = text(15f, false, if (onTap != null) Palette.googleBlue else Palette.textPrimary).apply {
+            text = value
+            if (ltr) textDirection = View.TEXT_DIRECTION_LTR
+        }
+        details.addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            minimumHeight = context.dp(56)
+            setPadding(0, context.dp(8), 0, context.dp(8))
+            if (onTap != null) {
+                contentDescription = "$label: $value"
+                foreground = context.ripple()
+                isFocusable = true
+                setOnClickListener { onTap() }
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            }
+            val labelView = text(13f, true, Palette.textSecondary).apply { text = label }
+            if (onTap != null) {
+                labelView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                valueView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            addView(labelView)
+            addView(valueView)
+        })
+        details.addView(context.divider())
+    }
 
-        private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
-        private var anchors: IntArray? = null // [peek, half, full] in px
-        private var sheetH = LayoutParams.WRAP_CONTENT
+    private fun text(sp: Float, strong: Boolean, color: Int = Palette.textPrimary) = TextView(context).apply {
+        textSize = sp
+        typeface = if (strong) fonts.bold else fonts.regular
+        setTextColor(color)
+        textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+        textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+    }
+
+    // Open the dialer so a tap never places a call before the user sees the number.
+    private fun dial(phone: String) = openIntent(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phone, null)),
+        "לא נמצאה אפליקציית חיוג")
+
+    private fun openIntent(intent: Intent, unavailable: String) {
+        try {
+            context.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, unavailable, Toast.LENGTH_SHORT).show()
+        } catch (_: SecurityException) {
+            Toast.makeText(context, unavailable, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private inner class Sheet : LinearLayout(context) {
+        private val slop = ViewConfiguration.get(context).scaledTouchSlop
+        private var peek = 0
+        private var full = 0
         private var animator: ValueAnimator? = null
-        private var velocityTracker: VelocityTracker? = null
-        private var downRawY = 0f
+        private var tracker: VelocityTracker? = null
+        private var downX = 0f
+        private var downY = 0f
         private var downHeight = 0
-        private var dragCandidate = false
+        private var candidate = false
         private var dragging = false
+        private var closing = false
+        private var generation = 0
+        private val parentLayoutListener = OnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+            if (r - l != or - ol || b - t != ob - ot) refreshAnchors()
+        }
 
         init {
             orientation = VERTICAL
-            setPadding(context.dp(16), 0, context.dp(16), context.dp(12))
-            background = context.rounded(Color.WHITE, 20f)
-            elevation = context.dp(6).toFloat()
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = context.rounded(Color.WHITE, 24f)
+            clipToOutline = true
+            elevation = context.dp(8).toFloat()
         }
 
-        /** Visible right after show(): natural (wrap) height = PEEK, then the
-         * anchors are computed once the parent has been laid out. */
-        fun show(target: State) {
-            animator?.cancel()
-            sheetH = LayoutParams.WRAP_CONTENT
-            layoutParams = layoutParams.apply { height = LayoutParams.WRAP_CONTENT }
-            state = State.PEEK
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            (parent as? View)?.addOnLayoutChangeListener(parentLayoutListener)
+            refreshAnchors()
+        }
+
+        override fun onDetachedFromWindow() {
+            (parent as? View)?.removeOnLayoutChangeListener(parentLayoutListener)
+            stopAnimation()
+            resetGesture()
+            super.onDetachedFromWindow()
+        }
+
+        fun open() {
+            generation++
+            closing = false
+            stopAnimation()
+            resetGesture()
+            bind(State.PEEK)
+            peek = 0
+            full = 0
+            assignHeight(WRAP_CONTENT)
+            visibility = View.VISIBLE
+            refreshAnchors()
+        }
+
+        private fun refreshAnchors() {
+            val version = generation
             post {
-                computeAnchors()
-                settleTo(target, animate = false)
+                if (version == generation && visibility == View.VISIBLE && !dragging && !closing && measureAnchors()) {
+                    settleTo(state, animate = false)
+                }
             }
         }
 
-        fun dismiss(animate: Boolean) {
-            animator?.cancel()
-            if (animate && visibility == View.VISIBLE) {
-                animateHeightTo(0, 160) {
-                    visibility = View.GONE
-                    sheetH = LayoutParams.WRAP_CONTENT
-                    layoutParams = layoutParams.apply { height = LayoutParams.WRAP_CONTENT }
-                    state = State.PEEK
-                }
-            } else {
+        private fun measureAnchors(): Boolean {
+            val host = parent as? View ?: return false
+            val margins = layoutParams as? MarginLayoutParams
+            val room = host.height - host.paddingTop - host.paddingBottom -
+                (margins?.topMargin ?: 0) - (margins?.bottomMargin ?: 0)
+            val width = host.width - host.paddingLeft - host.paddingRight -
+                (margins?.leftMargin ?: 0) - (margins?.rightMargin ?: 0)
+            if (room <= 0 || width <= 0) return false
+            val was = state
+            if (was != State.PEEK) bind(State.PEEK)
+            scroll.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(room, MeasureSpec.AT_MOST))
+            peek = scroll.measuredHeight.coerceIn(1, room)
+            full = room
+            if (was != State.PEEK) bind(was)
+            return true
+        }
+
+        private fun anchor(target: State): Int = when (target) {
+            State.PEEK -> peek
+            State.HALF -> maxOf(peek + context.dp(112), full / 2).coerceAtMost(full)
+            State.FULL -> full
+        }
+
+        fun settleTo(requested: State, animate: Boolean) {
+            if (closing) return
+            val next = if (hasDetails) requested else State.PEEK
+            bind(next)
+            if (peek == 0 && !measureAnchors()) return
+            val target = anchor(next)
+            resize(target, if (animate) 210 else 0) { onStateChanged?.invoke(state) }
+        }
+
+        fun close(animate: Boolean) {
+            if (closing && animate) return
+            closing = true
+            generation++
+            resetGesture()
+            resize(0, if (animate) 160 else 0) {
                 visibility = View.GONE
-                sheetH = LayoutParams.WRAP_CONTENT
-                layoutParams = layoutParams.apply { height = LayoutParams.WRAP_CONTENT }
-                state = State.PEEK
+                shownBusiness = null
+                bind(State.PEEK)
+                assignHeight(WRAP_CONTENT)
+                closing = false
+                onDismissed?.invoke()
             }
         }
 
-        fun settleTo(target: State, animate: Boolean) {
-            val a = anchors ?: run { state = target; return }
-            val targetH = a[target.ordinal]
-            state = target
-            if (animate) animateHeightTo(targetH, 240) { onStateChanged?.invoke(state) }
-            else {
-                setSheetHeight(targetH)
-                onStateChanged?.invoke(state)
+        private fun assignHeight(value: Int) {
+            val lp = layoutParams ?: return
+            if (lp.height != value) {
+                lp.height = value
+                layoutParams = lp
             }
         }
 
-        /** peek = natural wrap height (handle + header + actions, details at
-         * weight 0-height), half = 50% of the free parent height,
-         * full = free parent height (sheet slides over the search bar). */
-        private fun computeAnchors() {
-            val parent = parent as? View ?: return
-            val lp = layoutParams as? MarginLayoutParams
-            val freeH = parent.height - (lp?.bottomMargin ?: 0)
-            if (freeH <= 0) return
-            val widthSpec = MeasureSpec.makeMeasureSpec(
-                parent.width - (lp?.leftMargin ?: 0) - (lp?.rightMargin ?: 0),
-                MeasureSpec.EXACTLY)
-            measure(widthSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
-            val peek = measuredHeight.coerceAtMost(freeH)
-            anchors = intArrayOf(
-                peek,
-                maxOf(peek, freeH / 2),
-                freeH,
-            )
+        private fun currentHeight() = layoutParams?.height?.takeIf { it >= 0 } ?: height
+
+        private fun stopAnimation() {
+            animator?.apply { removeAllListeners(); removeAllUpdateListeners(); cancel() }
+            animator = null
         }
 
-        private fun setSheetHeight(h: Int) {
-            sheetH = h
-            layoutParams = layoutParams.apply { height = h }
+        private fun resize(target: Int, durationMs: Long, end: () -> Unit) {
+            stopAnimation()
+            val current = currentHeight()
+            if (durationMs == 0L || current == target || current == 0) {
+                assignHeight(target)
+                end()
+                return
+            }
+            animator = ValueAnimator.ofInt(current, target).apply {
+                duration = durationMs
+                interpolator = DecelerateInterpolator()
+                addUpdateListener { assignHeight(it.animatedValue as Int) }
+                doOnEnd { animator = null; end() }
+                start()
+            }
         }
 
-        private fun currentHeight(): Int =
-            if (sheetH > 0) sheetH else height
-
-        private fun animateHeightTo(target: Int, durationMs: Long, end: (() -> Unit)? = null) {
-            animator?.cancel()
-            val anim = ValueAnimator.ofInt(currentHeight(), target)
-            animator = anim
-            anim.duration = durationMs
-            anim.interpolator = DecelerateInterpolator()
-            anim.addUpdateListener { setSheetHeight(it.animatedValue as Int) }
-            anim.addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    if (animator === anim) {
-                        animator = null
-                        setSheetHeight(target)
-                        end?.invoke()
-                    }
-                }
+        private fun ValueAnimator.doOnEnd(end: () -> Unit) {
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) = end()
             })
-            anim.start()
         }
 
-        /** Only the handle/header/actions zone drives the sheet; the details
-         * area belongs to its scroll view. */
-        private fun inDragZone(y: Float): Boolean {
-            val zone = if (actionsRow.visibility == View.VISIBLE)
-                actionsRow.bottom else getChildAt(1).bottom
-            return y <= zone
+        private fun resetGesture() {
+            tracker?.recycle()
+            tracker = null
+            candidate = false
+            dragging = false
+        }
+
+        override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+            if (!closing && ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                resetGesture()
+                downX = ev.rawX
+                downY = ev.rawY
+                downHeight = currentHeight()
+                candidate = ev.y + scroll.scrollY <= handle.bottom && peek > 0
+                if (candidate) tracker = VelocityTracker.obtain()
+            }
+            // The sheet moves while the gesture is active. Track in screen coordinates.
+            tracker?.let { velocity ->
+                val sample = MotionEvent.obtain(ev)
+                sample.offsetLocation(ev.rawX - ev.x, ev.rawY - ev.y)
+                velocity.addMovement(sample)
+                sample.recycle()
+            }
+            val handled = super.dispatchTouchEvent(ev)
+            if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) resetGesture()
+            return handled
         }
 
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-            when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downRawY = ev.rawY
-                    downHeight = currentHeight()
-                    dragCandidate = inDragZone(ev.y)
-                    dragging = false
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    if (dragCandidate && !dragging && abs(ev.rawY - downRawY) > touchSlop) {
-                        dragging = true
-                        animator?.cancel()
-                        return true
-                    }
-                }
+            if (candidate && ev.actionMasked == MotionEvent.ACTION_MOVE &&
+                abs(ev.rawY - downY) > slop && abs(ev.rawY - downY) > abs(ev.rawX - downX)) {
+                stopAnimation()
+                dragging = true
             }
             return dragging
         }
 
-        override fun onTouchEvent(ev: MotionEvent): Boolean {
-            when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downRawY = ev.rawY
-                    downHeight = currentHeight()
-                    dragCandidate = inDragZone(ev.y)
-                    dragging = false
-                    velocityTracker = VelocityTracker.obtain().apply { addMovement(ev) }
-                    return true
-                }
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (closing) return true
+            if (candidate && !dragging && event.actionMasked == MotionEvent.ACTION_MOVE) onInterceptTouchEvent(event)
+            if (dragging) when (event.actionMasked) {
                 MotionEvent.ACTION_MOVE -> {
-                    velocityTracker?.addMovement(ev)
-                    if (!dragging && dragCandidate && abs(ev.rawY - downRawY) > touchSlop) {
-                        dragging = true
-                        animator?.cancel()
-                    }
-                    if (dragging) {
-                        val a = anchors
-                        val newH = (downHeight + (downRawY - ev.rawY)).toInt()
-                        setSheetHeight(if (a != null) newH.coerceIn(a[0] / 2, a[2]) else newH.coerceAtLeast(0))
-                    }
-                    return true
+                    val max = if (hasDetails) full else peek
+                    assignHeight((downHeight + downY - event.rawY).toInt().coerceIn(peek / 2, max))
                 }
                 MotionEvent.ACTION_UP -> {
-                    val vt = velocityTracker
-                    if (dragging) {
-                        dragging = false
-                        vt?.computeCurrentVelocity(1000)
-                        settleAfterDrag(vt?.yVelocity ?: 0f)
-                        vt?.recycle(); velocityTracker = null
-                        return true
-                    }
-                    vt?.recycle(); velocityTracker = null
-                    if (dragCandidate) {
-                        dragCandidate = false
-                        performClick()
-                        return true
-                    }
-                    return false
+                    tracker?.computeCurrentVelocity(1000)
+                    finishDrag(tracker?.yVelocity ?: 0f)
                 }
-                MotionEvent.ACTION_CANCEL -> {
-                    dragging = false
-                    dragCandidate = false
-                    velocityTracker?.recycle(); velocityTracker = null
-                    return true
-                }
+                MotionEvent.ACTION_CANCEL -> settleTo(state, animate = true)
             }
-            return super.onTouchEvent(ev)
+            return candidate || dragging || super.onTouchEvent(event)
         }
 
-        override fun performClick(): Boolean {
-            super.performClick()
-            // Tap on the header cycles peek -> half -> full -> peek,
-            // like tapping the collapsed Google Maps sheet.
-            settleTo(State.values()[(state.ordinal + 1) % State.values().size], animate = true)
-            return true
-        }
-
-        private fun settleAfterDrag(yVelocityPxPerSec: Float) {
-            val a = anchors ?: return
+        private fun finishDrag(velocity: Float) {
             val h = currentHeight()
-            val flingDown = yVelocityPxPerSec > FLING_VELOCITY
-            val flingUp = yVelocityPxPerSec < -FLING_VELOCITY
-
-            if (flingDown && state == State.PEEK && h <= a[0] + touchSlop) {
-                this@PlaceBottomSheet.dismiss(animate = true)
+            val fling = context.dp(650)
+            if (h < peek * .65 && velocity >= -fling ||
+                state == State.PEEK && h <= peek && velocity > fling) {
+                this@PlaceBottomSheet.dismiss()
                 return
             }
-            if (h < a[0] * DISMISS_FRACTION && !flingUp) {
-                this@PlaceBottomSheet.dismiss(animate = true)
-                return
+            val choices = if (hasDetails) State.values().toList().distinctBy(::anchor) else listOf(State.PEEK)
+            val next = when {
+                velocity < -fling -> choices.firstOrNull { anchor(it) > h + slop } ?: choices.last()
+                velocity > fling -> choices.lastOrNull { anchor(it) < h - slop } ?: State.PEEK
+                else -> choices.minByOrNull { abs(anchor(it) - h) } ?: State.PEEK
             }
-            val target = when {
-                flingUp -> State.values().firstOrNull { a[it.ordinal] > h + touchSlop } ?: State.FULL
-                flingDown -> State.values().lastOrNull { a[it.ordinal] < h - touchSlop } ?: State.PEEK
-                else -> State.values().minByOrNull { abs(a[it.ordinal] - h) } ?: State.PEEK
-            }
-            settleTo(target, animate = true)
+            settleTo(next, animate = true)
         }
-
     }
 }
-
-/** Fling speed (px/s) that snaps the sheet to the next state. */
-private const val FLING_VELOCITY = 600f
-
-/** Drag below this fraction of peek height dismisses the sheet. */
-private const val DISMISS_FRACTION = 0.55
