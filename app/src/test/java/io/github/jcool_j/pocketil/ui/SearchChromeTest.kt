@@ -83,6 +83,8 @@ class SearchChromeTest {
                 assertEquals(place, selected)
                 assertTrue("viewport ${w}x$h, scroll=${scroll.height}, root=${host.height}, content=${list.height}", scroll.height <= h / 2)
             }
+            results.showSearchResults(listOf(place), query = "קפה בגין")
+            render(host, 360, 640, "search-match")
         }
     }
 

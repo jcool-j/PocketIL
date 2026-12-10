@@ -1,6 +1,10 @@
 package io.github.jcool_j.pocketil.ui
 
 import android.os.Build
+import android.graphics.Typeface
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.StyleSpan
 import android.os.Handler
 import android.os.Looper
 import android.text.BidiFormatter
@@ -69,8 +73,8 @@ class ResultsListView(
     fun show(header: String?, places: List<Place>) =
         showPlaces(header, places, Content.GENERIC)
 
-    fun showSearchResults(places: List<Place>, onSelected: ((Place) -> Unit)? = null) =
-        showPlaces(null, places, Content.SEARCH, onSelected = onSelected)
+    fun showSearchResults(places: List<Place>, query: String = "", onSelected: ((Place) -> Unit)? = null) =
+        showPlaces(null, places, Content.SEARCH, query = query, onSelected = onSelected)
 
     fun showCategoryResults(categoryLabel: String, places: List<Place>) =
         showPlaces(categoryLabel, places, Content.CATEGORY, categoryLabel)
@@ -137,19 +141,20 @@ class ResultsListView(
 
     private fun showPlaces(
         header: String?, places: List<Place>, tag: Content, categoryLabel: String? = null,
-        onSelected: ((Place) -> Unit)? = null,
+        query: String = "", onSelected: ((Place) -> Unit)? = null,
     ) {
         if (places.isEmpty()) { hide(); return }
         begin(tag, categoryLabel)
         header?.let { list.addView(headerView(it)) }
+        val emphasize = matchHighlighter(query)
         places.forEachIndexed { i, place ->
             if (i > 0) list.addView(rowDivider())
-            list.addView(placeRow(place) { (onSelected ?: onPlaceSelected)?.invoke(place) })
+            list.addView(placeRow(place, emphasize) { (onSelected ?: onPlaceSelected)?.invoke(place) })
         }
         finish()
     }
 
-    private fun placeRow(place: Place, onClick: () -> Unit): View {
+    private fun placeRow(place: Place, emphasize: (String) -> CharSequence, onClick: () -> Unit): View {
         val category = io.github.jcool_j.pocketil.places.CategoryLabels.label(place.category)
         val address = listOfNotNull(place.street, place.city).map { it.trim() }.filter { it.isNotEmpty() }
             .distinct().joinToString(", ") { bidi.unicodeWrap(it) }
@@ -165,9 +170,9 @@ class ResultsListView(
             setOnClickListener { onClick() }
             val labels = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(label(place.name, 16f, prominent = true, maxLines = 2))
+                addView(label(emphasize(place.name), 16f, prominent = true, maxLines = 2))
                 category?.let { addView(label(it, 13f, maxLines = 1).apply { setPadding(0, ctx.dp(2), 0, 0) }) }
-                if (address.isNotEmpty()) addView(label(address, 13f, maxLines = 2).apply {
+                if (address.isNotEmpty()) addView(label(emphasize(address), 13f, maxLines = 2).apply {
                     textDirection = View.TEXT_DIRECTION_RTL
                 })
             }
@@ -214,7 +219,7 @@ class ResultsListView(
         }, LinearLayout.LayoutParams(ctx.dp(48), ctx.dp(48)))
     }
 
-    private fun label(value: String, size: Float, prominent: Boolean = false, maxLines: Int = Int.MAX_VALUE) =
+    private fun label(value: CharSequence, size: Float, prominent: Boolean = false, maxLines: Int = Int.MAX_VALUE) =
         TextView(ctx).apply {
             text = value
             typeface = if (prominent) fonts.medium else fonts.regular
@@ -282,4 +287,20 @@ class ResultsListView(
             io.github.jcool_j.pocketil.map.CategoryIcons.LEISURE -> R.drawable.map_marker_leisure
             else -> R.drawable.map_marker_default
         }
+}
+
+/** Only emphasize literal visible matches: corrections must not imply an exact match. */
+internal fun matchHighlighter(query: String): (String) -> CharSequence {
+    val tokens = query.split(Regex("[^\\p{L}\\p{N}]+"))
+        .filter { it.length >= 2 }.distinct().sortedByDescending(String::length).take(8)
+    if (tokens.isEmpty()) return { it }
+    val pattern = Regex(tokens.joinToString("|") { Regex.escape(it) }, RegexOption.IGNORE_CASE)
+    return { text ->
+        val matches = pattern.findAll(text).iterator()
+        if (!matches.hasNext()) text else SpannableString(text).apply {
+            for (match in matches) {
+                setSpan(StyleSpan(Typeface.BOLD), match.range.first, match.range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+    }
 }

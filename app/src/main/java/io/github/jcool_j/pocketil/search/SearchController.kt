@@ -186,10 +186,9 @@ class SearchController internal constructor(
                 } else {
                     resultsView.showMessage("לא נמצאו מקומות בקרבת נקודת החיפוש", categoryLabel = categoryLabel)
                 }
-            } else if (category == null) {
-                resultsView.showSearchResults(places, ::pickTextResult)
-            } else {
-                resultsView.showCategoryResults(category.label, places)
+            } else when (request) {
+                is Request.Text -> resultsView.showSearchResults(places, request.query, ::pickTextResult)
+                is Request.Category -> resultsView.showCategoryResults(request.value.label, places)
             }
         }
     }
