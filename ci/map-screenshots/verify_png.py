@@ -11,6 +11,18 @@ with Image.open(sys.argv[1]) as png:
     # rejects a stale capture of the other scene as well as a black surface.
     target = (0xAA, 0xD3, 0xF0)
     scene = sys.argv[2]
+    if scene == "search":
+        # Result pins are Google red (#EA4335); the floating results list is
+        # white. Both must actually reach the compositor.
+        pixels = list(rgb.getdata())
+        red = sum(abs(r - 0xEA) <= 24 and abs(g - 0x43) <= 24 and abs(b - 0x35) <= 24
+                  for (r, g, b) in pixels)
+        top = rgb.crop((0, 0, 1080, 900))
+        white = sum(r >= 245 and g >= 245 and b >= 245 for (r, g, b) in top.getdata())
+        if red < 400 or white < 4000:
+            raise SystemExit(f"Search scene missing pins or list: red={red}, white={white}")
+        print(f"Confirmed search pins and results list: red={red}, white={white}")
+        sys.exit(0)
     if scene not in {"overview", "street"}:
         raise SystemExit(f"Unexpected scene: {scene}")
 

@@ -10,7 +10,7 @@ cp -r "$source_root/app/src" "$source_root/app/build.gradle.kts" "$source_root/a
 cp "$source_root/build.gradle.kts" "$source_root/settings.gradle.kts" "$source_root/gradle.properties" "$out/"
 ci="$root/ci/map-screenshots"
 python3 "$ci/prepare_debug.py" "$out"
-cp "$ci/CiMapQa.kt" "$ci/CiNavQa.kt" "$out/app/src/main/java/io/github/jcool_j/pocketil/map/"
+cp "$ci/CiMapQa.kt" "$ci/CiNavQa.kt" "$ci/CiSearchQa.kt" "$out/app/src/main/java/io/github/jcool_j/pocketil/map/"
 # Even if invoked outside GitHub, do not pass release-signing inputs to Gradle.
 unset POCKETIL_KEYSTORE POCKETIL_KEYSTORE_PASSWORD POCKETIL_KEY_ALIAS POCKETIL_KEY_PASSWORD
 cd "$out"

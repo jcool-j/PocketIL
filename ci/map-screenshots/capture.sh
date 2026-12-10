@@ -84,6 +84,39 @@ for scene in overview street; do
     [[ $valid == true ]]
 done
 
+# Search scene: one fixture query against the seeded directory; the app must
+# list results and pin them on the map after the camera settles.
+scene=search
+adb shell am force-stop "$pkg"
+adb logcat -c
+timeout 25 adb shell am start -W -S -n "$pkg/.MainActivity" \
+    --es pocketil_ci_scene "$scene" | tee "$out/start-search.txt"
+grep -q '^Status: ok' "$out/start-search.txt"
+search_log="$out/search-sim.txt"
+deadline=$((SECONDS + 90))
+ready=false
+while (( SECONDS < deadline )); do
+    timeout 7 adb logcat -d -v brief -s PocketILSearchQA:I PocketILMapQA:I AndroidRuntime:E > "$search_log"
+    if grep -Fq 'SEARCH_PINS_READY' "$search_log"; then
+        ready=true
+        break
+    fi
+    if grep -Eq 'SEARCH_QA_FAILED|MAP_FAILED scene=search|Process: io.github.jcool_j.pocketil,' "$search_log"; then
+        cat "$search_log"
+        exit 1
+    fi
+    sleep 1
+done
+if [[ $ready != true ]]; then
+    cat "$search_log"
+    echo 'No SEARCH_PINS_READY marker' >&2
+    exit 1
+fi
+grep -Fq 'MAP_FRAME_READY scene=search' "$search_log"
+grep -Fq 'SEARCH_RESULTS_VISIBLE' "$search_log"
+timeout 15 adb exec-out screencap -p > "$out/map-search.png"
+"$RUNNER_TEMP/map-qa-python/bin/python" "$qa/verify_png.py" "$out/map-search.png" search
+
 # Run navigation independently of the two fixed captures. Seed the tiny,
 # synthetic graph before restarting the Activity, with no guest network.
 scene=nav

@@ -28,7 +28,7 @@ jobs:
       - name: Check out the exact integration commit under test
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: 74fba72a6a9b0f7056f86a8b07dd85c4f6ee7b59
+          ref: f4d22a779261d9d3171d4af0164887b85d6b9eae
           path: map-qa-source
           persist-credentials: false
       - name: Require KVM and prepare diagnostics

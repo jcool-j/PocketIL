@@ -28,6 +28,11 @@ replace(activity, "\n        mapController.setup()", """
             showGuidanceChrome()
             io.github.jcool_j.pocketil.map.CiNavQa.start(this, mapController, guidanceView)
         }
+        if (ciScene == "search") mapController.ciOnReady = {
+            io.github.jcool_j.pocketil.map.CiSearchQa.start(searchBox,
+                { directory.isReady },
+                { resultsScroll.visibility == android.view.View.VISIBLE })
+        }
         mapController.setup()""")
 # Retain the real chrome and data loading, but skip non-deterministic permission
 # prompts, network checks and last-known camera jumps in this QA-only APK.

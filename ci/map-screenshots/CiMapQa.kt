@@ -19,7 +19,7 @@ internal object CiMapQa {
     // Match fixture.py. The camera is centered on each scene's middle tile.
     private fun scene(name: String) = when (name) {
         "overview" -> Scene(7, 76, 52)
-        "street", "nav" -> Scene(13, 4890, 3340)
+        "street", "nav", "search" -> Scene(13, 4890, 3340)
         else -> error("Unknown CI map scene: $name")
     }
 
@@ -41,7 +41,7 @@ internal object CiMapQa {
                 val visible = RectF(0f, 0f, view.width.toFloat(), view.height.toFloat())
                 val features = map.queryRenderedFeatures(visible, "water")
                 if (features.any { it.hasProperty("pocketil_ci_scene") &&
-                        it.getStringProperty("pocketil_ci_scene") == (if (name == "nav") "street" else name) }) {
+                        it.getStringProperty("pocketil_ci_scene") == (if (name == "nav" || name == "search") "street" else name) }) {
                     sent = true
                     Log.i(TAG, "MAP_FRAME_READY scene=$name")
                     view.post { onReady?.invoke() }
