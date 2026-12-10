@@ -17,6 +17,9 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
@@ -133,9 +136,30 @@ class MainActivity : ComponentActivity() {
             mapController.centerOn(loc, 14.0, animate = false)
         }
 
-        val root = FrameLayout(this)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
+        val windowRoot = FrameLayout(this)
         mapView = MapView(this)
-        root.addView(mapView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        windowRoot.addView(mapView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        val root = FrameLayout(this)
+        windowRoot.addView(root, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        ViewCompat.setOnApplyWindowInsetsListener(windowRoot) { _, insets ->
+            val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or
+                WindowInsetsCompat.Type.displayCutout())
+            val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
+            val params = root.layoutParams as FrameLayout.LayoutParams
+            val bottom = maxOf(safe.bottom, keyboard.bottom)
+            if (params.leftMargin != safe.left || params.topMargin != safe.top ||
+                params.rightMargin != safe.right || params.bottomMargin != bottom) {
+                params.setMargins(safe.left, safe.top, safe.right, bottom)
+                root.layoutParams = params
+            }
+            insets
+        }
 
         // ---- Top: floating search bar + category chips row (stage 3 shell)
         val topContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -169,7 +193,7 @@ class MainActivity : ComponentActivity() {
             topMargin = dp(8)
         })
         root.addView(topContainer, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-            setMargins(dp(12), dp(40), dp(12), 0)
+            setMargins(dp(12), dp(8), dp(12), 0)
         })
 
         // ---- Results list under the search bar + chips
@@ -180,8 +204,17 @@ class MainActivity : ComponentActivity() {
         resultsScroll.elevation = dp(2).toFloat()
         resultsScroll.visibility = View.GONE
         root.addView(resultsScroll, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-            setMargins(dp(12), dp(146), dp(12), 0)
+            setMargins(dp(12), dp(68), dp(12), dp(8))
         })
+
+        topContainer.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+            val params = resultsScroll.layoutParams as FrameLayout.LayoutParams
+            val top = view.bottom + dp(8)
+            if (params.topMargin != top) {
+                params.topMargin = top
+                resultsScroll.layoutParams = params
+            }
+        }
 
         // ---- Floating map buttons, end side: layers above my-location.
         // The column rides above the place sheet via updateFabOffset().
@@ -218,7 +251,8 @@ class MainActivity : ComponentActivity() {
             topMargin = dp(12)
         })
         root.addView(fabColumn, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
-            setMargins(0, 0, dp(16), dp(24))
+            marginEnd = dp(16)
+            bottomMargin = dp(24)
         })
 
         // ---- Business card
@@ -291,6 +325,20 @@ class MainActivity : ComponentActivity() {
         savedPanel.onClose = { screenState.exit(ScreenState.Layer.SAVED); updateChrome() }
 
         root.addView(bottomBar.view, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
+        bottomBar.view.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+            for (panel in listOf(settingsView, savedView)) {
+                if (panel.paddingBottom != view.height) {
+                    panel.setPadding(panel.paddingLeft, panel.paddingTop, panel.paddingRight, view.height)
+                }
+            }
+            val promptParams = downloadPromptCard.layoutParams as FrameLayout.LayoutParams
+            val promptBottom = view.height + dp(12)
+            if (promptParams.bottomMargin != promptBottom) {
+                promptParams.bottomMargin = promptBottom
+                downloadPromptCard.layoutParams = promptParams
+            }
+            updateFabOffset()
+        }
 
         // ---- Modal sheets (layers, route steps) - above everything
         layersSheet = ModalSheet(this, fonts)
@@ -371,7 +419,8 @@ class MainActivity : ComponentActivity() {
             nowSaved
         }
 
-        setContentView(root)
+        setContentView(windowRoot)
+        ViewCompat.requestApplyInsets(windowRoot)
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
         mapView.onCreate(savedInstanceState)
         mapController.setup()
@@ -547,7 +596,7 @@ class MainActivity : ComponentActivity() {
     private fun updateFabOffset() {
         val barUp = bottomBar.view.visibility == View.VISIBLE
         val cardH = if (placeCard.card.visibility == View.VISIBLE) placeCard.card.height else 0
-        var target = if (barUp) -dp(58).toFloat() else 0f
+        var target = if (barUp) -bottomBar.view.height.toFloat() else 0f
         if (cardH > 0) target -= (cardH + dp(8)).toFloat()
         fabColumn.animate().translationY(target).setDuration(120).start()
     }
