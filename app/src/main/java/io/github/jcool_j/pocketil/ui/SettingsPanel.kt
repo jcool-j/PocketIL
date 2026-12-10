@@ -1,9 +1,13 @@
 package io.github.jcool_j.pocketil.ui
 
+import android.app.AlertDialog
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.net.Uri
+import android.text.BidiFormatter
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -13,16 +17,13 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import io.github.jcool_j.pocketil.R
+import java.text.NumberFormat
 
-/**
- * The settings tab, Google-Maps style: a back-arrow app bar, section headers,
- * list rows with leading icons and hairline dividers, ripples, and the
- * destructive row in red. "אודות ורישיונות" opens as a sub-page with its own
- * back arrow (no AlertDialogs anywhere in the menus).
- *
- * Actions are supplied as callbacks; this class owns only the views.
- */
+/** Settings and offline data. Data work remains owned by the host. */
 class SettingsPanel(
     private val context: Context,
     private val fonts: Fonts,
@@ -41,175 +42,355 @@ class SettingsPanel(
 ) {
     lateinit var panel: LinearLayout
         private set
+    private lateinit var scroll: ScrollView
     private lateinit var content: LinearLayout
     private lateinit var titleView: TextView
-    private lateinit var statusView: TextView
-    private lateinit var progressRow: View
-    private lateinit var progressBar: ProgressBar
-    private lateinit var progressText: TextView
-
     private var page: Page = Page.MAIN
+    private var mainScrollY = 0
+    private var statusView: TextView? = null
+    private var updateRow: UpdateRow? = null
+    private var transferView: TransferView? = null
+    private var transferError: String? = null
+    private var download: OfflineDownload? = null
+    private var importing = false
+    private var confirmation: AlertDialog? = null
 
-    private enum class Page { MAIN, ABOUT, DIAGNOSTICS }
+    private enum class Page(val title: String) {
+        MAIN("הגדרות"), OFFLINE("נתוני אופליין"), ABOUT("אודות PocketIL"),
+        DIAGNOSTICS("אבחון מסד הנתונים"),
+    }
 
-    val isOpen: Boolean get() = panel.visibility == View.VISIBLE
-
+    val isOpen: Boolean get() = ::panel.isInitialized && panel.visibility == View.VISIBLE
     var onClose: (() -> Unit)? = null
 
     fun buildView(): LinearLayout {
-        val panel = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.WHITE)
-        }
-        val header = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(context.dp(8), context.dp(48), context.dp(20), context.dp(10))
-        }
-        header.addView(FrameLayout(context).apply {
-            contentDescription = "חזרה"
-            foreground = context.ripple()
-            val iv = context.iconView(R.drawable.ic_arrow_back_24, Palette.textPrimary)
-            addView(iv, FrameLayout.LayoutParams(context.dp(24), context.dp(24), Gravity.CENTER))
-            setOnClickListener { onBackArrow() }
-        }, LinearLayout.LayoutParams(context.dp(44), context.dp(44)))
-        titleView = TextView(context).apply {
-            text = "הגדרות"
-            textSize = 20f; typeface = fonts.bold; setTextColor(Palette.textPrimary)
-            setPadding(context.dp(12), 0, 0, 0)
-        }
-        header.addView(titleView)
+        panel = context.panelSurface()
+        val (header, title) = context.panelHeader(fonts, Page.MAIN.title, "חזרה") { back() }
+        titleView = title
         panel.addView(header)
         panel.addView(context.divider())
-
-        val scroll = ScrollView(context)
+        scroll = ScrollView(context).apply { isFillViewport = true }
         content = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, 0, 0, context.dp(24))
+            setPadding(0, context.dp(8), 0, context.dp(24))
         }
-        scroll.addView(content)
+        scroll.addView(content, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         panel.addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-        this.panel = panel
+        panel.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+            override fun onViewDetachedFromWindow(v: View) { confirmation?.dismiss() }
+        })
         return panel
     }
 
+    /** Optional host route for first-run prompts or update badges. It never starts a transfer. */
+    fun openOfflineData() {
+        open()
+        if (page != Page.OFFLINE) show(Page.OFFLINE)
+    }
+
     fun open() {
-        showMain()
+        if (isOpen) return
+        mainScrollY = 0
+        show(Page.MAIN)
         panel.visibility = View.VISIBLE
         screenState.enter(ScreenState.Layer.SETTINGS)
     }
 
     fun close() {
+        if (!isOpen) return
+        confirmation?.dismiss()
         panel.visibility = View.GONE
         screenState.exit(ScreenState.Layer.SETTINGS)
         onClose?.invoke()
     }
 
-    /** Back arrow / hardware back while open: closes the sub-page first.
-     * Returns false when the whole panel closed (caller resets the tab). */
-    fun back(): Boolean {
-        return if (page != Page.MAIN) {
-            showMain()
-            true
-        } else {
-            close()
-            false
-        }
-    }
-
-    private fun onBackArrow() {
-        back()
+    /** Back arrow / system back: return from a subpage before closing the tab. */
+    fun back(): Boolean = if (page != Page.MAIN) {
+        show(Page.MAIN)
+        true
+    } else {
+        close()
+        false
     }
 
     fun refreshStatus() {
-        if (::statusView.isInitialized) statusView.text = statusText()
+        statusView?.text = statusText().split('·').joinToString("\n") { it.trim() }
     }
 
-    /** Download progress from DataManager; safe to call any time. */
+    /** Safe before build or while the panel is closed or on another subpage. */
     fun setProgress(visible: Boolean, label: String?, pct: Int) {
-        if (!::progressRow.isInitialized) return
-        progressRow.visibility = if (visible) View.VISIBLE else View.GONE
-        if (label != null) {
-            progressBar.progress = pct
-            progressText.text = "מוריד $label: $pct%"
+        download = if (visible) OfflineDownload.from(label, pct) else null
+        if (visible) {
+            transferError = null
+            confirmation?.dismiss()
+        }
+        renderTransfer()
+    }
+
+    /** Optional host hooks. The current import result remains exposed by DataManager's toast. */
+    fun setImportInProgress(visible: Boolean) {
+        importing = visible
+        if (visible) {
+            transferError = null
+            confirmation?.dismiss()
+        }
+        renderTransfer()
+    }
+
+    fun setTransferError(message: String?) {
+        transferError = message?.takeIf { it.isNotBlank() }
+        renderTransfer()
+    }
+
+    /** Existing update-check callback; update the visible row without stealing scroll or focus. */
+    fun refreshMain() {
+        when (page) {
+            Page.MAIN -> updateRow?.show(appUpdateText())
+            Page.OFFLINE -> updateRow?.show(dataUpdateText())
+            else -> Unit
         }
     }
 
-    // ---- Main page -------------------------------------------------------------
+    private fun show(next: Page) {
+        if (page == Page.MAIN && next != Page.MAIN) mainScrollY = scroll.scrollY
+        page = next
+        titleView.text = next.title
+        ViewCompat.setAccessibilityPaneTitle(panel, next.title)
+        content.removeAllViews()
+        statusView = null
+        updateRow = null
+        transferView = null
+        when (next) {
+            Page.MAIN -> showMain()
+            Page.OFFLINE -> showOffline()
+            Page.ABOUT -> showAbout()
+            Page.DIAGNOSTICS -> showDiagnostics()
+        }
+        scroll.scrollTo(0, 0)
+        if (next == Page.MAIN && mainScrollY != 0) {
+            scroll.post { if (page == Page.MAIN) scroll.scrollTo(0, mainScrollY) }
+        }
+    }
+
+    private fun heading(label: String) {
+        content.addView(context.sectionHeader(fonts, label).apply { ViewCompat.setAccessibilityHeading(this, true) })
+    }
 
     private fun showMain() {
-        page = Page.MAIN
-        titleView.text = "הגדרות"
-        content.removeAllViews()
-
-        // Google Maps settings style: icon-less rows, 16sp title + gray
-        // subtitle, sections separated by dividers, chevrons on sub-pages.
-        content.addView(context.sectionHeader(fonts, "נתונים אופליין"))
-        statusView = TextView(context).apply {
-            textSize = 13f; typeface = fonts.regular; setTextColor(Palette.textSecondary)
-            textDirection = View.TEXT_DIRECTION_RTL
-            setPadding(context.dp(16), 0, context.dp(16), context.dp(6))
+        heading("אחסון ושימוש ללא אינטרנט")
+        content.addView(settingsRow(R.drawable.ic_download_24, "נתוני אופליין",
+            "מצב ההתקנה, עדכון, הורדה וייבוא", subpage = true) { show(Page.OFFLINE) })
+        content.addView(context.divider())
+        heading("אפליקציה")
+        updateRow = updateCheck("בדיקת עדכון אפליקציה", "גרסה מותקנת: ${versionName()}",
+            appUpdateText(), onCheckAppUpdate)
+        content.addView(context.divider())
+        heading("מידע ותמיכה")
+        content.addView(settingsRow(R.drawable.ic_info_24, "אודות PocketIL",
+            "פרטי גרסה, רישיונות וקרדיטים", subpage = true) { show(Page.ABOUT) })
+        content.addView(settingsRow(R.drawable.ic_settings_24, "אבחון מסד הנתונים",
+            "גרסת SQLite, מדדי חיפוש ובדיקת שאילתה", subpage = true) { show(Page.DIAGNOSTICS) })
+        if (hasCrashLog() && onShareCrashLog != null) {
+            content.addView(settingsRow(R.drawable.ic_share_24, "שיתוף דוח קריסה",
+                "שיתוף הדוח מהקריסה האחרונה", onTap = onShareCrashLog))
         }
-        content.addView(statusView)
+    }
+
+    private fun showOffline() {
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = context.rounded(Palette.activeBlueBg, 20f)
+            setPadding(context.dp(16), context.dp(14), context.dp(16), context.dp(14))
+        }
+        card.addView(context.panelText(fonts, "מצב הנתונים במכשיר", 16f, Palette.textPrimary).apply {
+            typeface = fonts.bold
+            ViewCompat.setAccessibilityHeading(this, true)
+        })
+        statusView = context.panelText(fonts, "", 14f, Palette.textSecondary).apply {
+            setPadding(0, context.dp(4), 0, 0)
+            setLineSpacing(context.dp(3).toFloat(), 1f)
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            card.addView(this)
+        }
+        content.addView(card, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            marginStart = context.dp(16)
+            marginEnd = context.dp(16)
+            topMargin = context.dp(8)
+            bottomMargin = context.dp(8)
+        })
         refreshStatus()
 
-        content.addView(context.listRow(fonts, null, "בדיקת עדכון נתונים",
-            dataUpdateText() ?: "משווה את הנתונים המותקנים מול הגרסה העדכנית") { onCheckDataUpdate() })
-        content.addView(context.listRow(fonts, null, "הורדת נתוני אופליין",
-            "מסד עסקים + מפת ישראל + ניווט בקובץ אחד (~260 מ\"ב)") { onDownload() })
-
-        val row = LinearLayout(context).apply {
+        val transferLabel = context.panelText(fonts, "", 14f, Palette.textPrimary).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        val progress = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+            progressTintList = ColorStateList.valueOf(Palette.googleBlue)
+            indeterminateTintList = ColorStateList.valueOf(Palette.googleBlue)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            max = 100
+        }
+        val transferContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(context.dp(16), 0, context.dp(16), context.dp(8))
+            setPadding(context.dp(16), context.dp(8), context.dp(16), context.dp(12))
+            addView(transferLabel)
+            addView(progress, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
-        progressBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal)
-        row.addView(progressBar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        progressText = TextView(context).apply {
-            textSize = 13f; typeface = fonts.regular; setTextColor(Palette.textSecondary)
-            textDirection = View.TEXT_DIRECTION_RTL
-        }
-        row.addView(progressText)
-        row.visibility = View.GONE
-        progressRow = row
-        content.addView(row)
+        content.addView(transferContainer)
 
-        content.addView(context.listRow(fonts, null, "ייבוא חבילת נתונים מהמכשיר",
-            "קובץ israel_data_pack.zip אחד עם כל הנתונים, בלי אינטרנט") { onImportPack() })
-        content.addView(context.listRow(fonts, null, "מחיקת הנתונים מהמכשיר",
-            "מסיר את הקבצים שהורדו או יובאו", titleColor = Palette.destructive) { onDelete() })
+        heading("הורדה ועדכון")
+        updateRow = updateCheck("בדיקת עדכון נתונים", "בדיקה בלבד, ללא הורדה",
+            dataUpdateText(), onCheckDataUpdate)
+        val downloadAction = settingsRow(R.drawable.ic_download_24, "הורדת חבילת הנתונים",
+            "מפה, מאגר עסקים וניווט. נדרש חיבור לאינטרנט.", titleColor = Palette.googleBlue) {
+            if (!transferBusy) {
+                setTransferError(null)
+                onDownload()
+            }
+        }
+        content.addView(downloadAction)
+        val importAction = settingsRow(R.drawable.ic_import_24, "ייבוא חבילה מהמכשיר",
+            "בחירת קובץ החבילה, ללא אינטרנט") {
+            if (!transferBusy) {
+                setTransferError(null)
+                onImportPack()
+            }
+        }
+        content.addView(importAction)
 
         content.addView(context.divider())
-        content.addView(context.sectionHeader(fonts, "אפליקציה"))
-        content.addView(context.listRow(fonts, null, "בדיקת עדכון אפליקציה",
-            appUpdateText() ?: "גרסה מותקנת ${versionName()} - לחצו לבדיקה") { onCheckAppUpdate() })
-
-        content.addView(context.divider())
-        content.addView(context.sectionHeader(fonts, "אודות"))
-        content.addView(context.listRow(fonts, null, "אודות PocketIL",
-            "רישיונות, קרדיטים ומידע על המפתח") { showAbout() })
-        if (hasCrashLog() && onShareCrashLog != null) {
-            content.addView(context.listRow(fonts, null, "שיתוף דוח קריסה",
-                "נשמר מהקריסה האחרונה - שלחו אותו אלינו לתיקון") { onShareCrashLog.invoke() })
+        heading("ניהול אחסון")
+        val deleteAction = settingsRow(R.drawable.ic_delete_24, "מחיקת הנתונים מהמכשיר",
+            "מסירה את חבילת האופליין. מקומות שמורים לא יימחקו.", titleColor = Palette.destructive) {
+            confirmDelete()
         }
-        content.addView(context.listRow(fonts, null, "אבחון מסד הנתונים",
-            "גרסת SQLite, מדדי החיפוש ובדיקת שאילתה חיה") { showDiagnostics() })
+        content.addView(deleteAction)
+        transferView = TransferView(downloadAction, importAction, deleteAction,
+            transferContainer, transferLabel, progress)
+        renderTransfer()
     }
 
-    /** Re-renders the main page in place (update-check results arriving). */
-    fun refreshMain() {
-        if (page == Page.MAIN) showMain()
+    private val transferBusy: Boolean get() = download != null || importing
+
+    private fun renderTransfer() {
+        val ui = transferView ?: return
+        val busy = transferBusy
+        listOf(ui.download, ui.import, ui.delete).forEach { action ->
+            action.isEnabled = !busy
+            action.alpha = if (busy) 0.55f else 1f
+        }
+        val operation = download
+        val label = when {
+            importing -> "מייבא ובודק את חבילת הנתונים…"
+            operation == null -> transferError
+            operation.label == null -> "מכין את ההורדה…"
+            operation.isFinishing -> "מסיים את ההורדה ומכין את הקבצים…"
+            else -> {
+                val pct = NumberFormat.getPercentInstance().format(operation.percent / 100.0)
+                val isolatedPct = BidiFormatter.getInstance(true).unicodeWrap(pct)
+                "בהורדה: ${operation.label} ($isolatedPct)"
+            }
+        }
+        ui.container.visibility = if (label == null) View.GONE else View.VISIBLE
+        ui.progress.visibility = if (busy) View.VISIBLE else View.GONE
+        ui.label.setTextColor(if (busy) Palette.textPrimary else Palette.destructive)
+        // TalkBack should announce phase/error changes, not every incoming percentage.
+        ui.label.accessibilityLiveRegion = if (operation?.label != null && !operation.isFinishing)
+            View.ACCESSIBILITY_LIVE_REGION_NONE else View.ACCESSIBILITY_LIVE_REGION_POLITE
+        if (ui.label.text.toString() != label.orEmpty()) ui.label.text = label.orEmpty()
+        ui.progress.isIndeterminate = importing || operation?.label == null || operation.isFinishing
+        if (!ui.progress.isIndeterminate && operation != null) ui.progress.progress = operation.percent
     }
 
-    // ---- Diagnostics sub-page --------------------------------------------------
+    private fun confirmDelete() {
+        if (transferBusy || confirmation?.isShowing == true) return
+        confirmation = context.panelConfirmation(
+            fonts = fonts,
+            title = "למחוק את נתוני האופליין?",
+            message = "המפה, מאגר העסקים ונתוני הניווט שהורדו או יובאו יימחקו. " +
+                "כדי להשתמש בהם שוב צריך להוריד או לייבא אותם. המקומות השמורים יישארו.",
+            positive = "מחיקת הנתונים",
+            onDismiss = { confirmation = null },
+        ) {
+            if (!transferBusy) {
+                setTransferError(null)
+                onDelete()
+                refreshStatus()
+            }
+        }
+    }
+
+    private fun settingsRow(
+        icon: Int, title: String, subtitle: String, titleColor: Int = Palette.textPrimary,
+        subpage: Boolean = false, onTap: () -> Unit,
+    ): View = createRow(icon, title, subtitle, titleColor, subpage, onTap).row
+
+    private fun createRow(icon: Int, title: String, subtitle: String, titleColor: Int,
+                          subpage: Boolean, onTap: () -> Unit): Row {
+        val titleView = context.panelText(fonts, title, 16f, titleColor)
+        val subtitleView = context.panelText(fonts, subtitle, 13f, Palette.textSecondary)
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = context.dp(64)
+            setPaddingRelative(context.dp(16), context.dp(6), context.dp(16), context.dp(6))
+            foreground = context.ripple()
+            addView(context.iconView(icon, Palette.textSecondary).apply {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            })
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPaddingRelative(context.dp(16), 0, if (subpage) context.dp(12) else 0, 0)
+                addView(titleView)
+                addView(subtitleView)
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            if (subpage) {
+                addView(context.iconView(R.drawable.ic_arrow_back_24, Palette.textSecondary, 18).apply {
+                    // The vector auto-mirrors. Rotate a back arrow to point into the subpage.
+                    rotation = 180f
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                })
+            }
+            setOnClickListener { onTap() }
+        }
+        return Row(row, titleView, subtitleView)
+    }
+
+    private data class Row(val row: View, val title: TextView, val subtitle: TextView)
+
+    private fun updateCheck(title: String, fallback: String, value: String?, onTap: () -> Unit): UpdateRow {
+        val views = createRow(R.drawable.ic_refresh_24, title, fallback, Palette.textPrimary, false, onTap)
+        views.subtitle.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        content.addView(views.row)
+        return UpdateRow(views.row, views.title, title, views.subtitle, fallback).also { it.show(value) }
+    }
+
+    private class UpdateRow(val row: View, val title: TextView, val baseTitle: String,
+                            val subtitle: TextView, val fallback: String) {
+        fun show(value: String?) {
+            val state = offlineUpdateState(value)
+            row.isEnabled = state != OfflineUpdateState.CHECKING
+            title.text = when {
+                state == OfflineUpdateState.ERROR -> "בדיקת עדכון מחדש"
+                value?.startsWith("יש גרסה חדשה") == true -> "פתיחת דף הגרסה החדשה"
+                else -> baseTitle
+            }
+            subtitle.text = value ?: fallback
+            subtitle.setTextColor(if (state == OfflineUpdateState.ERROR) Palette.destructive
+                else Palette.textSecondary)
+        }
+    }
+
+    private class TransferView(val download: View, val import: View, val delete: View, val container: View,
+                               val label: TextView, val progress: ProgressBar)
 
     private fun showDiagnostics() {
-        page = Page.DIAGNOSTICS
-        titleView.text = "אבחון מסד הנתונים"
-        content.removeAllViews()
-        content.addView(TextView(context).apply {
-            text = diagnosticsText()
-            textSize = 15f; typeface = fonts.regular; setTextColor(Palette.textPrimary)
-            textDirection = View.TEXT_DIRECTION_RTL
+        val text = try {
+            diagnosticsText().ifBlank { "אין נתוני אבחון להצגה." }
+        } catch (_: Exception) {
+            "לא ניתן לקרוא את האבחון. חזרו להגדרות ונסו שוב."
+        }
+        content.addView(context.panelText(fonts, text, 15f, Palette.textPrimary).apply {
             setPadding(context.dp(16), context.dp(14), context.dp(16), 0)
             setTextIsSelectable(true)
         })
@@ -218,14 +399,12 @@ class SettingsPanel(
     // ---- About sub-page ----------------------------------------------------------
 
     private fun showAbout() {
-        page = Page.ABOUT
-        titleView.text = "אודות PocketIL"
-        content.removeAllViews()
 
         fun paragraph(text: String, paddingTop: Int = 10): TextView = TextView(context).apply {
             this.text = text
             textSize = 15f; typeface = fonts.regular; setTextColor(Palette.textPrimary)
             textDirection = View.TEXT_DIRECTION_RTL
+            gravity = Gravity.START
             setPadding(context.dp(16), context.dp(paddingTop), context.dp(16), 0)
         }
 
@@ -260,10 +439,104 @@ class SettingsPanel(
 
     private fun linkRow(title: String, url: String): View =
         context.listRow(fonts, R.drawable.ic_share_24, title, titleColor = Palette.googleBlue) {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            } catch (_: ActivityNotFoundException) {
+                Toast.makeText(context, "אין אפליקציה לפתיחת הקישור", Toast.LENGTH_SHORT).show()
+            }
         }
 
     private fun versionName(): String = try {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
     } catch (e: Exception) { "" }
 }
+
+/** Normalizes out-of-range values; a file at 100% can still be validating or unpacking. */
+internal class OfflineDownload private constructor(val label: String?, val percent: Int) {
+    val isFinishing: Boolean get() = label != null && percent == 100
+
+    companion object {
+        fun from(label: String?, pct: Int) = OfflineDownload(label?.takeUnless { it.isBlank() }, pct.coerceIn(0, 100))
+    }
+}
+
+internal enum class OfflineUpdateState { CHECKING, ERROR, READY }
+
+/** The existing host supplies localized status text, not a typed result. */
+internal fun offlineUpdateState(text: String?): OfflineUpdateState = when {
+    text == "בודק..." || text == "בודק…" -> OfflineUpdateState.CHECKING
+    text?.startsWith("בדיקת העדכון נכשלה") == true -> OfflineUpdateState.ERROR
+    else -> OfflineUpdateState.READY
+}
+
+// The two top-level menu panels use the same header and confirmation styling.
+internal fun Context.panelSurface() = LinearLayout(this).apply {
+    orientation = LinearLayout.VERTICAL
+    layoutDirection = View.LAYOUT_DIRECTION_RTL
+    setBackgroundColor(Color.WHITE)
+    visibility = View.GONE
+}
+
+internal fun Context.panelText(fonts: Fonts, label: String, sizeSp: Float, color: Int) = TextView(this).apply {
+    text = label
+    textSize = sizeSp
+    typeface = fonts.regular
+    setTextColor(color)
+    textDirection = View.TEXT_DIRECTION_RTL
+    gravity = Gravity.START
+}
+
+internal fun Context.panelHeader(fonts: Fonts, title: String, backLabel: String,
+                                 onBack: () -> Unit): Pair<LinearLayout, TextView> {
+    val header = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPaddingRelative(dp(8), dp(8), dp(16), dp(8))
+    }
+    ViewCompat.setOnApplyWindowInsetsListener(header) { view, insets ->
+        val safe = insets.getInsets(WindowInsetsCompat.Type.statusBars() or
+            WindowInsetsCompat.Type.displayCutout())
+        // This panel overlays MainActivity's edge-to-edge map. The host still owns bottom nav insets.
+        view.setPaddingRelative(dp(8) + safe.right, safe.top + dp(8), dp(16) + safe.left, dp(8))
+        insets
+    }
+    val button = FrameLayout(this).apply {
+        contentDescription = backLabel
+        foreground = ripple()
+        addView(iconView(R.drawable.ic_arrow_back_24, Palette.textPrimary),
+            FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+        setOnClickListener { onBack() }
+    }
+    val heading = panelText(fonts, title, 21f, Palette.textPrimary).apply {
+        typeface = fonts.bold
+        ViewCompat.setAccessibilityHeading(this, true)
+        setPaddingRelative(dp(8), 0, 0, 0)
+    }
+    header.addView(button, LinearLayout.LayoutParams(dp(48), dp(48)))
+    header.addView(heading, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+    return header to heading
+}
+
+internal fun Context.panelConfirmation(fonts: Fonts, title: String, message: CharSequence, positive: String,
+                                       onDismiss: () -> Unit, onConfirm: () -> Unit): AlertDialog =
+    AlertDialog.Builder(this)
+        .setCustomTitle(panelText(fonts, title, 20f, Palette.textPrimary).apply {
+            typeface = fonts.bold
+            ViewCompat.setAccessibilityHeading(this, true)
+            setPaddingRelative(dp(24), dp(20), dp(24), dp(8))
+        })
+        .setMessage(message)
+        .setNegativeButton("ביטול", null)
+        .setPositiveButton(positive) { _, _ -> onConfirm() }
+        .create().also { dialog ->
+            dialog.setOnDismissListener { onDismiss() }
+            dialog.show()
+            dialog.window?.decorView?.layoutDirection = View.LAYOUT_DIRECTION_RTL
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(Palette.googleBlue)
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(Palette.destructive)
+            dialog.findViewById<TextView>(android.R.id.message)?.apply {
+                typeface = fonts.regular
+                textDirection = View.TEXT_DIRECTION_RTL
+                gravity = Gravity.START
+            }
+        }

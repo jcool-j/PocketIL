@@ -1,24 +1,27 @@
 package io.github.jcool_j.pocketil.ui
 
+import android.app.AlertDialog
 import android.content.Context
-import android.graphics.Color
+import android.text.BidiFormatter
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.BaseAdapter
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
+import androidx.core.view.ViewCompat
 import io.github.jcool_j.pocketil.R
 import io.github.jcool_j.pocketil.data.Place
 import io.github.jcool_j.pocketil.data.SavedStore
+import java.text.NumberFormat
 
-/**
- * The "שמורים" tab: saved places as Google-Maps-style rows (leading bookmark
- * icon, name + address, trailing remove button). Empty state matches the
- * maps look: centered icon + hint text.
- */
+/** The Saved tab reuses rows and lets the user open or explicitly remove individual places. */
 class SavedPanel(
     private val context: Context,
     private val fonts: Fonts,
@@ -27,107 +30,183 @@ class SavedPanel(
 ) {
     lateinit var panel: LinearLayout
         private set
-    private lateinit var list: LinearLayout
-    private lateinit var emptyState: LinearLayout
-    private lateinit var scroll: ScrollView
+    private lateinit var placesList: ListView
+    private lateinit var countView: TextView
+    private val adapter = PlacesAdapter()
+    private var confirmation: AlertDialog? = null
 
-    val isOpen: Boolean get() = panel.visibility == View.VISIBLE
-
+    val isOpen: Boolean get() = ::panel.isInitialized && panel.visibility == View.VISIBLE
     var onClose: (() -> Unit)? = null
 
     fun buildView(): LinearLayout {
-        val panel = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.WHITE)
-        }
-        val header = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(context.dp(8), context.dp(48), context.dp(20), context.dp(10))
-        }
-        header.addView(FrameLayout(context).apply {
-            contentDescription = "חזרה למפה"
-            foreground = context.ripple()
-            val iv = context.iconView(R.drawable.ic_arrow_back_24, Palette.textPrimary)
-            addView(iv, FrameLayout.LayoutParams(context.dp(24), context.dp(24), Gravity.CENTER))
-            setOnClickListener { close() }
-        }, LinearLayout.LayoutParams(context.dp(44), context.dp(44)))
-        header.addView(TextView(context).apply {
-            text = "מקומות שמורים"
-            textSize = 20f; typeface = fonts.bold; setTextColor(Palette.textPrimary)
-            setPadding(context.dp(12), 0, 0, 0)
-        })
+        panel = context.panelSurface()
+        val (header, _) = context.panelHeader(fonts, "מקומות שמורים", "חזרה למפה") { close() }
         panel.addView(header)
         panel.addView(context.divider())
+        ViewCompat.setAccessibilityPaneTitle(panel, "מקומות שמורים")
 
-        val scroll = ScrollView(context)
-        list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        scroll.addView(list)
-        panel.addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-        this.scroll = scroll
-
-        emptyState = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
+        countView = context.panelText(fonts, "", 14f, Palette.textSecondary).apply {
             visibility = View.GONE
-            val icon = context.iconView(R.drawable.ic_bookmark_border_24, Palette.hairline, 72)
-            addView(icon)
-            addView(TextView(context).apply {
-                text = "עוד לא שמרת מקומות"
-                textSize = 16f; typeface = fonts.medium; setTextColor(Palette.textPrimary)
-                gravity = Gravity.CENTER
-                setPadding(0, context.dp(16), 0, context.dp(6))
-            })
-            addView(TextView(context).apply {
-                text = "פתח כרטיס של עסק ולחץ על \"שמירה\""
-                textSize = 14f; typeface = fonts.regular; setTextColor(Palette.textSecondary)
-                gravity = Gravity.CENTER
-            })
+            setPaddingRelative(context.dp(16), context.dp(12), context.dp(16), context.dp(8))
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        panel.addView(emptyState, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        panel.addView(countView)
 
-        this.panel = panel
+        val stack = FrameLayout(context)
+        panel.addView(stack, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        placesList = ListView(context).apply {
+            divider = android.graphics.drawable.ColorDrawable(Palette.hairline)
+            dividerHeight = 1
+            itemsCanFocus = true
+            // Clicks are handled by the separate open and remove targets in each row.
+            selector = android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+        }
+        stack.addView(placesList, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        val empty = emptyView()
+        stack.addView(empty, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        placesList.emptyView = empty
+        placesList.adapter = adapter
+        panel.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+            override fun onViewDetachedFromWindow(v: View) { confirmation?.dismiss() }
+        })
         return panel
     }
 
     fun open() {
+        if (isOpen) return
         refresh()
         panel.visibility = View.VISIBLE
     }
 
     fun close() {
+        if (!isOpen) return
+        confirmation?.dismiss()
         panel.visibility = View.GONE
         onClose?.invoke()
     }
 
     fun refresh() {
-        val places = store.list()
-        list.removeAllViews()
-        val empty = places.isEmpty()
-        emptyState.visibility = if (empty) View.VISIBLE else View.GONE
-        scroll.visibility = if (empty) View.GONE else View.VISIBLE
-        places.forEachIndexed { i, p ->
-            if (i > 0) list.addView(context.divider())
-            list.addView(savedRow(p))
+        if (!::panel.isInitialized) return
+        adapter.places = store.list()
+        adapter.notifyDataSetChanged()
+        val count = adapter.count
+        countView.visibility = if (count == 0) View.GONE else View.VISIBLE
+        countView.text = if (count == 1) "מקום שמור אחד" else {
+            val number = BidiFormatter.getInstance(true).unicodeWrap(NumberFormat.getIntegerInstance().format(count))
+            "$number מקומות שמורים"
         }
     }
 
-    private fun savedRow(p: Place): View {
-        val row = context.listRow(fonts, R.drawable.ic_bookmark_24, p.name,
-            subtitle = listOfNotNull(p.street, p.city).joinToString(", ").ifBlank { null }) {
-            onOpen(p)
+    private fun emptyView(): View {
+        val body = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(context.dp(28), context.dp(24), context.dp(28), context.dp(24))
+            addView(FrameLayout(context).apply {
+                background = context.rounded(Palette.activeBlueBg, 36f)
+                addView(context.iconView(R.drawable.ic_bookmark_border_24, Palette.googleBlue, 36).apply {
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }, FrameLayout.LayoutParams(context.dp(36), context.dp(36), Gravity.CENTER))
+            }, LinearLayout.LayoutParams(context.dp(72), context.dp(72)))
+            addView(context.panelText(fonts, "עדיין אין מקומות שמורים", 20f, Palette.textPrimary).apply {
+                gravity = Gravity.CENTER
+                typeface = fonts.bold
+                ViewCompat.setAccessibilityHeading(this, true)
+                setPadding(0, context.dp(16), 0, context.dp(6))
+            })
+            addView(context.panelText(fonts, "פתחו מקום במפה והקישו על שמירה כדי למצוא אותו שוב כאן.",
+                15f, Palette.textSecondary).apply { gravity = Gravity.CENTER })
+            addView(context.pillButton(fonts, "פתיחת המפה", null, true) { close() }.apply {
+                minHeight = context.dp(48)
+                setPadding(context.dp(20), context.dp(8), context.dp(20), context.dp(8))
+            }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = context.dp(20) })
         }
-        val remove = FrameLayout(context).apply {
-            contentDescription = "הסרה מהשמורים"
-            foreground = context.ripple()
-            val iv = context.iconView(R.drawable.ic_close_24, Palette.textSecondary, 20)
-            addView(iv, FrameLayout.LayoutParams(context.dp(20), context.dp(20), Gravity.CENTER))
-            setOnClickListener {
-                store.remove(p.id)
+        return ScrollView(context).apply {
+            isFillViewport = true
+            addView(body, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+    }
+
+    private fun confirmRemove(place: Place) {
+        if (confirmation?.isShowing == true) return
+        val name = BidiFormatter.getInstance(true).unicodeWrap(place.name)
+        confirmation = context.panelConfirmation(
+            fonts = fonts,
+            title = "להסיר מהמקומות השמורים?",
+            message = "המקום $name יוסר מהשמורים. אפשר לשמור אותו שוב מכרטיס המקום.",
+            positive = "הסרה",
+            onDismiss = { confirmation = null },
+        ) {
+            try {
+                store.remove(place.id)
                 refresh()
+            } catch (_: java.io.IOException) {
+                Toast.makeText(context, "לא ניתן להסיר את המקום. נסו שוב.", Toast.LENGTH_LONG).show()
             }
         }
-        row.addView(remove, LinearLayout.LayoutParams(context.dp(44), context.dp(44)))
-        return row
+    }
+
+    private inner class PlacesAdapter : BaseAdapter() {
+        var places: List<Place> = emptyList()
+        override fun getCount(): Int = places.size
+        override fun getItem(position: Int): Place = places[position]
+        override fun getItemId(position: Int): Long = places[position].id
+        override fun hasStableIds(): Boolean = true
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View =
+            ((convertView as? SavedRow) ?: SavedRow()).apply { bind(getItem(position)) }
+    }
+
+    private inner class SavedRow : LinearLayout(context) {
+        private val titleView = context.panelText(fonts, "", 16f, Palette.textPrimary).apply {
+            typeface = fonts.medium
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
+        }
+        private val addressView = context.panelText(fonts, "", 14f, Palette.textSecondary)
+        private val openButton = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            minimumHeight = context.dp(68)
+            gravity = Gravity.CENTER_VERTICAL
+            setPaddingRelative(context.dp(16), context.dp(10), context.dp(8), context.dp(10))
+            foreground = context.ripple()
+            addView(FrameLayout(context).apply {
+                background = context.rounded(Palette.activeBlueBg, 20f)
+                addView(context.iconView(R.drawable.ic_bookmark_24, Palette.googleBlue, 20).apply {
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }, FrameLayout.LayoutParams(context.dp(20), context.dp(20), Gravity.CENTER))
+            }, LinearLayout.LayoutParams(context.dp(40), context.dp(40)))
+            addView(LinearLayout(context).apply {
+                orientation = VERTICAL
+                setPaddingRelative(context.dp(12), 0, 0, 0)
+                addView(titleView)
+                addView(addressView)
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }
+        private val removeButton = FrameLayout(context).apply {
+            foreground = context.ripple()
+            addView(context.iconView(R.drawable.ic_delete_24, Palette.textSecondary, 20),
+                FrameLayout.LayoutParams(context.dp(20), context.dp(20), Gravity.CENTER))
+        }
+
+        init {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPaddingRelative(0, 0, context.dp(8), 0)
+            addView(openButton, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(removeButton, LinearLayout.LayoutParams(context.dp(48), context.dp(48)))
+        }
+
+        fun bind(place: Place) {
+            titleView.text = place.name
+            val bidi = BidiFormatter.getInstance(true)
+            val address = listOfNotNull(place.street, place.city).filter { it.isNotBlank() }
+                .joinToString(", ") { bidi.unicodeWrap(it) }
+            addressView.visibility = if (address.isBlank()) View.GONE else View.VISIBLE
+            addressView.text = address
+            openButton.contentDescription = if (address.isBlank()) place.name else "${bidi.unicodeWrap(place.name)}, $address"
+            openButton.setOnClickListener { onOpen(place) }
+            removeButton.contentDescription = "הסרת ${bidi.unicodeWrap(place.name)} מהשמורים"
+            removeButton.setOnClickListener { confirmRemove(place) }
+        }
     }
 }
