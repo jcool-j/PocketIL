@@ -7,6 +7,8 @@ android {
     namespace = "io.github.jcool_j.pocketil"
     compileSdk = 35
 
+    testOptions.unitTests.isIncludeAndroidResources = true
+
     defaultConfig {
         applicationId = "io.github.jcool_j.pocketil"
         minSdk = 26
