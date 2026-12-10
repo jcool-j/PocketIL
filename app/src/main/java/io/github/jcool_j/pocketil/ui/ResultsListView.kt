@@ -150,7 +150,7 @@ class ResultsListView(
     }
 
     private fun placeRow(place: Place, onClick: () -> Unit): View {
-        val category = place.category?.takeIf { it.isNotBlank() }?.let { CATEGORY_LABELS[it] ?: it.replace('_', ' ') }
+        val category = io.github.jcool_j.pocketil.places.CategoryLabels.label(place.category)
         val address = listOfNotNull(place.street, place.city).map { it.trim() }.filter { it.isNotEmpty() }
             .distinct().joinToString(", ") { bidi.unicodeWrap(it) }
         val distance = place.distanceMeters.takeIf { it.isFinite() && it >= 0 }?.let(::distanceText)
@@ -263,14 +263,4 @@ class ResultsListView(
         if (scroll.layoutParams.height != height) scroll.layoutParams = scroll.layoutParams.apply { this.height = height }
     }
 
-    private companion object {
-        val CATEGORY_LABELS = mapOf(
-            "restaurant" to "מסעדה", "casual_eatery" to "מסעדה", "cafe" to "בית קפה", "coffee_shop" to "בית קפה",
-            "gas_station" to "תחנת דלק", "fuel" to "תחנת דלק", "gas" to "תחנת דלק", "fueling_station" to "תחנת דלק",
-            "hotel" to "מלון", "supermarket" to "סופרמרקט", "grocery" to "מכולת", "greengrocer" to "חנות ירקות",
-            "pharmacy" to "בית מרקחת", "pharmacy_and_drug_store" to "בית מרקחת", "bank" to "בנק",
-            "bank_or_credit_union" to "בנק או אגודת אשראי", "atm" to "כספומט", "parking" to "חניה",
-            "parking_entrance" to "כניסה לחניון", "shopping_mall" to "קניון", "mall" to "קניון", "beach" to "חוף",
-        )
-    }
 }
