@@ -56,4 +56,20 @@ class UiScreenshotTest {
             output.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         }
     }
+    @Test fun modalReplacesContentWithoutReportingDismissal() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val context = controller.get()
+            val sheet = ModalSheet(context, Fonts(context.assets))
+            val host = sheet.buildView()
+            context.setContentView(host)
+            var dismissed = 0
+            sheet.onDismiss = { dismissed++ }
+            sheet.show(sheet.titleView("שכבות מפה"))
+            val next = sheet.titleView("אפשרויות תצוגה")
+            sheet.show(next)
+            assertTrue(sheet.isShowing)
+            assertTrue(next.parent != null)
+            assertEquals(0, dismissed)
+        }
+    }
 }

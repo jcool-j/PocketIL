@@ -23,6 +23,8 @@ class ModalSheet(private val context: Context, private val fonts: Fonts) {
         private set
     private lateinit var sheet: LinearLayout
     private lateinit var contentHost: LinearLayout
+    private var transition = 0
+    private var dismissing = false
 
     val isShowing: Boolean get() = ::root.isInitialized && root.visibility == View.VISIBLE
 
@@ -32,13 +34,15 @@ class ModalSheet(private val context: Context, private val fonts: Fonts) {
         val root = FrameLayout(context)
         root.setBackgroundColor(Color.argb(0x66, 0, 0, 0))
         root.setOnClickListener { dismiss() }
+        root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         root.visibility = View.GONE
 
         sheet = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawableTopRounded()
             elevation = context.dp(8).toFloat()
-            setOnClickListener { /* consume taps inside the sheet */ }
+            isClickable = true
+            isFocusableInTouchMode = true
         }
         val handle = View(context).apply {
             background = context.rounded(Color.rgb(218, 220, 224), 2f)
@@ -74,21 +78,37 @@ class ModalSheet(private val context: Context, private val fonts: Fonts) {
     }
 
     fun show(content: View) {
+        val showing = isShowing && !dismissing
+        val token = ++transition
+        dismissing = false
+        sheet.animate().cancel()
         contentHost.removeAllViews()
         contentHost.addView(content)
         root.visibility = View.VISIBLE
+        sheet.requestFocus()
+        if (showing) {
+            sheet.translationY = 0f
+            return
+        }
         sheet.post {
+            if (token != transition || dismissing || !isShowing) return@post
             sheet.translationY = sheet.height.toFloat()
             sheet.animate().translationY(0f).setDuration(220).start()
         }
     }
 
     fun dismiss() {
-        if (!isShowing) return
+        if (!isShowing || dismissing) return
+        val token = ++transition
+        dismissing = true
+        sheet.animate().cancel()
         sheet.animate().translationY(sheet.height.toFloat()).setDuration(180).withEndAction {
-            root.visibility = View.GONE
-            sheet.translationY = 0f
-            onDismiss?.invoke()
+            if (token == transition) {
+                dismissing = false
+                root.visibility = View.GONE
+                sheet.translationY = 0f
+                onDismiss?.invoke()
+            }
         }.start()
     }
 

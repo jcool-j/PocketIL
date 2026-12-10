@@ -146,7 +146,10 @@ class MainActivity : ComponentActivity() {
         val windowRoot = FrameLayout(this)
         mapView = MapView(this)
         windowRoot.addView(mapView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        val root = FrameLayout(this)
+        val root = FrameLayout(this).apply {
+            isFocusableInTouchMode = true
+            descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
+        }
         windowRoot.addView(root, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         ViewCompat.setOnApplyWindowInsetsListener(windowRoot) { _, insets ->
             val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or
@@ -421,6 +424,7 @@ class MainActivity : ComponentActivity() {
         }
 
         setContentView(windowRoot)
+        root.requestFocus()
         ViewCompat.requestApplyInsets(windowRoot)
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
         mapView.onCreate(savedInstanceState)
