@@ -39,6 +39,7 @@ class RoutePanel(private val context: Context, private val fonts: Fonts) {
     private lateinit var destination: TextView
 
     val isShowing: Boolean get() = ::root.isInitialized && root.visibility == View.VISIBLE
+    val visibleSheetHeight: Int get() = if (isShowing) scroll.height else 0
 
     fun buildView(): FrameLayout {
         if (::root.isInitialized) return root
@@ -55,7 +56,15 @@ class RoutePanel(private val context: Context, private val fonts: Fonts) {
         body = column().apply {
             setPaddingRelative(context.dp(20), context.dp(12), context.dp(20), context.dp(20))
         }
-        scroll = ScrollView(context).apply {
+        scroll = object : ScrollView(context) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val available = MeasureSpec.getSize(heightMeasureSpec)
+                val height = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.AT_MOST && available > 0)
+                    MeasureSpec.makeMeasureSpec((available * 0.54f).toInt(), MeasureSpec.AT_MOST)
+                else heightMeasureSpec
+                super.onMeasure(widthMeasureSpec, height)
+            }
+        }.apply {
             isClickable = true // Taps on empty panel space must not hit the scrim.
             clipToOutline = true
             background = GradientDrawable().apply {
