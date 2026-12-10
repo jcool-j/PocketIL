@@ -61,7 +61,12 @@ class RoutingManager(
         val timeMillis: Long,
         val points: List<LatLng>,
         val instructions: List<String>,
+        /** Per-step geometry for live guidance; empty when unknown. */
+        val steps: List<Step> = emptyList(),
     ) {
+        /** One turn instruction: text, index into [points] where it starts, length in meters. */
+        data class Step(val text: String, val startIndex: Int, val distanceMeters: Double)
+
         /** "12.4 ק״מ" / "850 מ׳" */
         val distanceText: String
             get() = if (distanceMeters >= 1000)
@@ -107,10 +112,16 @@ class RoutingManager(
                         val best = rsp.best
                         val tr = h.translationMap.getWithFallBack(Locale("he"))
                         val steps = best.instructions.map { it.getTurnDescription(tr) }
+                        var offset = 0
+                        val stepGeo = best.instructions.mapIndexed { i, ins ->
+                            val st = Route.Step(steps[i], offset, ins.distance)
+                            offset += ins.points.size()
+                            st
+                        }
                         val pl = best.points
                         val pts = ArrayList<LatLng>(pl.size())
                         for (i in 0 until pl.size()) pts.add(LatLng(pl.getLat(i), pl.getLon(i)))
-                        Route(best.distance, best.time, pts, steps)
+                        Route(best.distance, best.time, pts, steps, stepGeo)
                     }
                 } catch (_: Exception) {
                     null
