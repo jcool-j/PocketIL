@@ -87,7 +87,7 @@ class AccessibilityAuditTest {
                 rp.show(RouteUiState.Ready("תל אביב", "כ-13 דקות", "8.4 ק״מ", listOf("צאו לדרך", "פנו ימינה", "הגעתם")))
                 ctx.setContentView(rh); layoutAndRender(rh, scale, "route"); all += audit("route@$scale", rh)
 
-                val saved = SavedPanel(ctx, fonts, SavedStore(ctx)) {}
+                val saved = SavedPanel(ctx, fonts, SavedStore(ctx), onOpen = {})
                 val sh = host(saved.buildView()); saved.open()
                 ctx.setContentView(sh); layoutAndRender(sh, scale, "saved-empty"); all += audit("saved@$scale", sh)
 

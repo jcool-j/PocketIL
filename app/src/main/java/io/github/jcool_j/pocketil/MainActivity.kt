@@ -327,7 +327,7 @@ class MainActivity : ComponentActivity() {
 
         // ---- Saved places tab
         savedStore = SavedStore(this)
-        savedPanel = SavedPanel(this, fonts, savedStore, onOpen = { p ->
+        savedPanel = SavedPanel(this, fonts, savedStore, refPoint = { mapController.refPoint() }, onOpen = { p ->
             savedPanel.close()
             mapController.centerOn(LatLng(p.lat, p.lon), 16.0, animate = true)
             placeCard.showPlace(p)

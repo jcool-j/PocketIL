@@ -17,6 +17,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.view.ViewCompat
 import io.github.jcool_j.pocketil.R
+import io.github.jcool_j.pocketil.data.Geo
 import io.github.jcool_j.pocketil.data.Place
 import io.github.jcool_j.pocketil.data.SavedStore
 import java.text.NumberFormat
@@ -27,6 +28,8 @@ class SavedPanel(
     private val fonts: Fonts,
     private val store: SavedStore,
     private val onOpen: (Place) -> Unit,
+    /** Reference for distance ordering/labels; null keeps insertion order. */
+    private val refPoint: (() -> org.maplibre.android.geometry.LatLng?)? = null,
 ) {
     lateinit var panel: LinearLayout
         private set
@@ -35,6 +38,10 @@ class SavedPanel(
     private lateinit var empty: View
     private val adapter = PlacesAdapter()
     private var confirmation: AlertDialog? = null
+    private var refSnapshot: org.maplibre.android.geometry.LatLng? = null
+
+    internal val shownCount: Int get() = adapter.count
+    internal fun shownPlace(index: Int): Place = adapter.getItem(index)
 
     val isOpen: Boolean get() = ::panel.isInitialized && panel.visibility == View.VISIBLE
     var onClose: (() -> Unit)? = null
@@ -88,7 +95,11 @@ class SavedPanel(
 
     fun refresh() {
         if (!::panel.isInitialized) return
-        adapter.places = store.list()
+        val ref = refPoint?.invoke()
+        refSnapshot = ref
+        val all = store.list()
+        adapter.places = if (ref == null) all
+            else all.sortedBy { Geo.distanceMeters(ref.latitude, ref.longitude, it.lat, it.lon) }
         adapter.notifyDataSetChanged()
         val count = adapter.count
         placesList.visibility = if (count == 0) View.GONE else View.VISIBLE
@@ -203,9 +214,12 @@ class SavedPanel(
             val bidi = BidiFormatter.getInstance(true)
             val address = listOfNotNull(place.street, place.city).filter { it.isNotBlank() }
                 .joinToString(", ") { bidi.unicodeWrap(it) }
-            addressView.visibility = if (address.isBlank()) View.GONE else View.VISIBLE
-            addressView.text = address
-            openButton.contentDescription = if (address.isBlank()) place.name else "${bidi.unicodeWrap(place.name)}, $address"
+            val ref = refSnapshot
+            val distance = ref?.let { Geo.distanceText(Geo.distanceMeters(it.latitude, it.longitude, place.lat, place.lon)) }
+            val subtitle = listOfNotNull(distance, address.ifBlank { null }).joinToString(" · ")
+            addressView.visibility = if (subtitle.isBlank()) View.GONE else View.VISIBLE
+            addressView.text = subtitle
+            openButton.contentDescription = if (subtitle.isBlank()) place.name else "${bidi.unicodeWrap(place.name)}, $subtitle"
             openButton.setOnClickListener { onOpen(place) }
             removeButton.contentDescription = "הסרת ${bidi.unicodeWrap(place.name)} מהשמורים"
             removeButton.setOnClickListener { confirmRemove(place) }
