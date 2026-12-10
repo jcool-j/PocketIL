@@ -33,8 +33,15 @@ class SearchRepository(private val directory: DirectoryDb) : SearchSource {
      */
     override suspend fun search(query: String, lat: Double, lon: Double, limit: Int): List<Place> =
         withContext(Dispatchers.IO) {
-            val pool = directory.search(query, lat, lon, limit = POOL_SIZE)
-            SearchRanker.rank(pool, query, limit)
+            // Literal query first; only when it finds nothing try cleaned, layout-swapped
+            // and shortened variants (see QueryVariants).
+            var used = query
+            var pool = emptyList<Place>()
+            for (v in QueryVariants.variants(query)) {
+                pool = directory.search(v, lat, lon, limit = POOL_SIZE)
+                if (pool.isNotEmpty()) { used = v; break }
+            }
+            SearchRanker.rank(pool, used, limit)
         }
 
     /** Nearest places in one of the given stored category ids (category chips,
