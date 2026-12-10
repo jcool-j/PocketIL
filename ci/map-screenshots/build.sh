@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=$(git rev-parse --show-toplevel)
+source_root="${MAP_QA_SOURCE:-$root}"
 out="${RUNNER_TEMP:?}/pocketil-map-qa-build"
 mkdir "$out"
 # Copy only needed build inputs. The real checkout stays byte-for-byte unchanged.
-cp -r "$root/app" "$root/build.gradle.kts" "$root/settings.gradle.kts" "$root/gradle.properties" "$out/"
+mkdir "$out/app"
+cp -r "$source_root/app/src" "$source_root/app/build.gradle.kts" "$source_root/app/proguard-rules.pro" "$out/app/"
+cp "$source_root/build.gradle.kts" "$source_root/settings.gradle.kts" "$source_root/gradle.properties" "$out/"
 ci="$root/ci/map-screenshots"
 python3 "$ci/prepare_debug.py" "$out"
 cp "$ci/CiMapQa.kt" "$out/app/src/main/java/io/github/jcool_j/pocketil/map/"

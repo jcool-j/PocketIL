@@ -3,6 +3,7 @@ set -euo pipefail
 pkg=io.github.jcool_j.pocketil
 qa="$PWD/ci/map-screenshots"
 out="$PWD/map-qa-out"
+fixture_db="${MAP_QA_SOURCE:-$PWD}/app/src/test/resources/israel_directory_fixture.db"
 mkdir -p "$out"
 scene=bootstrap
 cleanup() {
@@ -32,12 +33,12 @@ adb shell svc data disable
 adb install -t "$RUNNER_TEMP/pocketil-map-qa-build/app/build/outputs/apk/debug/app-debug.apk"
 adb shell "run-as $pkg mkdir -p files"
 adb shell -T "run-as $pkg sh -c 'cat > files/israel_map.pmtiles'" < "$RUNNER_TEMP/israel_map.pmtiles"
-adb shell -T "run-as $pkg sh -c 'cat > files/israel_directory.db'" < app/src/test/resources/israel_directory_fixture.db
+adb shell -T "run-as $pkg sh -c 'cat > files/israel_directory.db'" < "$fixture_db"
 adb shell "run-as $pkg ls -l files" > "$out/seeded-files.txt"
 for file in israel_map.pmtiles israel_directory.db; do
     case $file in
         israel_map.pmtiles) local_file="$RUNNER_TEMP/israel_map.pmtiles" ;;
-        israel_directory.db) local_file=app/src/test/resources/israel_directory_fixture.db ;;
+        israel_directory.db) local_file="$fixture_db" ;;
     esac
     adb exec-out "run-as $pkg cat files/$file" | cmp "$local_file" -
 done

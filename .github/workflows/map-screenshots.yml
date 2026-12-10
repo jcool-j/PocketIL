@@ -25,6 +25,12 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: Check out the exact integration commit under test
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: 9fa0a2217c196df74e78dbdf711ef366b9fe76db
+          path: map-qa-source
+          persist-credentials: false
       - name: Require KVM and prepare diagnostics
         run: |
           mkdir -p "$GITHUB_WORKSPACE/map-qa-out"
@@ -42,11 +48,12 @@ jobs:
           cache-disabled: true
       - name: Verify offline fixture and build x86_64 debug APK
         run: |
-          python3 app/src/test/fixtures/verify_fixture.py
+          git -C map-qa-source rev-parse HEAD | tee map-qa-out/source-commit.txt
+          python3 map-qa-source/app/src/test/fixtures/verify_fixture.py
           python3 ci/map-screenshots/fixture.py "$RUNNER_TEMP/israel_map.pmtiles"
           python3 -m venv "$RUNNER_TEMP/map-qa-python"
           "$RUNNER_TEMP/map-qa-python/bin/python" -m pip install Pillow==12.3.0
-          bash ci/map-screenshots/build.sh
+          MAP_QA_SOURCE="$GITHUB_WORKSPACE/map-qa-source" bash ci/map-screenshots/build.sh
       - name: Boot emulator and capture actual PocketIL map frames
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -58,7 +65,7 @@ jobs:
           # Boot with -accel on is the KVM check; no separate diagnostic can fail a good run.
           disable-linux-hw-accel: 'false'
           emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -accel on
-          script: bash ci/map-screenshots/capture.sh
+          script: MAP_QA_SOURCE="$GITHUB_WORKSPACE/map-qa-source" bash ci/map-screenshots/capture.sh
       - name: Upload map QA results and diagnostics (no APK)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
