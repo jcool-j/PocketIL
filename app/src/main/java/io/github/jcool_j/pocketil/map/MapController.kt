@@ -43,13 +43,20 @@ class MapController(
     private var markerJob: Job? = null
     private var tapJob: Job? = null
 
+    /** Blue dot + accuracy ring, fed manually from LocationController fixes. */
+    private val locationPuck = LocationPuckController(context)
+
     /** Master switch for the business-marker layer (layers FAB, stage 3). */
     private var markersEnabled = true
 
     fun setup() {
+        markerManager.categoryIcons = CategoryIcons.load(context)
+        locationPuck.hasPermission = { location.hasPermission }
+        location.onLocationFixRaw = { locationPuck.onNewLocation(it) }
         mapView.getMapAsync { m ->
             map = m
             styleManager.apply(m)
+            locationPuck.onMapReady(mapView, m)
             m.uiSettings.isCompassEnabled = true
             m.moveCamera(CameraUpdateFactory.newLatLngZoom(refPoint(), 7.0))
 

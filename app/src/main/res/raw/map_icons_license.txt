@@ -1,0 +1,4 @@
+The map_marker_* marker icons embed glyphs from Maki, the map icon set by
+Mapbox (https://github.com/mapbox/maki). Maki is released under the CC0 1.0
+Universal license (public domain dedication):
+https://creativecommons.org/publicdomain/zero/1.0/
