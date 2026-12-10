@@ -1,69 +1,83 @@
 package io.github.jcool_j.pocketil.ui
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
+import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/**
- * Google-Maps-style category chip row (report stage 3): a horizontal strip
- * of pill chips under the search bar. Single-select: tapping a chip filters
- * to that category; tapping the active chip again clears it. Hebrew labels
- * are display-only; each chip carries the stored DB category ids it queries
- * (values as they appear in israel_directory.db).
- *
- * Styling follows the familiar maps pill: white background, hairline border,
- * blue-tinted background + blue border + blue text when active. The chip text
- * doubles as the accessibility label; touch target is 38dp+ tall.
- */
+/** One selected category at most. Off-screen chips can be reached by scrolling or focus. */
 class CategoryChipsView(context: Context, private val fonts: Fonts) {
-
     data class Category(val label: String, val dbCategories: Set<String>)
 
-    /** Called when the selection changes; null when nothing is selected. */
     var onSelectionChanged: ((Category?) -> Unit)? = null
 
-    val view: HorizontalScrollView = HorizontalScrollView(context).apply {
+    val view = HorizontalScrollView(context).apply {
+        layoutDirection = View.LAYOUT_DIRECTION_RTL
         isHorizontalScrollBarEnabled = false
         clipToPadding = false
     }
 
     private val row = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
+        layoutDirection = View.LAYOUT_DIRECTION_RTL
+        setPaddingRelative(context.dp(4), context.dp(2), context.dp(4), context.dp(2))
     }
     private var selected: TextView? = null
-    private var selectedCategory: Category? = null
+
+    var selectedCategory: Category? = null
+        private set
 
     init {
         view.addView(row)
     }
 
     fun setCategories(categories: List<Category>) {
-        row.removeAllViews()
+        val previous = selectedCategory
         clearSelection()
+        row.removeAllViews()
         val ctx = view.context
         categories.forEachIndexed { i, cat ->
+            val active = cat == previous
             val chip = TextView(ctx).apply {
                 text = cat.label
+                textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
                 textSize = 14f
                 typeface = fonts.medium
                 gravity = Gravity.CENTER
-                setPadding(ctx.dp(14), 0, ctx.dp(14), 0)
+                minWidth = ctx.dp(48)
+                minHeight = ctx.dp(48)
+                setPaddingRelative(ctx.dp(14), ctx.dp(6), ctx.dp(14), ctx.dp(6))
+                isFocusable = true
+                accessibilityDelegate = object : View.AccessibilityDelegate() {
+                    override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                        super.onInitializeAccessibilityNodeInfo(host, info)
+                        info.className = android.widget.ToggleButton::class.java.name
+                        info.isCheckable = true
+                        info.isChecked = host.isSelected
+                        info.isSelected = false // Avoid reading the selection state twice.
+                    }
+                }
                 setOnClickListener { toggle(cat, this) }
             }
-            style(chip, active = false)
+            style(chip, active)
+            if (active) {
+                selected = chip
+                selectedCategory = cat
+            }
             row.addView(chip, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, ctx.dp(38)).apply {
-                marginStart = if (i == 0) ctx.dp(12) else ctx.dp(8)
-                marginEnd = if (i == categories.lastIndex) ctx.dp(12) else 0
-            })
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { marginStart = if (i == 0) 0 else ctx.dp(8) })
         }
     }
 
-    /** Clears the active chip (e.g. when a free-text search takes over). */
+    /** Reset without launching a query or dismissing a newer text results panel. */
     fun clearSelection() {
         selected?.let { style(it, active = false) }
         selected = null
@@ -75,7 +89,7 @@ class CategoryChipsView(context: Context, private val fonts: Fonts) {
             clearSelection()
             onSelectionChanged?.invoke(null)
         } else {
-            selected?.let { style(it, active = false) }
+            clearSelection()
             selected = chip
             selectedCategory = cat
             style(chip, active = true)
@@ -85,12 +99,13 @@ class CategoryChipsView(context: Context, private val fonts: Fonts) {
 
     private fun style(chip: TextView, active: Boolean) {
         val ctx = chip.context
-        chip.background = GradientDrawable().apply {
-            cornerRadius = ctx.dp(19).toFloat()
-            setColor(if (active) Color.rgb(232, 240, 254) else Color.WHITE)
-            setStroke(ctx.dp(1), if (active) Palette.googleBlue else Color.rgb(218, 220, 224))
+        val fill = GradientDrawable().apply {
+            cornerRadius = ctx.dp(24).toFloat()
+            setColor(if (active) Palette.activeBlueBg else Color.WHITE)
+            setStroke(ctx.dp(1), if (active) Palette.googleBlue else Palette.hairline)
         }
-        chip.setTextColor(if (active) Palette.googleBlue else Palette.textPrimary)
-        chip.elevation = ctx.dp(1).toFloat()
+        chip.background = RippleDrawable(ColorStateList.valueOf(0x1A1A73E8), fill, null)
+        chip.setTextColor(if (active) Color.rgb(23, 78, 166) else Palette.textPrimary)
+        chip.isSelected = active
     }
 }
