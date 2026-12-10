@@ -103,6 +103,11 @@ class MainActivity : ComponentActivity() {
     private var routeRequestId = 0
     private var routeDestination: Place? = null
     private var displayedRoute: RoutingManager.Route? = null
+    private lateinit var guidanceView: io.github.jcool_j.pocketil.ui.route.GuidanceView
+    private var navSession: io.github.jcool_j.pocketil.nav.NavigationSession? = null
+    private var navDestination: Place? = null
+    private var navRerouting = false
+    private var navLastReroute = 0L
     private var isImeVisible = false
     private var offlineDataMissing = false
     private lateinit var settings: SettingsPanel
@@ -366,6 +371,10 @@ class MainActivity : ComponentActivity() {
         routePanel = RoutePanel(this, fonts)
         root.addView(routePanel.buildView(), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
+        guidanceView = io.github.jcool_j.pocketil.ui.route.GuidanceView(this, fonts)
+        root.addView(guidanceView.build(), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        guidanceView.onEnd = ::stopNavigation
+
         centerProgress = ProgressBar(this)
         centerProgress.visibility = View.GONE
         root.addView(centerProgress, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
@@ -456,6 +465,8 @@ class MainActivity : ComponentActivity() {
         }
         routePanel.onRetry = { routeDestination?.let(::onRouteToPlace) }
         routePanel.onClearRoute = ::clearRoute
+        routePanel.onStartNavigation = ::startNavigation
+        locationController.onGuidanceFix = { loc -> onGuidanceFix(loc) }
         routePanel.onOpenSettings = {
             placeCard.hide()
             openOfflineData()
@@ -562,7 +573,7 @@ class MainActivity : ComponentActivity() {
             else -> false
         }
         bottomBar.view.visibility =
-            if (tabLayer && !isImeVisible && !layersSheet.isShowing && !routePanel.isShowing) View.VISIBLE else View.GONE
+            if (tabLayer && !isImeVisible && !layersSheet.isShowing && !routePanel.isShowing && !navActive()) View.VISIBLE else View.GONE
         when (screenState.top) {
             ScreenState.Layer.MAP -> bottomBar.setSelected(BottomNavBar.Tab.EXPLORE)
             ScreenState.Layer.SETTINGS -> bottomBar.setSelected(BottomNavBar.Tab.SETTINGS)
@@ -570,7 +581,7 @@ class MainActivity : ComponentActivity() {
             else -> Unit
         }
         downloadPromptCard.visibility = if (offlineDataMissing && screenState.top == ScreenState.Layer.MAP &&
-            !isImeVisible && !layersSheet.isShowing && !routePanel.isShowing) View.VISIBLE else View.GONE
+            !isImeVisible && !layersSheet.isShowing && !routePanel.isShowing && !navActive()) View.VISIBLE else View.GONE
         updateFabOffset()
         updateMapChrome()
     }
@@ -661,9 +672,82 @@ class MainActivity : ComponentActivity() {
                 return@route
             }
             displayedRoute = route
+            navDestination = place
             mapController.showRoute(route.points)
             routePanel.show(RouteUiState.Ready(place.name, route.durationText, route.distanceText, route.instructions))
             frameRouteOnMap(route.points)
+        }
+    }
+
+    // ---- Live guidance --------------------------------------------------------
+
+    private fun navActive() = ::guidanceView.isInitialized && guidanceView.isShowing
+
+    private fun startNavigation() {
+        val route = displayedRoute ?: return
+        if (route.steps.isEmpty()) return
+        beginSession(route)
+        val edge = mapBaseInsets()
+        guidanceView.show(edge.top, edge.bottom)
+        topChrome.visibility = View.GONE
+        bottomBar.view.visibility = View.GONE
+        locationController.setGuidanceRate(true)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        locationController.deviceLocation?.let { onGuidanceFix(android.location.Location("last").apply {
+            latitude = it.latitude; longitude = it.longitude }) }
+    }
+
+    private fun beginSession(route: RoutingManager.Route) {
+        navSession = io.github.jcool_j.pocketil.nav.NavigationSession(
+            route.points.map { doubleArrayOf(it.latitude, it.longitude) },
+            route.steps.map { io.github.jcool_j.pocketil.nav.NavigationSession.Step(it.text, it.startIndex, it.distanceMeters) },
+            route.timeMillis)
+        navRerouting = false
+    }
+
+    private fun stopNavigation() {
+        navSession = null
+        guidanceView.hide()
+        topChrome.visibility = View.VISIBLE
+        locationController.setGuidanceRate(false)
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        clearRoute()
+        updateChrome()
+    }
+
+    private fun onGuidanceFix(loc: android.location.Location) {
+        val session = navSession ?: return
+        if (!guidanceView.isShowing || navRerouting) return
+        val st = session.update(loc.latitude, loc.longitude)
+        if (st.arrived) {
+            guidanceView.showArrived()
+            mapController.centerOn(LatLng(st.snappedLat, st.snappedLon), 17.0, true)
+            return
+        }
+        if (st.offRoute) { rerouteFrom(LatLng(loc.latitude, loc.longitude)); return }
+        val etaText = io.github.jcool_j.pocketil.nav.RoutingManager.Route(
+            st.remainingMeters, st.remainingMillis, emptyList(), emptyList()).let { "${it.durationText} · ${it.distanceText}" }
+        guidanceView.bind(st, etaText)
+        mapController.centerOn(LatLng(st.snappedLat, st.snappedLon), 17.0, true)
+    }
+
+    private fun rerouteFrom(from: LatLng) {
+        val dest = navDestination ?: return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - navLastReroute < 10_000L) return
+        navLastReroute = now
+        navRerouting = true
+        guidanceView.showRerouting()
+        routingManager.route(from, LatLng(dest.lat, dest.lon)) { route, _ ->
+            if (navSession == null) return@route
+            if (route == null || route.steps.isEmpty()) {
+                navRerouting = false
+                guidanceView.showWaiting("לא נמצא מסלול חדש. חזרו לכביש")
+                return@route
+            }
+            displayedRoute = route
+            mapController.showRoute(route.points)
+            beginSession(route)
         }
     }
 
@@ -694,7 +778,7 @@ class MainActivity : ComponentActivity() {
         val first = points.firstOrNull() ?: return
         val guard = routeRequestId
         chromeRoot.doOnPreDraw {
-            if (guard != routeRequestId || isFinishing || isDestroyed) return@doOnPreDraw
+            if (guard != routeRequestId || isFinishing || isDestroyed || navActive()) return@doOnPreDraw
             val edge = mapBaseInsets()
             val side = dp(32)
             val top = edge.top + topChrome.bottom + dp(12)
@@ -712,6 +796,7 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    guidanceView.isShowing -> stopNavigation()
                     routePanel.isShowing -> routePanel.dismiss()
                     layersSheet.isShowing -> layersSheet.dismiss()
                     else -> when (screenState.top) {

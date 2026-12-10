@@ -34,7 +34,24 @@ class LocationController(private val activity: ComponentActivity) : LocationList
     /** Called by start() with the last known fix, so callers can center the camera. */
     var onLastKnown: ((LatLng) -> Unit)? = null
 
+    /** Every accepted fix, for live guidance (separate from the map puck callback). */
+    var onGuidanceFix: ((Location) -> Unit)? = null
+
     private var locationManager: LocationManager? = null
+    private var intervalMs = 10_000L
+    private var minDistanceM = 10f
+
+    /** Fast updates while guidance runs; back to battery-friendly otherwise. */
+    @SuppressLint("MissingPermission")
+    fun setGuidanceRate(on: Boolean) {
+        intervalMs = if (on) 1_000L else 10_000L
+        minDistanceM = if (on) 0f else 10f
+        val lm = locationManager ?: return
+        try { lm.removeUpdates(this) } catch (_: Exception) {}
+        for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
+            try { lm.requestLocationUpdates(provider, intervalMs, minDistanceM, this) } catch (_: Exception) {}
+        }
+    }
 
     /** Fine OR coarse ("approximate") counts: Android 12+ lets the user pick
      * approximate only, and we must not keep re-prompting in that case. */
@@ -75,7 +92,7 @@ class LocationController(private val activity: ComponentActivity) : LocationList
                     // Provider is not installed.
                 }
                 try {
-                    lm.requestLocationUpdates(provider, 10_000L, 10f, this)
+                    lm.requestLocationUpdates(provider, intervalMs, minDistanceM, this)
                 } catch (_: Exception) {}
             }
             if (cached?.let(::acceptFix) == true) deviceLocation?.let { onLastKnown?.invoke(it) }
@@ -104,6 +121,7 @@ class LocationController(private val activity: ComponentActivity) : LocationList
         val fix = LatLng(location.latitude, location.longitude)
         onLocationFix?.invoke(fix)
         onLocationFixRaw?.invoke(location)
+        try { onGuidanceFix?.invoke(location) } catch (_: Exception) {}
         return true
     }
 

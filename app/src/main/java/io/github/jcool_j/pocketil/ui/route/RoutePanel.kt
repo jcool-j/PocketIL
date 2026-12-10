@@ -30,6 +30,7 @@ class RoutePanel(private val context: Context, private val fonts: Fonts) {
     var onRetry: (() -> Unit)? = null
     var onOpenSettings: (() -> Unit)? = null
     var onClearRoute: (() -> Unit)? = null
+    var onStartNavigation: (() -> Unit)? = null
 
     private lateinit var root: FrameLayout
     private lateinit var scroll: ScrollView
@@ -150,7 +151,10 @@ class RoutePanel(private val context: Context, private val fonts: Fonts) {
             if (distance.isNotEmpty()) addView(label(distance, 16f, Palette.textPrimary))
         }
         if (summary.childCount > 0) content.addView(summary)
-        content.addView(button("הצגה במפה", filled = true, ::dismiss), topMargin(12))
+        onStartNavigation?.let { start ->
+            content.addView(button("התחלת ניווט", filled = true) { dismiss(); start() }, topMargin(12))
+            content.addView(button("הצגה במפה", filled = false, ::dismiss), topMargin(8))
+        } ?: content.addView(button("הצגה במפה", filled = true, ::dismiss), topMargin(12))
         onClearRoute?.let { clear ->
             content.addView(button("ניקוי המסלול מהמפה", filled = false) {
                 clear()
