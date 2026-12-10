@@ -1,6 +1,8 @@
 package io.github.jcool_j.pocketil.places
 
 import android.animation.ValueAnimator
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -63,6 +65,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
     private lateinit var actions: LinearLayout
     private lateinit var routeButton: TextView
     private lateinit var saveButton: TextView
+    private lateinit var shareButton: TextView
     private lateinit var callButton: TextView
     private lateinit var details: LinearLayout
     private lateinit var handle: FrameLayout
@@ -134,8 +137,14 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         callButton = action("חיוג", R.drawable.ic_call_24, false, "חיוג לעסק") { p ->
             PlaceDetails(p).phone?.let(::dial)
         }
+        shareButton = action("שיתוף", R.drawable.ic_share_24, false, "שיתוף המקום", ::share)
         actions.addView(actionRow(routeButton, external))
         actions.addView(actionRow(callButton, saveButton), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            topMargin = context.dp(8)
+        })
+        actions.addView(actionRow(shareButton, View(context).apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             topMargin = context.dp(8)
         })
         body.addView(actions)
@@ -162,9 +171,10 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
 
         details.removeAllViews()
         details.addView(context.divider())
-        detail("כתובת", info.address ?: "אין כתובת במאגר")
-        detail("שעות פתיחה", info.hours ?: "אין שעות פתיחה במאגר")
-        detail("טלפון", info.phone ?: "אין מספר במאגר", ltr = info.phone != null,
+        detail("כתובת", info.address ?: "אין כתובת במאגר", R.drawable.ic_location_on_24,
+            onTap = info.address?.let { address -> { copyAddress(address) } })
+        detail("שעות פתיחה", info.hours ?: "אין שעות פתיחה במאגר", R.drawable.ic_schedule_24)
+        detail("טלפון", info.phone ?: "אין מספר במאגר", R.drawable.ic_call_24, ltr = info.phone != null,
             onTap = info.phone?.let { phone -> { dial(phone) } })
         open()
         onFocusPlace?.invoke(p)
@@ -257,7 +267,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         isFocusable = true
     }
 
-    private fun actionRow(first: TextView, second: TextView) = LinearLayout(context).apply {
+    private fun actionRow(first: View, second: View) = LinearLayout(context).apply {
         // A fixed minimum touch height with WRAP_CONTENT leaves room for font scaling.
         isBaselineAligned = false
         addView(first, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
@@ -270,14 +280,16 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         first.layoutParams = params
     }
 
-    private fun detail(label: String, value: String, ltr: Boolean = false, onTap: (() -> Unit)? = null) {
+    private fun detail(label: String, value: String, icon: Int, ltr: Boolean = false,
+                       onTap: (() -> Unit)? = null) {
         val valueView = text(15f, false, if (onTap != null) Palette.googleBlue else Palette.textPrimary).apply {
             text = value
             if (ltr) textDirection = View.TEXT_DIRECTION_LTR
         }
         details.addView(LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
             minimumHeight = context.dp(56)
+            gravity = Gravity.CENTER_VERTICAL
+            isBaselineAligned = false
             setPadding(0, context.dp(8), 0, context.dp(8))
             if (onTap != null) {
                 contentDescription = "$label: $value"
@@ -291,8 +303,18 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
                 labelView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 valueView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
-            addView(labelView)
-            addView(valueView)
+            addView(android.widget.ImageView(context).apply {
+                setImageResource(icon)
+                imageTintList = ColorStateList.valueOf(Palette.textSecondary)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(context.dp(20), context.dp(20)).apply {
+                marginEnd = context.dp(16)
+            })
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(labelView)
+                addView(valueView)
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         })
         details.addView(context.divider())
     }
@@ -303,6 +325,29 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         setTextColor(color)
         textDirection = View.TEXT_DIRECTION_FIRST_STRONG
         textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+    }
+
+    private fun share(p: Place) {
+        val info = PlaceDetails(p)
+        val body = buildString {
+            append(info.name)
+            info.address?.let { append('\n').append(it) }
+            append('\n').append("geo:${p.lat},${p.lon}?q=${p.lat},${p.lon}(${Uri.encode(info.name)})")
+        }
+        openIntent(Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, body)
+        }, "אין אפליקציה שיכולה לקבל שיתוף")
+    }
+
+    private fun copyAddress(address: String) {
+        try {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("כתובת", address))
+            Toast.makeText(context, "הכתובת הועתקה", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            io.github.jcool_j.pocketil.CrashReporter.logNonFatal("PlaceBottomSheet.copyAddress", e)
+        }
     }
 
     // Open the dialer so a tap never places a call before the user sees the number.
