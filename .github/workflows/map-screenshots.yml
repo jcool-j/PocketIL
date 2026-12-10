@@ -1,0 +1,69 @@
+name: PocketIL map screenshot QA
+
+# A new workflow with only workflow_dispatch would not be reliably dispatchable
+# without first adding it to the default branch. Bootstrap from this branch only.
+on:
+  push:
+    branches: ['qa/map-screenshots']
+    paths:
+      - '.github/workflows/map-screenshots.yml'
+      - 'ci/map-screenshots/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: map-screenshot-qa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  capture:
+    if: github.ref == 'refs/heads/qa/map-screenshots' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Require KVM and prepare diagnostics
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/map-qa-out"
+          test -c /dev/kvm || { echo 'Runner has no /dev/kvm'; exit 1; }
+          ls -l /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          gradle-version: '8.10.2'
+          cache-disabled: true
+      - name: Verify offline fixture and build x86_64 debug APK
+        run: |
+          python3 app/src/test/fixtures/verify_fixture.py
+          python3 ci/map-screenshots/fixture.py "$RUNNER_TEMP/israel_map.pmtiles"
+          python3 -m venv "$RUNNER_TEMP/map-qa-python"
+          "$RUNNER_TEMP/map-qa-python/bin/python" -m pip install Pillow==12.3.0
+          bash ci/map-screenshots/build.sh
+      - name: Boot emulator and capture actual PocketIL map frames
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: '35'
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: '480'
+          disable-linux-hw-accel: 'false'
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -accel on
+          pre-emulator-launch-script: '"$ANDROID_HOME/emulator/emulator" -version && "$ANDROID_HOME/emulator/emulator" -accel-check'
+          script: bash ci/map-screenshots/capture.sh
+      - name: Upload map QA results and diagnostics (no APK)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pocketil-real-map-${{ github.run_id }}-${{ github.run_attempt }}
+          path: map-qa-out/
+          if-no-files-found: warn
+          retention-days: 5

@@ -1,0 +1,21 @@
+# PocketIL map screenshot QA
+
+This is a one-branch smoke test of the real PocketIL Activity, native MapLibre renderer and Android compositor. The maps are synthetic, not a depiction of real geography. No data pack, release APK, signing key, token with write access, or app publication is needed.
+
+## First run (only after review and separate approval to push)
+
+1. Start `qa/map-screenshots` from an existing remote revision. For the most conservative first run, use the already-published `main` SHA as the **base**; do not commit, push, or run the workflow on `main`. The patch changes only this workflow and `ci/map-screenshots/`. Do not fold in app/source changes or open a PR while validating: the existing `Android build` workflow separately reacts to app/build file changes on pushes and PRs and can use the repository's release signing keys.
+2. Push only the reviewed QA patch to `qa/map-screenshots` if approved. This workflow is push-triggered for that exact branch and these paths because GitHub requires a workflow to exist on the default branch for manual dispatch. After the first push, use the Actions UI's rerun feature as needed instead of editing `main` or adding a timer.
+3. Confirm the only triggered workflow is **PocketIL map screenshot QA**. On the runner, look for a usable `/dev/kvm`, emulator version, completed x86_64 debug build, `MAP_FRAME_READY` for both scenes, and two verified PNGs. Download the `pocketil-real-map-…` artifact from that run. Open both `map-overview.png` and `map-street.png` and check map paint, Hebrew text, overlays and layout at full size. `candidate-*.png` and `failure-*.png`, if present, are diagnostics, not passing screenshots.
+
+## What runs
+
+- `ubuntu-24.04` x64 standard hosted runner, API 35 `google_apis` x86_64 image, `-no-window -gpu swiftshader -no-snapshot -accel on`. CPU virtualization requires KVM; graphics intentionally use software. The job fails rather than dropping to non-KVM emulation or an ATD image.
+- `build.sh` copies the Gradle app to a disposable directory then adapts that copy for one x86_64 debug APK. It builds only `:app:assembleDebug`, checks the APK's native ABI and MapLibre library, and leaves tracked app code and release split settings unchanged. Exact source anchors fail fast if a future app refactor moves the hook.
+- The emulator seeds app-private files via `run-as` and compares them to the originals. It uses an 18-tile PMTiles fixture with two zoom scenes and the repository's SQLite fixture. The shipping map style and bundled glyphs are used unchanged. The scene opt-in only sets the camera and suppresses location prompts and startup update checks. The guest's Wi-Fi and mobile data are disabled.
+- The QA-only observer waits for style load, a fully rendered MapLibre frame, and a queryable water feature identified as this scene. A PNG-level check requires the expected water color on the expected side of the actual screencap. This is not an exact golden or a guarantee that every label is well placed.
+- The five-day artifact contains PNGs, logcat, frame/start logs, guest properties, SurfaceFlinger and window diagnostics, not an APK or keystore. The emulator action owns its lifetime, so capture collects diagnostics before it shuts the guest down. Startup failures before ADB may only show diagnostics in GitHub's job log.
+
+## Limits and troubleshooting
+
+Public repositories' standard hosted runner compute is free according to GitHub. Confirm this repository's Actions policy and first-use runner availability in the branch job; storage or larger runners have separate policy. No paid fallback is selected. SwiftShader is supported by Android's current emulator documentation; the pinned runner action still defaults to `swiftshader_indirect`, which is deprecated, so the workflow overrides it explicitly. Actual MapLibre SurfaceView/GLES presentation, offline file reads, Hebrew shaping and performance still need a live CI run. If it fails, separate KVM/boot errors from renderer failures: inspect logcat for EGL, MapLibre source or glyph errors; compare the frame gate output with any failure PNG; inspect SurfaceFlinger if MapLibre reports ready but the composite is still blank. Do not weaken the gate to an Activity-start wait. A software capture is not a benchmark or physical-device visual sign-off.
