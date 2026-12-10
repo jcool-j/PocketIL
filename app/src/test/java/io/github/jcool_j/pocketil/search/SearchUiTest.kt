@@ -204,8 +204,13 @@ class SearchUiTest {
         result.fillScreen = true
         result.showSearchResults(listOf(sample))
         layout(root, 340, 680)
-        val top = (scroll.layoutParams as android.view.ViewGroup.MarginLayoutParams).topMargin
-        assertEquals(680 - top, scroll.height)
+        val margins = scroll.layoutParams as android.view.ViewGroup.MarginLayoutParams
+        margins.bottomMargin = 8
+        scroll.layoutParams = margins
+        layout(root, 340, 680)
+        assertEquals(680 - margins.topMargin - margins.bottomMargin, scroll.height)
+        layout(root, 340, 340)
+        assertEquals(340 - margins.topMargin - margins.bottomMargin, scroll.height)
     }
 
     @Test fun resultsCapRecalculatesWhenInputReducesAvailableHeight() {
@@ -242,6 +247,9 @@ class SearchUiTest {
         chips.view.visibility = View.GONE
         result.showHistory(listOf("ירושלים מרכז", "Cafe Alma אלמה", "02-555-1234"))
         capture("pocketil-search-history-rtl")
+        result.fillScreen = true
+        result.showSearchResults(listOf(sample, sample.copy(id = 2, name = "בית קפה בפינת הרחוב", street = "King George 24", distanceMeters = 1820.0)), query = "קפה")
+        capture("pocketil-search-fullscreen-rtl")
     }
 
     private fun layout(view: View, width: Int, height: Int) {

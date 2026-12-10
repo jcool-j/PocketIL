@@ -421,6 +421,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         resultsView.onVisibilityChanged = { visible ->
+            if (!navActive()) fabColumn.visibility = if (visible) View.GONE else View.VISIBLE
             if (visible) screenState.enter(ScreenState.Layer.RESULTS)
             else screenState.exit(ScreenState.Layer.RESULTS)
             val categoryVisible = resultsView.categoryLabel != null

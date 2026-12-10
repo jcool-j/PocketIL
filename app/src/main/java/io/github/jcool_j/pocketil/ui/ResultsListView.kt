@@ -267,8 +267,8 @@ class ResultsListView(
     private fun capHeight() {
         if (scroll.visibility != View.VISIBLE) return
         val parent = scroll.parent as? View ?: return
-        val top = (scroll.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.topMargin ?: 0
-        val available = (parent.height - top).coerceAtLeast(0)
+        val margins = scroll.layoutParams as? android.view.ViewGroup.MarginLayoutParams
+        val available = (parent.height - (margins?.topMargin ?: 0) - (margins?.bottomMargin ?: 0)).coerceAtLeast(0)
         val cap = if (fillScreen) available else minOf(parent.height / 2, available)
         if (cap <= 0) return
         val height = if (fillScreen) available else if (list.height > cap) cap else WRAP_CONTENT
