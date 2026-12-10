@@ -17,6 +17,8 @@ from difflib import SequenceMatcher
 
 import duckdb
 
+from verified_places import add_verified_places
+
 SCHEMA = """
 CREATE TABLE places (
     id INTEGER PRIMARY KEY,
@@ -163,6 +165,7 @@ def main() -> None:
         r["phone"], r["phone_secondary"] = p1, None
     rows = dedup(rows)
     print(f"after dedup: {len(rows)}")
+    print(f"verified Wikidata places added: {add_verified_places(rows)}")
 
     import os
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
