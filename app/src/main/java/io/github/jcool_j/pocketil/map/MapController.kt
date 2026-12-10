@@ -202,6 +202,16 @@ class MapController(
         }
     }
 
+    /** Pins search/category results on the map (survives style reloads and
+     * the zoom-based nearby-business refresh). */
+    fun showResultPins(places: List<Place>) {
+        map?.let { markerManager.showResults(it, places) }
+    }
+
+    fun clearResultPins() {
+        map?.let { markerManager.clearResults(it) }
+    }
+
     /** Draws (or replaces) the route line: Google-style blue with a white
      * casing. Survives style reloads. Needs at least 2 points. */
     fun showRoute(points: List<LatLng>) {

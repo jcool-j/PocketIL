@@ -44,6 +44,8 @@ class ResultsListView(
 
     /** Called on every panel change, even if visibility stays the same. */
     var onVisibilityChanged: ((Boolean) -> Unit)? = null
+    /** Fired with the places whenever a non-empty result list is shown. */
+    var onPlacesShown: ((List<Place>) -> Unit)? = null
 
     private val ctx get() = list.context
     private val bidi = BidiFormatter.getInstance(true)
@@ -152,6 +154,7 @@ class ResultsListView(
             list.addView(placeRow(place, emphasize) { (onSelected ?: onPlaceSelected)?.invoke(place) })
         }
         finish()
+        onPlacesShown?.invoke(places)
     }
 
     private fun placeRow(place: Place, emphasize: (String) -> CharSequence, onClick: () -> Unit): View {

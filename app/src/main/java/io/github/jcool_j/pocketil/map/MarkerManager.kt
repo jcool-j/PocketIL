@@ -53,6 +53,30 @@ class MarkerManager {
     private var selectedId: Long? = null
     private var selectedFeature: Feature? = null
 
+    /** Search/category results pinned on the map, kept for style reloads.
+     * A separate layer above the business markers: red, Google-style, and
+     * independent of the zoom-based nearby-business refresh, so a camera
+     * move while results are up never wipes them. */
+    private var lastResultFeatures: FeatureCollection = FeatureCollection.fromFeatures(emptyArray())
+
+    /** Pins the given search/category results on the map. */
+    fun showResults(map: MapLibreMap, places: List<Place>) = guard {
+        val features = places.map { p ->
+            Feature.fromGeometry(Point.fromLngLat(p.lon, p.lat)).apply {
+                addStringProperty(PROP_NAME, p.name)
+            }
+        }
+        lastResultFeatures = FeatureCollection.fromFeatures(features)
+        val style = map.style ?: return
+        ensureResultLayers(style)
+        (style.getSourceAs<GeoJsonSource>(SRC_RESULTS))?.setGeoJson(lastResultFeatures)
+    }
+
+    fun clearResults(map: MapLibreMap?) = guard {
+        lastResultFeatures = FeatureCollection.fromFeatures(emptyArray())
+        (map?.style?.getSourceAs<GeoJsonSource>(SRC_RESULTS))?.setGeoJson(lastResultFeatures)
+    }
+
     /** Replaces the current markers with the given places. */
     fun show(map: MapLibreMap, places: List<Place>) = guard {
         val features = places.map { p ->
@@ -104,10 +128,35 @@ class MarkerManager {
     fun reattach(map: MapLibreMap) = guard {
         val style = map.style ?: return@guard
         ensureLayers(style)
+        ensureResultLayers(style)
         (style.getSourceAs<GeoJsonSource>(SRC_BUSINESSES))?.setGeoJson(lastFeatures)
         (style.getSourceAs<GeoJsonSource>(SRC_SELECTED))?.setGeoJson(
             selectedFeature?.let { FeatureCollection.fromFeature(it) }
                 ?: FeatureCollection.fromFeatures(emptyArray()))
+        (style.getSourceAs<GeoJsonSource>(SRC_RESULTS))?.setGeoJson(lastResultFeatures)
+    }
+
+    private fun ensureResultLayers(style: Style) {
+        if (style.getSource(SRC_RESULTS) == null) {
+            style.addSource(GeoJsonSource(SRC_RESULTS,
+                FeatureCollection.fromFeatures(emptyArray())))
+            style.addLayer(CircleLayer(LAYER_RESULTS, SRC_RESULTS)
+                .withProperties(
+                    circleColor(RESULT_COLOR),
+                    circleStrokeColor("#ffffff"),
+                    circleStrokeWidth(2.5f),
+                    circleRadius(9f)))
+            style.addLayer(SymbolLayer(LAYER_RESULT_LABEL, SRC_RESULTS)
+                .withProperties(
+                    textField("{$PROP_NAME}"),
+                    textFont(arrayOf("NotoSans-Bold")),
+                    textAnchor(TEXT_ANCHOR_TOP),
+                    textSize(11.5f),
+                    textColor(RESULT_LABEL_COLOR),
+                    textHaloColor("#ffffff"),
+                    textHaloWidth(1.5f),
+                    textOffset(arrayOf(0f, 1.4f))))
+        }
     }
 
     /** Marker failures (GeoJSON serialization, style state) must never
@@ -199,11 +248,14 @@ class MarkerManager {
     companion object {
         private const val SRC_BUSINESSES = "businesses"
         private const val SRC_SELECTED = "business-selected"
+        private const val SRC_RESULTS = "search-results"
         private const val LAYER_CLUSTERS = "biz-clusters"
         private const val LAYER_CLUSTER_COUNT = "biz-cluster-count"
         private const val LAYER_POINTS = "biz-points"
         private const val LAYER_POINT_LABEL = "biz-point-label"
         private const val LAYER_SELECTED = "biz-selected"
+        private const val LAYER_RESULTS = "result-pins"
+        private const val LAYER_RESULT_LABEL = "result-pin-label"
         private const val PROP_ID = "place_id"
         private const val PROP_NAME = "name"
         private const val PROP_COLOR = "color"
@@ -211,6 +263,8 @@ class MarkerManager {
 
         private const val CLUSTER_COLOR = "#1a73e8"
         private const val SELECTED_COLOR = "#d93025"
+        private const val RESULT_COLOR = "#ea4335"
+        private const val RESULT_LABEL_COLOR = "#b3261e"
 
         private val COLOR_FOOD = "#b35c14"
         private val COLOR_HEALTH = "#c0392b"

@@ -406,9 +406,16 @@ class MainActivity : ComponentActivity() {
                 resultsView.show(header, places)
             }
         }
+        resultsView.onPlacesShown = { places ->
+            mapController.showResultPins(places)
+            frameResultsOnMap(places)
+        }
         resultsView.onVisibilityChanged = { visible ->
             if (visible) screenState.enter(ScreenState.Layer.RESULTS)
-            else screenState.exit(ScreenState.Layer.RESULTS)
+            else {
+                screenState.exit(ScreenState.Layer.RESULTS)
+                mapController.clearResultPins()
+            }
             val categoryVisible = resultsView.categoryLabel != null
             if (!categoryVisible) chips.clearSelection()
             chips.view.visibility = if (!visible || categoryVisible) View.VISIBLE else View.GONE
@@ -778,6 +785,28 @@ class MainActivity : ComponentActivity() {
             if (mapView.width <= edge.left + edge.right + side * 2 || mapView.height <= top + bottom + dp(48)) return@doOnPreDraw
             if (points.all { it == first }) mapController.centerOn(first, 16.0, animate = true)
             else mapController.frameRoute(points, edge.left + side, top, edge.right + side, bottom)
+        }
+    }
+
+    /** Frames search/category results under the floating results list, the
+     * same way routes are framed above the route sheet. */
+    private fun frameResultsOnMap(places: List<io.github.jcool_j.pocketil.data.Place>) {
+        chromeRoot.doOnPreDraw {
+            if (isFinishing || isDestroyed) return@doOnPreDraw
+            val edge = mapBaseInsets()
+            val side = dp(32)
+            val top = edge.top + if (resultsScroll.visibility == View.VISIBLE)
+                resultsScroll.bottom + dp(8) else topChrome.bottom + dp(12)
+            val bottom = edge.bottom + dp(16) + bottomBar.view.height
+            if (mapView.width <= edge.left + edge.right + side * 2 ||
+                mapView.height <= top + bottom + dp(48)) return@doOnPreDraw
+            when (val target = io.github.jcool_j.pocketil.map.ResultPins.targetFor(places)) {
+                null -> Unit
+                is io.github.jcool_j.pocketil.map.ResultPins.Target.Center ->
+                    mapController.centerOn(target.point, target.zoom, animate = true)
+                is io.github.jcool_j.pocketil.map.ResultPins.Target.Box ->
+                    mapController.frameBounds(target.bounds, edge.left + side, top, edge.right + side, bottom)
+            }
         }
     }
 
