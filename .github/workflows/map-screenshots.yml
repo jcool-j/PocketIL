@@ -55,9 +55,9 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-boot-timeout: '480'
+          # Boot with -accel on is the KVM check; no separate diagnostic can fail a good run.
           disable-linux-hw-accel: 'false'
           emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -accel on
-          pre-emulator-launch-script: '"$ANDROID_HOME/emulator/emulator" -version && "$ANDROID_HOME/emulator/emulator" -accel-check'
           script: bash ci/map-screenshots/capture.sh
       - name: Upload map QA results and diagnostics (no APK)
         if: always()
