@@ -77,12 +77,17 @@ class RoutingManager(
         val durationText: String
             get() {
                 val minutes = (timeMillis / 60000).toInt().coerceAtLeast(1)
-                return if (minutes < 60) "כ-$minutes דקות"
+                return if (minutes == 1) "כדקה"
+                else if (minutes < 60) "כ-$minutes דקות"
                 else {
                     val h = minutes / 60
                     val m = minutes % 60
                     val hours = if (h == 1) "כשעה" else "כ-$h שעות"
-                    if (m == 0) hours else "$hours ו-$m דקות"
+                    when (m) {
+                        0 -> hours
+                        1 -> "$hours ודקה"
+                        else -> "$hours ו-$m דקות"
+                    }
                 }
             }
     }

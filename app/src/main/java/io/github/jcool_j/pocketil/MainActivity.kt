@@ -377,6 +377,7 @@ class MainActivity : ComponentActivity() {
         guidanceView = io.github.jcool_j.pocketil.ui.route.GuidanceView(this, fonts)
         root.addView(guidanceView.build(), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         guidanceView.onEnd = ::stopNavigation
+        guidanceView.onBottomOcclusionChanged(::updateMapChrome)
 
         centerProgress = ProgressBar(this)
         centerProgress.visibility = View.GONE
@@ -673,14 +674,29 @@ class MainActivity : ComponentActivity() {
         val route = displayedRoute ?: return
         if (route.steps.isEmpty()) return
         beginSession(route)
-        val edge = mapBaseInsets()
-        guidanceView.show(edge.top, edge.bottom)
-        topChrome.visibility = View.GONE
-        bottomBar.view.visibility = View.GONE
+        showGuidanceChrome()
         locationController.setGuidanceRate(true)
-        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         locationController.deviceLocation?.let { onGuidanceFix(android.location.Location("last").apply {
             latitude = it.latitude; longitude = it.longitude }) }
+    }
+
+    private fun showGuidanceChrome() {
+        // Move focus off search before hiding it, so the IME cannot keep the
+        // navigation map squeezed into the top half of the screen.
+        chromeRoot.descendantFocusability = android.view.ViewGroup.FOCUS_BEFORE_DESCENDANTS
+        try {
+            chromeRoot.requestFocus()
+            searchController.dismiss()
+        } finally {
+            chromeRoot.descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
+        }
+        ViewCompat.getWindowInsetsController(chromeRoot)?.hide(WindowInsetsCompat.Type.ime())
+        topChrome.visibility = View.GONE
+        fabColumn.visibility = View.GONE
+        // The overlay is already a child of the inset chrome root.
+        guidanceView.show(0, 0)
+        updateChrome()
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     private fun beginSession(route: RoutingManager.Route) {
@@ -695,6 +711,7 @@ class MainActivity : ComponentActivity() {
         navSession = null
         guidanceView.hide()
         topChrome.visibility = View.VISIBLE
+        fabColumn.visibility = View.VISIBLE
         locationController.setGuidanceRate(false)
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         clearRoute()
@@ -755,7 +772,9 @@ class MainActivity : ComponentActivity() {
         var bottom = if (bottomBar.view.visibility == View.VISIBLE) bottomBar.view.height else 0
         if (placeCard.card.visibility == View.VISIBLE) bottom = maxOf(bottom, placeCard.card.height)
         if (downloadPromptCard.visibility == View.VISIBLE) bottom += downloadPromptCard.height + dp(12)
-        val top = maxOf(topChrome.bottom, if (resultsScroll.visibility == View.VISIBLE) resultsScroll.bottom else 0)
+        if (navActive()) bottom = maxOf(bottom, guidanceView.bottomOcclusion)
+        val top = maxOf(if (topChrome.visibility == View.VISIBLE) topChrome.bottom else 0,
+            if (resultsScroll.visibility == View.VISIBLE) resultsScroll.bottom else 0)
         mapController.setChromeInsets(edge.left + dp(8), edge.top + top + dp(8),
             edge.right + dp(8), edge.bottom + bottom + dp(8))
     }

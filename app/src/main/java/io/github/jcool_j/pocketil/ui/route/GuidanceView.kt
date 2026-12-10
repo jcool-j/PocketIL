@@ -93,7 +93,19 @@ class GuidanceView(private val context: Context, private val fonts: Fonts) {
         instruction.text = message; next.visibility = View.GONE
     }
 
-    fun showRerouting() = showWaiting("מחשב מסלול מחדש…")
+    val bottomOcclusion: Int
+        get() = if (isShowing) strip.height + (strip.layoutParams as FrameLayout.LayoutParams).bottomMargin else 0
+
+    fun onBottomOcclusionChanged(action: () -> Unit) {
+        strip.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (bottom - top != oldBottom - oldTop) action()
+        }
+    }
+
+    fun showRerouting() {
+        showWaiting("מחשב מסלול מחדש…")
+        eta.text = ""
+    }
 
     fun showArrived() {
         distance.visibility = View.GONE; next.visibility = View.GONE
