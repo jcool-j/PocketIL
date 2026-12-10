@@ -99,11 +99,31 @@ class MapController(
             // View.setOnTouchListener runs before MapView.onTouchEvent and
             // returning false keeps every gesture intact; ACTION_DOWN gives
             // chrome a tap-down signal ahead of the click listener's DB work.
+            // A double-tap at street-level zoom returns to the full area; the
+            // whole second-tap sequence is consumed so MapLibre does not also
+            // zoom in. Other zoom levels keep the default double-tap zoom.
+            var swallow = false
+            val doubleTap = android.view.GestureDetector(context,
+                object : android.view.GestureDetector.SimpleOnGestureListener() {
+                    override fun onDoubleTap(e: MotionEvent): Boolean {
+                        if (DoubleTapZoom.shouldReset(m.cameraPosition.zoom)) {
+                            swallow = true
+                            val a = DoubleTapZoom.FULL_AREA
+                            m.animateCamera(CameraUpdateFactory.newLatLngBounds(
+                                LatLngBounds.from(a[2], a[3], a[0], a[1]), 0), 600)
+                        }
+                        return false
+                    }
+                })
             mapView.setOnTouchListener { _, event ->
                 if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    swallow = false
                     onMapTapStarted?.invoke()
                 }
-                false
+                try { doubleTap.onTouchEvent(event) } catch (_: Exception) {}
+                val consume = swallow
+                if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) swallow = false
+                consume
             }
         }
     }
