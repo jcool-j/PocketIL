@@ -159,6 +159,8 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         routeButton.visibility = if (onRouteTo != null) View.VISIBLE else View.GONE
         callButton.visibility = if (info.phone != null) View.VISIBLE else View.GONE
         saveButton.visibility = if (onSaveToggle != null) View.VISIBLE else View.GONE
+        updateActionGap(routeButton, true)
+        updateActionGap(callButton, saveButton.visibility == View.VISIBLE)
         (saveButton.parent as View).visibility = if (callButton.visibility == View.VISIBLE ||
             saveButton.visibility == View.VISIBLE) View.VISIBLE else View.GONE
         updateSaved(isSaved?.invoke(p) ?: false)
@@ -240,10 +242,12 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         // A fixed minimum touch height with WRAP_CONTENT leaves room for font scaling.
         addView(first, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         addView(second, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
-        dividerDrawable = object : android.graphics.drawable.ColorDrawable(Color.TRANSPARENT) {
-            override fun getIntrinsicWidth(): Int = context.dp(8)
-        }
+    }
+
+    private fun updateActionGap(first: TextView, secondVisible: Boolean) {
+        val params = first.layoutParams as LinearLayout.LayoutParams
+        params.marginEnd = if (secondVisible && first.visibility == View.VISIBLE) context.dp(8) else 0
+        first.layoutParams = params
     }
 
     private fun detail(label: String, value: String, ltr: Boolean = false, onTap: (() -> Unit)? = null) {
@@ -299,6 +303,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         private val slop = ViewConfiguration.get(context).scaledTouchSlop
         private var peek = 0
         private var full = 0
+        private var expanded = 0
         private var animator: ValueAnimator? = null
         private var tracker: VelocityTracker? = null
         private var downX = 0f
@@ -309,7 +314,9 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         private var closing = false
         private var generation = 0
         private val parentLayoutListener = OnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
-            if (r - l != or - ol || b - t != ob - ot) refreshAnchors()
+            if (r - l != or - ol || b - t != ob - ot) {
+                if (visibility == View.VISIBLE && !closing) invalidateAnchorsAfterResize()
+            }
         }
 
         init {
@@ -341,8 +348,17 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
             bind(State.PEEK)
             peek = 0
             full = 0
+            expanded = 0
             assignHeight(WRAP_CONTENT)
             visibility = View.VISIBLE
+            refreshAnchors()
+        }
+
+        private fun invalidateAnchorsAfterResize() {
+            resetGesture()
+            stopAnimation()
+            // The parent lays us out using the previous fixed height on its first resized pass.
+            assignHeight(WRAP_CONTENT)
             refreshAnchors()
         }
 
@@ -364,18 +380,29 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
                 (margins?.leftMargin ?: 0) - (margins?.rightMargin ?: 0)
             if (room <= 0 || width <= 0) return false
             val was = state
-            if (was != State.PEEK) bind(State.PEEK)
-            scroll.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(room, MeasureSpec.AT_MOST))
+            val scrollY = scroll.scrollY
+            bind(State.PEEK)
+            val widthSpec = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY)
+            scroll.measure(widthSpec, MeasureSpec.makeMeasureSpec(room, MeasureSpec.AT_MOST))
             peek = scroll.measuredHeight.coerceIn(1, room)
-            full = room
-            if (was != State.PEEK) bind(was)
+            if (hasDetails) {
+                bind(State.HALF)
+                // Fit common profiles without empty space; cap long listings to leave map context.
+                scroll.measure(widthSpec, MeasureSpec.makeMeasureSpec(room, MeasureSpec.AT_MOST))
+                full = scroll.measuredHeight.coerceIn(peek, room)
+                expanded = full.coerceAtMost(maxOf(peek, (room * .78f).toInt()))
+            } else {
+                full = peek
+                expanded = peek
+            }
+            bind(was)
+            if (was != State.PEEK) scroll.scrollTo(0, scrollY)
             return true
         }
 
         private fun anchor(target: State): Int = when (target) {
             State.PEEK -> peek
-            State.HALF -> maxOf(peek + context.dp(112), full / 2).coerceAtMost(full)
+            State.HALF -> expanded
             State.FULL -> full
         }
 
@@ -498,8 +525,8 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         private fun finishDrag(velocity: Float) {
             val h = currentHeight()
             val fling = context.dp(650)
-            if (h < peek * .65 && velocity >= -fling ||
-                state == State.PEEK && h <= peek && velocity > fling) {
+            if ((h < peek * .65 && velocity >= -fling) ||
+                (state == State.PEEK && h <= peek && velocity > fling)) {
                 this@PlaceBottomSheet.dismiss()
                 return
             }
