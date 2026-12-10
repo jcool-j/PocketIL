@@ -18,6 +18,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.ViewCompat
+import androidx.core.view.doOnPreDraw
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.activity.ComponentActivity
@@ -486,7 +487,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        locationController.onRequestPermissionsResult(grantResults)
+        if (requestCode == LocationController.REQUEST_CODE) locationController.onRequestPermissionsResult(grantResults)
     }
 
     // ---- First-run prompt: check only, never auto-download ---------------------
@@ -692,14 +693,14 @@ class MainActivity : ComponentActivity() {
     private fun frameRouteOnMap(points: List<LatLng>) {
         val first = points.firstOrNull() ?: return
         val guard = routeRequestId
-        mapView.post {
-            if (guard != routeRequestId || isFinishing || isDestroyed) return@post
+        chromeRoot.doOnPreDraw {
+            if (guard != routeRequestId || isFinishing || isDestroyed) return@doOnPreDraw
             val edge = mapBaseInsets()
             val side = dp(32)
             val top = edge.top + topChrome.bottom + dp(12)
-            val bottom = edge.bottom + if (routePanel.isShowing) (chromeRoot.height * 0.48f).toInt()
-                else dp(28) + bottomBar.view.height
-            if (mapView.width <= edge.left + edge.right + side * 2 || mapView.height <= top + bottom + dp(48)) return@post
+            val bottom = edge.bottom + dp(16) + if (routePanel.isShowing) routePanel.visibleSheetHeight
+                else bottomBar.view.height
+            if (mapView.width <= edge.left + edge.right + side * 2 || mapView.height <= top + bottom + dp(48)) return@doOnPreDraw
             if (points.all { it == first }) mapController.centerOn(first, 16.0, animate = true)
             else mapController.frameRoute(points, edge.left + side, top, edge.right + side, bottom)
         }
