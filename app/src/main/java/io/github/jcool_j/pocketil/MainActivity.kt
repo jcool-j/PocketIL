@@ -40,6 +40,7 @@ import io.github.jcool_j.pocketil.ui.route.RoutePanel
 import io.github.jcool_j.pocketil.ui.route.RouteUiState
 import io.github.jcool_j.pocketil.places.PlaceBottomSheet
 import io.github.jcool_j.pocketil.search.SearchController
+import io.github.jcool_j.pocketil.ui.buildDownloadPrompt
 import io.github.jcool_j.pocketil.ui.CategoryChipsView
 import io.github.jcool_j.pocketil.ui.BottomNavBar
 import io.github.jcool_j.pocketil.ui.ModalSheet
@@ -290,7 +291,7 @@ class MainActivity : ComponentActivity() {
         })
 
         // ---- First-run card: data missing (NO auto-download - user chooses)
-        downloadPromptCard = buildDownloadPrompt()
+        downloadPromptCard = this.buildDownloadPrompt(fonts, ::confirmFirstRunDownload, ::openOfflineData)
         downloadPromptCard.visibility = View.GONE
         root.addView(downloadPromptCard, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply {
             setMargins(dp(12), 0, dp(12), dp(82))
@@ -504,33 +505,6 @@ class MainActivity : ComponentActivity() {
     }
 
     // ---- First-run prompt: check only, never auto-download ---------------------
-
-    private fun buildDownloadPrompt(): LinearLayout {
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(12))
-            background = rounded(Color.WHITE, 28f)
-            elevation = dp(6).toFloat()
-        }
-        card.addView(TextView(this).apply {
-            text = "ברוכים הבאים ל-PocketIL"
-            textSize = 17f; typeface = fonts.bold; setTextColor(Palette.textPrimary)
-            textDirection = View.TEXT_DIRECTION_RTL
-        })
-        card.addView(TextView(this).apply {
-            text = "לשימוש באפליקציה צריך להוריד פעם אחת את קבצי הנתונים (עסקים, מפה וניווט), או לייבא אותם מהמכשיר. שום דבר לא יורד לפני שתאשרו."
-            textSize = 14f; typeface = fonts.regular; setTextColor(Palette.textSecondary)
-            textDirection = View.TEXT_DIRECTION_RTL
-            setPadding(0, dp(4), 0, 0)
-        })
-        card.addView(pillButton(fonts, "הורדת הנתונים", R.drawable.ic_download_24, filled = true) {
-            confirmFirstRunDownload()
-        }, LinearLayout.LayoutParams(MATCH_PARENT, dp(48)).apply { setMargins(0, dp(10), 0, 0) })
-        card.addView(pillButton(fonts, "ייבוא מהמכשיר ואפשרויות נוספות", null, filled = false) {
-            openOfflineData()
-        }, LinearLayout.LayoutParams(MATCH_PARENT, dp(48)).apply { setMargins(0, dp(8), 0, 0) })
-        return card
-    }
 
     // ---- Stage 3 shell: category chips, layers FAB, sheet-aware buttons -----
 

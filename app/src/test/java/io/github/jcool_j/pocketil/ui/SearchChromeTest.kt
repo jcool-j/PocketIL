@@ -1,0 +1,116 @@
+package io.github.jcool_j.pocketil.ui
+
+import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import io.github.jcool_j.pocketil.R
+import io.github.jcool_j.pocketil.data.Place
+import java.io.File
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], qualifiers = "iw-rIL-ldrtl-w800dp-h1280dp-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class SearchChromeTest {
+    private fun render(view: View, width: Int, height: Int, name: String) {
+        repeat(3) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            view.forceLayout()
+            view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+            view.layout(0, 0, width, height)
+        }
+        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bmp))
+        val out = File("build/outputs/ui-screenshots/$name-${width}x$height.png")
+        out.parentFile!!.mkdirs()
+        out.outputStream().use { check(bmp.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+    }
+
+    @Test fun resultRowsAndChipsAcrossWindowSizes() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val c = controller.get()
+            val fonts = Fonts(c.assets)
+            val chips = CategoryChipsView(c, fonts)
+            val categories = listOf(
+                CategoryChipsView.Category("מסעדות", setOf("restaurant"), R.drawable.map_marker_food),
+                CategoryChipsView.Category("תחנות דלק", setOf("fuel"), R.drawable.map_marker_transport),
+                CategoryChipsView.Category("בתי מרקחת", setOf("pharmacy"), R.drawable.map_marker_health),
+                CategoryChipsView.Category("בנקים וכספומטים", setOf("bank"), R.drawable.map_marker_money),
+            )
+            chips.setCategories(categories)
+            val row = chips.view.getChildAt(0) as LinearLayout
+            val firstChip = row.getChildAt(0) as TextView
+            val list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+            val scroll = ScrollView(c).apply {
+                addView(list)
+                background = c.rounded(Color.WHITE, 16f)
+            }
+            val host = FrameLayout(c).apply {
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                setBackgroundColor(Color.rgb(225, 232, 218))
+                addView(chips.view, FrameLayout.LayoutParams(-1, -2).apply { setMargins(12, 10, 12, 0) })
+                addView(scroll, FrameLayout.LayoutParams(-1, -2).apply { setMargins(12, 72, 12, 8) })
+            }
+            // Detached layout: the Activity must not remeasure to its original window.
+            val place = Place(1, "בית קפה בשדרה", "cafe", "תל אביב", "דרך מנחם בגין 104", null, null, 32.0, 34.0, 300.0)
+            val results = ResultsListView(scroll, list, fonts)
+            var selected: Place? = null
+            results.onPlaceSelected = { selected = it }
+            results.showCategoryResults("תוצאות חיפוש", listOf(place, place.copy(id = 2, name = "מסעדת השוק", category = "restaurant", distanceMeters = 1200.0)))
+            firstChip.performClick()
+            for ((w, h) in listOf(360 to 640, 640 to 360, 800 to 1280)) {
+                render(host, w, h, "search-chrome")
+                val firstResult = (0 until list.childCount).map { list.getChildAt(it) }.first { it.isClickable }
+                assertTrue(firstChip.width >= c.dp(48) && firstChip.height >= c.dp(48))
+                assertTrue(firstResult.height >= c.dp(48) && firstResult.isScreenReaderFocusable)
+                val chipInfo = firstChip.createAccessibilityNodeInfo()
+                assertTrue(chipInfo.isCheckable && chipInfo.isChecked)
+                assertEquals(categories.first().label, chipInfo.text.toString())
+                firstResult.performClick()
+                assertEquals(place, selected)
+                assertTrue("viewport ${w}x$h, scroll=${scroll.height}, root=${host.height}, content=${list.height}", scroll.height <= h / 2)
+            }
+        }
+    }
+
+    @Test fun firstRunButtonsKeepTargetsAndDoNothingBeforeATap() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val c = controller.get()
+            c.resources.configuration.fontScale = 2f
+            @Suppress("DEPRECATION")
+            c.resources.displayMetrics.scaledDensity = c.resources.displayMetrics.density * 2f
+            val fonts = Fonts(c.assets)
+            var confirm = 0
+            var options = 0
+            val prompt = c.buildDownloadPrompt(fonts, { confirm++ }, { options++ })
+            val host = FrameLayout(c).apply {
+                setBackgroundColor(Color.rgb(225, 232, 218))
+                addView(prompt, FrameLayout.LayoutParams(-1, -2, android.view.Gravity.CENTER))
+            }
+            c.setContentView(host)
+            render(host, 360, 640, "first-run-large-text")
+            assertEquals(0, confirm + options)
+            for (i in 2..3) {
+                val action = prompt.getChildAt(i) as TextView
+                assertTrue(action.height >= c.dp(48) && action.text.isNotBlank())
+                assertTrue(action.layout.height <= action.height - action.totalPaddingTop - action.totalPaddingBottom)
+                action.performClick()
+            }
+            assertEquals(1, confirm)
+            assertEquals(1, options)
+        }
+    }
+}
