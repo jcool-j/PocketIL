@@ -30,6 +30,7 @@ class BottomNavBar(context: Context, private val fonts: Fonts) {
         elevation = context.dp(8).toFloat()
     }
 
+    private val cellByTab = mutableMapOf<Tab, LinearLayout>()
     private val pillByTab = mutableMapOf<Tab, FrameLayout>()
     private val badgeByTab = mutableMapOf<Tab, android.view.View>()
     private val iconByTab = mutableMapOf<Tab, android.widget.ImageView>()
@@ -39,6 +40,11 @@ class BottomNavBar(context: Context, private val fonts: Fonts) {
     fun build(specs: List<TabSpec>) {
         val ctx = view.context
         view.removeAllViews()
+        cellByTab.clear()
+        pillByTab.clear()
+        badgeByTab.clear()
+        iconByTab.clear()
+        labelByTab.clear()
         specs.forEach { spec ->
             val pill = FrameLayout(ctx)
             val icon = ctx.iconView(spec.iconRes, Palette.textSecondary)
@@ -66,11 +72,15 @@ class BottomNavBar(context: Context, private val fonts: Fonts) {
                 addView(pill, LinearLayout.LayoutParams(ctx.dp(52), ctx.dp(28)))
                 addView(label)
                 contentDescription = spec.label
+                isFocusable = true
+                pill.importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                label.importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 setOnClickListener {
                     setSelected(spec.tab)
                     onTabSelected?.invoke(spec.tab)
                 }
             }
+            cellByTab[spec.tab] = cell
             pillByTab[spec.tab] = pill
             iconByTab[spec.tab] = icon
             labelByTab[spec.tab] = label
@@ -89,6 +99,7 @@ class BottomNavBar(context: Context, private val fonts: Fonts) {
         selected = tab
         pillByTab.forEach { (t, pill) ->
             val active = t == tab
+            cellByTab[t]?.isSelected = active
             pill.background = if (active) pill.context.rounded(Palette.activeBlueBg, 14f) else null
             iconByTab[t]?.setColorFilter(if (active) Palette.googleBlue else Palette.textSecondary)
             labelByTab[t]?.setTextColor(if (active) Palette.googleBlue else Palette.textSecondary)

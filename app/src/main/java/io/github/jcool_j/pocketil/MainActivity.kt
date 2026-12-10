@@ -21,6 +21,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import io.github.jcool_j.pocketil.data.DataManager
@@ -425,6 +426,8 @@ class MainActivity : ComponentActivity() {
         mapView.onCreate(savedInstanceState)
         mapController.setup()
         searchController.attach(searchBox)
+        installBackHandling()
+        updateChrome()
         dataManager.checkFiles()
         locationController.start()
         // Auto update check LAST: it reads dataManager/bottomBar, so it must
@@ -505,7 +508,12 @@ class MainActivity : ComponentActivity() {
         }
         bottomBar.view.visibility =
             if (tabLayer && !layersSheet.isShowing && !routeSheet.isShowing) View.VISIBLE else View.GONE
-        if (screenState.top == ScreenState.Layer.MAP) bottomBar.setSelected(BottomNavBar.Tab.EXPLORE)
+        when (screenState.top) {
+            ScreenState.Layer.MAP -> bottomBar.setSelected(BottomNavBar.Tab.EXPLORE)
+            ScreenState.Layer.SETTINGS -> bottomBar.setSelected(BottomNavBar.Tab.SETTINGS)
+            ScreenState.Layer.SAVED -> bottomBar.setSelected(BottomNavBar.Tab.SAVED)
+            else -> Unit
+        }
         updateFabOffset()
     }
 
@@ -660,17 +668,33 @@ class MainActivity : ComponentActivity() {
 
     // ---- Helpers & lifecycle --------------------------------------------------
 
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        if (layersSheet.isShowing) { layersSheet.dismiss(); return }
-        if (routeSheet.isShowing) { routeSheet.dismiss(); return }
-        when (screenState.top) {
-            ScreenState.Layer.SETTINGS -> { settings.back(); updateChrome() }
-            ScreenState.Layer.SAVED -> { savedPanel.close(); updateChrome() }
-            ScreenState.Layer.PLACE -> placeCard.hide()
-            ScreenState.Layer.RESULTS -> resultsView.hide()
-            ScreenState.Layer.MAP -> super.onBackPressed()
-        }
+    private fun installBackHandling() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when {
+                    routeSheet.isShowing -> routeSheet.dismiss()
+                    layersSheet.isShowing -> layersSheet.dismiss()
+                    else -> when (screenState.top) {
+                        ScreenState.Layer.SETTINGS -> { settings.back(); updateChrome() }
+                        ScreenState.Layer.SAVED -> savedPanel.close()
+                        ScreenState.Layer.PLACE -> placeCard.hide()
+                        ScreenState.Layer.RESULTS -> {
+                            resultsView.hide()
+                            searchBox.clearFocus()
+                        }
+                        ScreenState.Layer.MAP -> {
+                            if (searchBox.hasFocus()) {
+                                searchBox.clearFocus()
+                            } else {
+                                isEnabled = false
+                                try { onBackPressedDispatcher.onBackPressed() }
+                                finally { isEnabled = true }
+                            }
+                        }
+                    }
+                }
+            }
+        })
     }
 
     override fun onStart() { super.onStart(); mapView.onStart() }
