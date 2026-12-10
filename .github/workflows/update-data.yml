@@ -40,9 +40,6 @@ jobs:
       - name: Extract OSM POIs
         run: python3 pipeline/extract_osm_pois.py
 
-      - name: Extract Ministry of Education institutions (data.gov.il)
-        run: python3 pipeline/extract_gov_education.py
-
       - name: Build israel_directory.db
         run: python3 pipeline/build_db.py
 
