@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6" generator="synthetic">
+<node id="1" lat="32.080000" lon="34.780000" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="2" lat="32.080000" lon="34.781652" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="3" lat="32.080000" lon="34.783304" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="4" lat="32.080000" lon="34.784956" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="5" lat="32.080000" lon="34.786608" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="6" lat="32.080000" lon="34.788260" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="7" lat="32.081400" lon="34.780000" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="8" lat="32.081400" lon="34.781652" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="9" lat="32.081400" lon="34.783304" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="10" lat="32.081400" lon="34.784956" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="11" lat="32.081400" lon="34.786608" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="12" lat="32.081400" lon="34.788260" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="13" lat="32.082800" lon="34.780000" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="14" lat="32.082800" lon="34.781652" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="15" lat="32.082800" lon="34.783304" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="16" lat="32.082800" lon="34.784956" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="17" lat="32.082800" lon="34.786608" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="18" lat="32.082800" lon="34.788260" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="19" lat="32.084200" lon="34.780000" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="20" lat="32.084200" lon="34.781652" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="21" lat="32.084200" lon="34.783304" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="22" lat="32.084200" lon="34.784956" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="23" lat="32.084200" lon="34.786608" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="24" lat="32.084200" lon="34.788260" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="25" lat="32.085600" lon="34.780000" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="26" lat="32.085600" lon="34.781652" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="27" lat="32.085600" lon="34.783304" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="28" lat="32.085600" lon="34.784956" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="29" lat="32.085600" lon="34.786608" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="30" lat="32.085600" lon="34.788260" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="31" lat="32.087000" lon="34.780000" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="32" lat="32.087000" lon="34.781652" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="33" lat="32.087000" lon="34.783304" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="34" lat="32.087000" lon="34.784956" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="35" lat="32.087000" lon="34.786608" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<node id="36" lat="32.087000" lon="34.788260" version="1" timestamp="2026-01-01T00:00:00Z"/>
+<way id="1000" version="1" timestamp="2026-01-01T00:00:00Z"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="5"/><nd ref="6"/><tag k="highway" v="primary"/><tag k="name" v="רחוב 1"/></way>
+<way id="1001" version="1" timestamp="2026-01-01T00:00:00Z"><nd ref="7"/><nd ref="8"/><nd ref="9"/><nd ref="10"/><nd ref="11"/><nd ref="12"/><tag k="highway" v="residential"/><tag k="name" v="רחוב 2"/></way>
+<way id="1002" version="1" timestamp="2026-01-01T00:00:00Z"><nd ref="13"/><nd ref="14"/><nd ref="15"/><nd ref="16"/><nd ref="17"/><nd ref="18"/><tag k="highway" v="residential"/><tag k="name" v="רחוב 3"/></way>
+<way id="1003" version="1" timestamp="2026-01-01T00:00:00Z"><nd ref="19"/><nd ref="20"/><nd ref="21"/><nd ref="22"/><nd ref="23"/><nd ref="24"/><tag k="highway" v="residential"/><tag k="name" v="רחוב 4"/></way>
+<way id="1004" version="1" timestamp="2026-01-01T00:00:00Z"><nd ref="25"/><nd ref="26"/><nd ref="27"/><nd ref="28"/><nd ref="29"/><nd ref="30"/><tag k="highway" v="residential"/><tag k="name" v="רחוב 5"/></way>
+<way id="1005" version="1" timestamp="2026-01-01T00:00:00Z"><nd ref="31"/><nd ref="32"/><nd ref="33"/><nd ref="34"/><nd ref="35"/><nd ref="36"/><tag k="highway" v="residential"/><tag k="name" v="רחוב 6"/></way>
+<way id="1006" version="1" timestamp="2026-01-01T00:00:00Z"><nd ref="1"/><nd ref="7"/><nd ref="13"/><nd ref="19"/><nd ref="25"/><nd ref="31"/><tag k="highway" v="residential"/><tag k="name" v="שדרה 1"/></way>
+<way id="1007" version="1" timestamp="2026-01-01T00:00:00Z"><nd ref="2"/><nd ref="8"/><nd ref="14"/><nd ref="20"/><nd ref="26"/><nd ref="32"/><tag k="highway" v="residential"/><tag k="name" v="שדרה 2"/></way>
+<way id="1008" version="1" timestamp="2026-01-01T00:00:00Z"><nd ref="3"/><nd ref="9"/><nd ref="15"/><nd ref="21"/><nd ref="27"/><nd ref="33"/><tag k="highway" v="residential"/><tag k="name" v="שדרה 3"/></way>
+<way id="1009" version="1" timestamp="2026-01-01T00:00:00Z"><nd ref="4"/><nd ref="10"/><nd ref="16"/><nd ref="22"/><nd ref="28"/><nd ref="34"/><tag k="highway" v="residential"/><tag k="name" v="שדרה 4"/></way>
+<way id="1010" version="1" timestamp="2026-01-01T00:00:00Z"><nd ref="5"/><nd ref="11"/><nd ref="17"/><nd ref="23"/><nd ref="29"/><nd ref="35"/><tag k="highway" v="residential"/><tag k="name" v="שדרה 5"/></way>
+<way id="1011" version="1" timestamp="2026-01-01T00:00:00Z"><nd ref="6"/><nd ref="12"/><nd ref="18"/><nd ref="24"/><nd ref="30"/><nd ref="36"/><tag k="highway" v="residential"/><tag k="name" v="שדרה 6"/></way>
+</osm>
