@@ -3,7 +3,7 @@
 מפות אופליין ואינדקס עסקים של ישראל — 100% ללא חיבור לרשת.
 Fully offline maps and business directory of Israel (Android).
 
-PocketIL bundles all of Israel into 3 downloadable files (~261 MB total, one-tap download in the app):
+PocketIL uses three data files for offline maps, business search, and driving directions. Download them over an internet connection, or import an existing data pack in the app.
 
 ## הורדה | Download
 
@@ -22,6 +22,17 @@ The links below always point to the latest release (`app-latest`).
 | `israel_directory.db` | SQLite (FTS5 + R-Tree) | Businesses, addresses, phones. Instant text search + nearby search |
 | `israel_routing.zip` | GraphHopper 9.1 graph (car, CH + turn costs) | Offline in-app turn-by-turn routing with Hebrew instructions |
 
+## ממשק וניווט | Interface and navigation
+
+השיפורים הבאים נמצאים בענף `ui/integration`. הם לא בהכרח כלולים בגרסה שבקישורי ההורדה למעלה.
+
+- חיפוש לפי שם עסק, כתובת או טלפון. כשיש מיקום זמין, תוצאות קרובות מקבלות עדיפות. הקטגוריות מוצגות בעברית.
+- ניווט נהיגה בתוך האפליקציה באמצעות נתוני האופליין: הוראות בעברית, מרחק וזמן משוער, וחישוב מסלול מחדש אם סוטים ממנו. נדרשים נתוני ניווט מותקנים והרשאת מיקום.
+- מסך כניסה ראשון להורדה או לייבוא קבצים. ההורדה לא מתחילה בלי אישור.
+- תצוגת RTL, לשונית מקומות שמורים, והגדרות שמותאמות גם למסכים רחבים.
+
+These changes are on `ui/integration` and may not be in the download linked above. They include Hebrew category labels, nearby search, in-app offline driving guidance, an opt-in first-run download or import, and a layout for wider screens.
+
 ## Data sources & licenses
 
 | Source | Use | License |
@@ -31,7 +42,7 @@ The links below always point to the latest release (`app-latest`).
 | [data.gov.il](https://data.gov.il) | Official registries, city/street tables, opening hours of public services | Israeli open government license |
 | [AllThePlaces](https://alltheplaces.xyz) | Opening hours of chain locations (Israel only) | CC0 |
 
-The app must show an "About & licenses" screen crediting all of these.
+See Settings → About for data-source credits and licenses.
 
 ## Repository layout
 
