@@ -2,6 +2,7 @@
 """Generate two synthetic, deterministic MVT scenes in one PMTiles v3 file."""
 import gzip
 import json
+import math
 import struct
 import sys
 from pathlib import Path
@@ -111,8 +112,53 @@ def tile(scene, dx, dy):
     return b"".join(layer(name, features) for name, features in layers.items())
 
 
-def archive():
-    tiles = sorted((hilbert_id(z, x + dx, y + dy), gzip.compress(tile(scene, dx, dy), mtime=0))
+def nav_tile(dx, dy):
+    # Keep the original QA archive and its fixed map screenshots unchanged.
+    if (dx, dy) != (0, 0):
+        return tile("street", dx, dy)
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "nav-sim"))
+    from make_tiny_osm import NAV_ORIGIN, N, nodes, ways
+
+    _, z, x, y = SCENES[1]
+    n = 1 << z
+
+    def project(lat, lon):
+        px = (lon + 180) / 360 * n
+        py = (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n
+        return round((px - x) * EXTENT), round((py - y) * EXTENT)
+
+    grid = [project(*point) for point in nodes(*NAV_ORIGIN)]
+    west, south = grid[0]
+    east, north = grid[-1]
+    assert all(0 < a < EXTENT and 0 < b < EXTENT for a, b in grid)
+    roads = [(2, [grid[i] for i in indices], {"class": "primary" if osm == "primary" else "minor", "name": name})
+             for name, osm, indices in ways()]
+    buildings = []
+    parks = []
+    for row in range(N - 1):
+        for col in range(N - 1):
+            left, bottom = grid[row * N + col]
+            right, top = grid[(row + 1) * N + col + 1]
+            box = (left + 26, top + 26, right - 26, bottom - 26)
+            (parks if (row, col) in {(1, 2), (3, 3)} else buildings).append((3, rect(*box), {}))
+    layers = {
+        "landuse": [(3, rect(64, 64, 4032, 4032), {"class": "residential"})],
+        "transportation": roads,
+        "transportation_name": roads,
+        "building": buildings,
+        "park": parks,
+        # Sentinel must remain on screen at the initial z13 camera, but off the grid.
+        "water": [(3, rect(east + 100, north, east + 320, south), {"pocketil_ci_scene": "street"})],
+    }
+    assert east + 320 < EXTENT and west < east and north < south
+    return b"".join(layer(name, features) for name, features in layers.items())
+
+
+def archive(nav=False):
+    def scene_tile(scene, dx, dy):
+        return nav_tile(dx, dy) if nav and scene == "street" else tile(scene, dx, dy)
+
+    tiles = sorted((hilbert_id(z, x + dx, y + dy), gzip.compress(scene_tile(scene, dx, dy), mtime=0))
                    for scene, z, x, y in SCENES for dx in (-1, 0, 1) for dy in (-1, 0, 1))
     deltas, lengths, previous = [], [], 0
     for tile_id, data in tiles:
@@ -125,7 +171,8 @@ def archive():
     data = b"".join(content for _, content in tiles)
     metadata = json.dumps({"name": "PocketIL synthetic screenshot fixture", "format": "pbf",
                            "vector_layers": [{"id": name, "fields": {}} for name in (
-                               "landuse", "transportation", "water", "park", "place", "building")]}).encode()
+                               "landuse", "transportation", "water", "park", "place", "building",
+                               *( ["transportation_name"] if nav else [] ))]}).encode()
     directory = gzip.compress(directory, mtime=0)
     metadata = gzip.compress(metadata, mtime=0)
     root = 127
@@ -142,4 +189,4 @@ def archive():
 
 
 if __name__ == "__main__":
-    Path(sys.argv[1]).write_bytes(archive())
+    Path(sys.argv[1]).write_bytes(archive(nav="--nav" in sys.argv[2:]))

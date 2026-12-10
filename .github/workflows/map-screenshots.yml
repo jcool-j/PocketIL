@@ -28,7 +28,7 @@ jobs:
       - name: Check out the exact integration commit under test
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: 9edfaeeef9dc5208d573ab03346bdb7fc08968a8
+          ref: 74fba72a6a9b0f7056f86a8b07dd85c4f6ee7b59
           path: map-qa-source
           persist-credentials: false
       - name: Require KVM and prepare diagnostics
@@ -51,6 +51,7 @@ jobs:
           git -C map-qa-source rev-parse HEAD | tee map-qa-out/source-commit.txt
           python3 map-qa-source/app/src/test/fixtures/verify_fixture.py
           python3 ci/map-screenshots/fixture.py "$RUNNER_TEMP/israel_map.pmtiles"
+          python3 ci/map-screenshots/fixture.py "$RUNNER_TEMP/nav_map.pmtiles" --nav
           python3 -m venv "$RUNNER_TEMP/map-qa-python"
           "$RUNNER_TEMP/map-qa-python/bin/python" -m pip install Pillow==12.3.0
           MAP_QA_SOURCE="$GITHUB_WORKSPACE/map-qa-source" bash ci/map-screenshots/build.sh

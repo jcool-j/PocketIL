@@ -30,5 +30,6 @@ production data pack, release APK, or signing secrets are used.
 
 Rebuild the synthetic graph with `make_tiny_osm.py grid.osm 31.4814 34.9105`
 and the repository's `BuildGraph` (GraphHopper 9.1, JDK 17), then zip the
-resulting graph files at the archive root. The map fixture is synthetic and
-its roads do not necessarily align with the routing grid.
+resulting graph files at the archive root. The dedicated navigation tiles use the same generated street grid as the
+routing graph. The overview and street smoke-test captures keep their
+original independent map fixture.

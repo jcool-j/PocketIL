@@ -87,6 +87,9 @@ done
 # Run navigation independently of the two fixed captures. Seed the tiny,
 # synthetic graph before restarting the Activity, with no guest network.
 scene=nav
+adb shell am force-stop "$pkg"
+adb shell -T "run-as $pkg sh -c 'cat > files/israel_map.pmtiles'" < "$RUNNER_TEMP/nav_map.pmtiles"
+adb exec-out "run-as $pkg cat files/israel_map.pmtiles" | cmp "$RUNNER_TEMP/nav_map.pmtiles" -
 graph="$RUNNER_TEMP/nav-graph"
 mkdir "$graph"
 files=(edgekv_keys edgekv_vals edges geometry location_index nodes nodes_ch_car properties shortcuts_car turn_costs)

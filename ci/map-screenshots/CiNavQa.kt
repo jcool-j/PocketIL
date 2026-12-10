@@ -54,7 +54,7 @@ internal object CiNavQa {
 
     private fun session(r: RoutingManager.Route) = NavigationSession(
         r.points.map { doubleArrayOf(it.latitude, it.longitude) },
-        r.steps.map { NavigationSession.Step(it.text, it.startIndex, it.distanceMeters) }, r.timeMillis)
+        r.steps.map { NavigationSession.Step(it.text, it.startIndex, it.distanceMeters, it.maneuver) }, r.timeMillis)
 
     private fun fail(msg: String): Nothing {
         throw IllegalStateException(msg)
