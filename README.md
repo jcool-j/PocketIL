@@ -28,7 +28,7 @@ The links below always point to the latest release (`app-latest`).
 | --- | --- | --- |
 | [OpenStreetMap](https://www.openstreetmap.org) (Geofabrik `israel-and-palestine`) | Map, roads, POIs | ODbL — `© OpenStreetMap contributors` |
 | [Overture Maps Foundation](https://overturemaps.org) (places theme) | Businesses, phones, websites | CDLA-Permissive 2.0 |
-| [data.gov.il](https://data.gov.il) | Official registries, city/street tables, opening hours of public services | Israeli open government license |
+| [data.gov.il](https://data.gov.il) | Official registries, city/street tables, opening hours of public services, Ministry of Education institutions layer (kindergartens, schools, yeshivot) | Israeli open government license |
 | [AllThePlaces](https://alltheplaces.xyz) | Opening hours of chain locations (Israel only) | CC0 |
 
 The app must show an "About & licenses" screen crediting all of these.
@@ -40,6 +40,7 @@ pipeline/                 Data pipeline (ETL) - runs monthly in GitHub Actions
   download_sources.sh     Downloads the Israel OSM extract from Geofabrik
   extract_overture.py     Pulls Israel places (name/category/phone/site/address) from Overture via DuckDB
   extract_osm_pois.py     Streams the OSM PBF and extracts POIs (pyosmium)
+  extract_gov_education.py Ministry of Education institutions (kindergartens, schools) from data.gov.il, ITM->WGS84
   build_db.py             Normalizes Israeli phone numbers, merges + dedups sources, builds israel_directory.db
   enrich_hours.py         Fills missing opening hours from AllThePlaces (CC0) and data.gov.il datasets
   analyze_coverage.py     Feasibility report: how many places have phones/websites, per category

@@ -86,15 +86,33 @@ def norm_name(n: str) -> str:
     return re.sub(r"\s+", " ", (n or "").strip().lower())
 
 
+# Generic institution-type tokens. Stripped before the containment check in
+# similar(), so "גן ילדים - רקפת" (gov education layer) merges with the
+# existing "גן רקפת" (OSM/Overture) instead of doubling the row.
+GENERIC_TOKENS = ("גן ילדים", "גן", "בית ספר", "תלמוד תורה", "ישיבה קטנה",
+                  "ישיבה", "תיכון", "חב\"ד")
+
+
+def core_name(n: str) -> str:
+    s = norm_name(n)
+    for g in GENERIC_TOKENS:
+        s = s.replace(g, " ")
+    s = re.sub(r"[-–\"'.,]", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
 def similar(a: str, b: str) -> bool:
     if not a or not b:
         return False
     if a == b:
         return True
+    ca, cb = core_name(a), core_name(b)
+    if ca and cb and len(ca) > 2 and len(cb) > 2 and (ca in cb or cb in ca):
+        return True
     return SequenceMatcher(None, a, b).ratio() >= 0.8
 
 
-def load_rows(overture: str, osm_csv: str) -> list[dict]:
+def load_rows(overture: str, osm_csv: str, gov_edu_csv: str | None = None) -> list[dict]:
     rows: list[dict] = []
     con = duckdb.connect()
     for r in con.execute(f"""
@@ -103,6 +121,8 @@ def load_rows(overture: str, osm_csv: str) -> list[dict]:
                '' AS opening_hours, source, lat, lon
         FROM '{overture}' WHERE name IS NOT NULL AND name <> ''
     """).fetchall():
+        r = list(r)
+        r[9], r[10] = float(r[9]), float(r[10])
         rows.append(dict(zip(["name", "category", "phone", "website", "city",
                               "street", "house_number", "opening_hours",
                               "source", "lat", "lon"], r)))
@@ -117,6 +137,18 @@ def load_rows(overture: str, osm_csv: str) -> list[dict]:
                          "opening_hours": r["opening_hours"],
                          "source": "osm",
                          "lat": float(r["lat"]), "lon": float(r["lon"])})
+    if gov_edu_csv:
+        with open(gov_edu_csv, encoding="utf-8") as f:
+            for r in csv.DictReader(f):
+                if not r["name"]:
+                    continue
+                rows.append({"name": r["name"], "category": r["category"],
+                             "phone": r["phone"], "website": r["website"],
+                             "city": r["city"], "street": r["street"],
+                             "house_number": r["housenumber"],
+                             "opening_hours": r["opening_hours"],
+                             "source": "gov_education",
+                             "lat": float(r["lat"]), "lon": float(r["lon"])})
     return rows
 
 
@@ -154,10 +186,15 @@ def main() -> None:
     ap.add_argument("--overture", default="data/places_overture.parquet")
     ap.add_argument("--osm", default="data/places_osm.csv")
     ap.add_argument("--out", default="dist/israel_directory.db")
+    ap.add_argument("--gov-education", default="data/places_gov_education.csv")
     args = ap.parse_args()
 
-    rows = load_rows(args.overture, args.osm)
-    print(f"loaded {len(rows)} rows")
+    # The gov education layer is optional: a source failure there must not
+    # block the whole data build.
+    import os.path as _osp
+    gov_csv = args.gov_education if _osp.exists(args.gov_education) else None
+    rows = load_rows(args.overture, args.osm, gov_csv)
+    print(f"loaded {len(rows)} rows (gov education: {'yes' if gov_csv else 'no'})")
     for r in rows:
         p1 = normalize_phone(r.get("phone"))
         r["phone"], r["phone_secondary"] = p1, None
