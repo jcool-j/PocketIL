@@ -722,7 +722,7 @@ class MainActivity : ComponentActivity() {
                         }
                         ScreenState.Layer.MAP -> {
                             if (searchBox.hasFocus()) {
-                                searchBox.clearFocus()
+                                searchController.dismiss()
                             } else {
                                 isEnabled = false
                                 try { onBackPressedDispatcher.onBackPressed() }
