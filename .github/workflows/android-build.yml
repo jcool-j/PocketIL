@@ -8,6 +8,7 @@ on:
       - 'settings.gradle.kts'
       - 'gradle.properties'
       - '.github/workflows/android-build.yml'
+      - 'ci/android/**'
   pull_request:
     paths:
       - 'app/**'
@@ -15,6 +16,7 @@ on:
       - 'settings.gradle.kts'
       - 'gradle.properties'
       - '.github/workflows/android-build.yml'
+      - 'ci/android/**'
   workflow_dispatch:
 
 permissions:
@@ -92,30 +94,39 @@ jobs:
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/pocketil-release.keystore"
-            echo "POCKETIL_KEYSTORE=$RUNNER_TEMP/pocketil-release.keystore" >> "$GITHUB_ENV"
-          fi
+          set -euo pipefail
+          : "${KEYSTORE_B64:?Release keystore secret is required}"
+          umask 077
+          keystore="$RUNNER_TEMP/pocketil-release.keystore"
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$keystore"
+          test -s "$keystore"
+          printf 'POCKETIL_KEYSTORE=%s\n' "$keystore" >> "$GITHUB_ENV"
 
       - name: Build release APKs
         env:
           POCKETIL_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           POCKETIL_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           POCKETIL_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: gradle :app:assembleRelease --no-daemon
+        run: |
+          set -euo pipefail
+          : "${POCKETIL_KEYSTORE_PASSWORD:?Release keystore password is required}"
+          : "${POCKETIL_KEY_ALIAS:?Release key alias is required}"
+          : "${POCKETIL_KEY_PASSWORD:?Release key password is required}"
+          test -s "$POCKETIL_KEYSTORE"
+          gradle :app:assembleRelease --no-daemon
 
       - name: Verify release signing
         run: |
-          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
-          for apk in app/build/outputs/apk/release/*.apk; do
-            [ -f "$apk" ] && "$APKSIGNER" verify --print-certs "$apk" | grep -m1 "SHA-256"
-          done
+          set -euo pipefail
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          bash ci/android/verify-release-signing.sh "$APKSIGNER" app/build/outputs/apk/release
 
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
           name: pocketil-release-apks
-          path: app/build/outputs/apk/release/*.apk
+          path: app/build/outputs/apk/release/*-release.apk
+          if-no-files-found: error
 
       - name: Publish app-latest release
         env:
@@ -123,7 +134,7 @@ jobs:
         run: |
           gh release view app-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
             || gh release create app-latest --repo "$GITHUB_REPOSITORY" --title "PocketIL app (latest build)" --notes "Automated APK build from main. Data files ship in the data-* releases." --prerelease
-          for apk in app/build/outputs/apk/release/*.apk app/build/outputs/apk/debug/*.apk; do
+          for apk in app/build/outputs/apk/release/*-release.apk app/build/outputs/apk/debug/*.apk; do
             [ -f "$apk" ] && gh release upload app-latest "$apk" --repo "$GITHUB_REPOSITORY" --clobber
           done
           # The tag must name the commit this release was built from, and the
