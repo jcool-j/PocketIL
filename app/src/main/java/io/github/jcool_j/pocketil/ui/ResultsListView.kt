@@ -38,6 +38,9 @@ class ResultsListView(
     var categoryLabel: String? = null
         private set
 
+    /** Variant: results take every pixel under the search bar and chips instead of at most half. */
+    var fillScreen = false
+
     var onPlaceSelected: ((Place) -> Unit)? = null
     var onHistorySelected: ((String) -> Unit)? = null
     var onHistoryRemoved: ((String) -> Unit)? = null
@@ -266,9 +269,9 @@ class ResultsListView(
         val parent = scroll.parent as? View ?: return
         val top = (scroll.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.topMargin ?: 0
         val available = (parent.height - top).coerceAtLeast(0)
-        val cap = minOf(parent.height / 2, available)
+        val cap = if (fillScreen) available else minOf(parent.height / 2, available)
         if (cap <= 0) return
-        val height = if (list.height > cap) cap else WRAP_CONTENT
+        val height = if (fillScreen) available else if (list.height > cap) cap else WRAP_CONTENT
         if (scroll.layoutParams.height != height) scroll.layoutParams = scroll.layoutParams.apply { this.height = height }
     }
 
