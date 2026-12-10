@@ -121,7 +121,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         routeButton = action("מסלול", R.drawable.ic_route_24, true, "חישוב מסלול אופליין") {
             onRouteTo?.invoke(it)
         }
-        val external = action("ניווט", R.drawable.ic_navigation_24, false, "פתיחת היעד באפליקציית ניווט") {
+        val external = action("ניווט חיצוני", R.drawable.ic_navigation_24, false, "פתיחת היעד באפליקציית ניווט חיצונית") {
             val p = it
             openIntent(Intent(Intent.ACTION_VIEW,
                 Uri.parse("geo:${p.lat},${p.lon}?q=${p.lat},${p.lon}(${Uri.encode(p.name)})")),
@@ -240,8 +240,9 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
 
     private fun actionRow(first: TextView, second: TextView) = LinearLayout(context).apply {
         // A fixed minimum touch height with WRAP_CONTENT leaves room for font scaling.
-        addView(first, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        addView(second, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        isBaselineAligned = false
+        addView(first, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+        addView(second, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
     }
 
     private fun updateActionGap(first: TextView, secondVisible: Boolean) {
