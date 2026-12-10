@@ -60,10 +60,17 @@ class RoutePanel(private val context: Context, private val fonts: Fonts) {
         scroll = object : ScrollView(context) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 val available = MeasureSpec.getSize(heightMeasureSpec)
+                val wide = MeasureSpec.getSize(widthMeasureSpec)
+                // Landscape gets more height so the Start button stays reachable;
+                // wide screens get a bottom sheet capped at 520dp instead of edge to edge.
+                val fraction = if (wide > available) 0.9f else 0.54f
                 val height = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.AT_MOST && available > 0)
-                    MeasureSpec.makeMeasureSpec((available * 0.54f).toInt(), MeasureSpec.AT_MOST)
+                    MeasureSpec.makeMeasureSpec((available * fraction).toInt(), MeasureSpec.AT_MOST)
                 else heightMeasureSpec
-                super.onMeasure(widthMeasureSpec, height)
+                val capW = context.dp(520)
+                val width = if (wide > capW && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED)
+                    MeasureSpec.makeMeasureSpec(capW, MeasureSpec.EXACTLY) else widthMeasureSpec
+                super.onMeasure(width, height)
             }
         }.apply {
             isClickable = true // Taps on empty panel space must not hit the scrim.
@@ -75,7 +82,7 @@ class RoutePanel(private val context: Context, private val fonts: Fonts) {
             }
             addView(body, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
-        root.addView(scroll, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply {
+        root.addView(scroll, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
             topMargin = context.dp(24)
         })
         ViewCompat.setAccessibilityPaneTitle(scroll, "מסלול אופליין")

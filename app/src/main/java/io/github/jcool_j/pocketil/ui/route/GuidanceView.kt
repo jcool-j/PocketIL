@@ -62,6 +62,18 @@ class GuidanceView(private val context: Context, private val fonts: Fonts) {
                 setMargins(context.dp(8), 0, context.dp(8), context.dp(8))
             })
         }
+        // Wide screens: keep banner and strip phone-sized and centered.
+        view.addOnLayoutChangeListener { v, l, _, r, _, _, _, _, _ ->
+            val w = minOf(r - l - context.dp(16), context.dp(480))
+            for (child in listOf(banner, strip)) {
+                val lp = child.layoutParams as FrameLayout.LayoutParams
+                if (w > 0 && (lp.width != w || lp.gravity and Gravity.HORIZONTAL_GRAVITY_MASK != Gravity.CENTER_HORIZONTAL)) {
+                    lp.width = w
+                    lp.gravity = (lp.gravity and Gravity.HORIZONTAL_GRAVITY_MASK.inv()) or Gravity.CENTER_HORIZONTAL
+                    v.post { child.layoutParams = lp }
+                }
+            }
+        }
         return view
     }
 
