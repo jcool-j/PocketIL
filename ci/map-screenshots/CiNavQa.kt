@@ -5,6 +5,8 @@ import android.os.Looper
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import io.github.jcool_j.pocketil.nav.NavigationSession
 import io.github.jcool_j.pocketil.nav.RoutingManager
 import io.github.jcool_j.pocketil.ui.route.GuidanceView
@@ -67,13 +69,13 @@ internal object CiNavQa {
                     if (r == null) fail("no route: $err")
                     Log.i(TAG, "NAV_SIM_ROUTE points=${r.points.size} steps=${r.steps.size} meters=${r.distanceMeters.toInt()}")
                     map.showRoute(r.points)
-                    drive(routing, map, guidance, r)
+                    drive(activity, routing, map, guidance, r)
                 } catch (e: Exception) { Log.e(TAG, "NAV_SIM_FAILED ${e}") }
             }
         } catch (e: Exception) { Log.e(TAG, "NAV_SIM_FAILED $e") }
     }
 
-    private fun drive(routing: RoutingManager, map: MapController,
+    private fun drive(activity: ComponentActivity, routing: RoutingManager, map: MapController,
                       guidance: GuidanceView, first: RoutingManager.Route) {
         var session = session(first)
         var fixes = fixesAlong(first.points, 14.0)
@@ -84,6 +86,7 @@ internal object CiNavQa {
 
         fun shotAndPause(name: String, next: () -> Unit) {
             if (!shots.add(name)) { next(); return }
+            check(ViewCompat.getRootWindowInsets(activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == false) { "IME visible or insets missing at $name" }
             Log.i(TAG, "NAV_SIM_SHOT $name")
             main.postDelayed(next, SHOT_HOLD_MS)
         }

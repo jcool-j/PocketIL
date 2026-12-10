@@ -25,11 +25,7 @@ replace(activity, "\n        mapController.setup()", """
         val ciScene = intent.getStringExtra("pocketil_ci_scene")
         mapController.ciScene = ciScene
         if (ciScene == "nav") mapController.ciOnReady = {
-            val edge = mapBaseInsets()
-            guidanceView.show(edge.top, edge.bottom)
-            topChrome.visibility = View.GONE
-            updateChrome()
-            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            showGuidanceChrome()
             io.github.jcool_j.pocketil.map.CiNavQa.start(this, mapController, guidanceView)
         }
         mapController.setup()""")
