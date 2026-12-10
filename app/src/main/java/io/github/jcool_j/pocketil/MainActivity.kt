@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
     private var routeDestination: Place? = null
     private var displayedRoute: RoutingManager.Route? = null
     private var isImeVisible = false
+    private var offlineDataMissing = false
     private lateinit var settings: SettingsPanel
 
     private val importPackLauncher =
@@ -416,16 +417,21 @@ class MainActivity : ComponentActivity() {
         chips.onSelectionChanged = searchController::selectCategory
         dataManager = DataManager(this, lifecycleScope, directory)
         dataManager.onMissingData = { missing ->
-            downloadPromptCard.visibility = if (missing) View.VISIBLE else View.GONE
+            offlineDataMissing = missing
+            updateChrome()
         }
         dataManager.onDataChanged = { reapplyStyle ->
-            downloadPromptCard.visibility = View.GONE
+            offlineDataMissing = false
+            settings.setTransferError(null)
+            updateChrome()
             if (reapplyStyle) mapController.reapplyStyle()
             searchController.refreshActiveRequest()
         }
         dataManager.onProgress = { visible, label, pct -> settings.setProgress(visible, label, pct) }
         dataManager.onStatusChanged = { settings.refreshStatus() }
+        dataManager.onTransferFailure = settings::setTransferError
         dataManager.onCenterProgress = { show ->
+            settings.setImportInProgress(show)
             centerProgress.visibility = if (show) View.VISIBLE else View.GONE
         }
 
@@ -443,7 +449,7 @@ class MainActivity : ComponentActivity() {
         routePanel.onClearRoute = ::clearRoute
         routePanel.onOpenSettings = {
             placeCard.hide()
-            onTabSelected(BottomNavBar.Tab.SETTINGS)
+            openOfflineData()
         }
         placeCard.onRouteTo = ::onRouteToPlace
         // Save pill on the place sheet toggles the שמורים store.
@@ -496,17 +502,14 @@ class MainActivity : ComponentActivity() {
             setPadding(0, dp(4), 0, 0)
         })
         val open = TextView(this).apply {
-            text = "פתיחת ההגדרות"
+            text = "פתיחת נתוני אופליין"
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             typeface = fonts.medium
             background = rounded(Palette.googleBlue, 24f)
-            setOnClickListener {
-                downloadPromptCard.visibility = View.GONE
-                onTabSelected(BottomNavBar.Tab.SETTINGS)
-            }
+            setOnClickListener { openOfflineData() }
         }
-        card.addView(open, LinearLayout.LayoutParams(MATCH_PARENT, dp(44)).apply {
+        card.addView(open, LinearLayout.LayoutParams(MATCH_PARENT, dp(48)).apply {
             setMargins(0, dp(10), 0, 0)
         })
         return card
@@ -535,6 +538,13 @@ class MainActivity : ComponentActivity() {
         updateChrome()
     }
 
+    private fun openOfflineData() {
+        searchController.dismiss()
+        if (savedPanel.isOpen) savedPanel.close()
+        settings.openOfflineData()
+        updateChrome()
+    }
+
     /** Bar visible on the three tabs; hidden under place sheet / results /
      * modal sheets. Also re-parks the floating buttons. */
     private fun updateChrome() {
@@ -550,6 +560,8 @@ class MainActivity : ComponentActivity() {
             ScreenState.Layer.SAVED -> bottomBar.setSelected(BottomNavBar.Tab.SAVED)
             else -> Unit
         }
+        downloadPromptCard.visibility = if (offlineDataMissing && screenState.top == ScreenState.Layer.MAP &&
+            !isImeVisible && !layersSheet.isShowing && !routePanel.isShowing) View.VISIBLE else View.GONE
         updateFabOffset()
     }
 
