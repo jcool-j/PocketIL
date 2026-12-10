@@ -23,6 +23,11 @@ class LocationController(private val activity: ComponentActivity) : LocationList
     /** Called on the main thread with each fresh fix (e.g. to tint the FAB). */
     var onLocationFix: ((LatLng) -> Unit)? = null
 
+    /** Raw fixes, including accuracy and bearing, for the map location puck.
+     * Also fires with the last-known fix at start(), so the dot appears
+     * immediately instead of waiting up to 10 s for the first live update. */
+    var onLocationFixRaw: ((Location) -> Unit)? = null
+
     /** Called by start() with the last known fix, so callers can center the camera. */
     var onLastKnown: ((LatLng) -> Unit)? = null
 
@@ -56,7 +61,10 @@ class LocationController(private val activity: ComponentActivity) : LocationList
             for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
                 try {
                     lm.getLastKnownLocation(provider)?.let {
-                        if (deviceLocation == null) deviceLocation = LatLng(it.latitude, it.longitude)
+                        if (deviceLocation == null) {
+                            deviceLocation = LatLng(it.latitude, it.longitude)
+                            onLocationFixRaw?.invoke(it)
+                        }
                     }
                     lm.requestLocationUpdates(provider, 10_000L, 10f, this)
                 } catch (_: Exception) {}
@@ -79,6 +87,7 @@ class LocationController(private val activity: ComponentActivity) : LocationList
             val fix = LatLng(location.latitude, location.longitude)
             deviceLocation = fix
             onLocationFix?.invoke(fix)
+            onLocationFixRaw?.invoke(location)
         } catch (_: Exception) {}
     }
 

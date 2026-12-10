@@ -1,6 +1,7 @@
 package io.github.jcool_j.pocketil.map
 
 import android.content.Context
+import android.view.MotionEvent
 import android.widget.Toast
 import io.github.jcool_j.pocketil.data.DirectoryDb
 import io.github.jcool_j.pocketil.data.Place
@@ -13,6 +14,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 
@@ -37,19 +39,39 @@ class MapController(
     /** A bare map point was tapped (no place within 60 m). */
     var onPointSelected: ((LatLng) -> Unit)? = null
 
+    /** Fires the instant a finger touches the map, before any tap resolution
+     * or DB work. Chrome uses it to cancel an active search immediately.
+     * Also fires for pans (any touch down), which is what Google Maps does:
+     * interacting with the map dismisses the search UI. */
+    var onMapTapStarted: (() -> Unit)? = null
+
     /** Businesses around a tapped point, for the results list. */
     var onAreaResults: ((String, List<Place>) -> Unit)? = null
 
     private var markerJob: Job? = null
     private var tapJob: Job? = null
 
+    /** Blue dot + accuracy ring, fed manually from LocationController fixes. */
+    private val locationPuck = LocationPuckController(context)
+
+    /** Google-style route line (blue with white casing). */
+    private val routeRenderer = RouteRenderer()
+
+    /** Chrome insets (px: left, top, right, bottom) for the compass,
+     * attribution and logo; applied once the map exists. */
+    private var chromeInsets: IntArray? = null
+
     /** Master switch for the business-marker layer (layers FAB, stage 3). */
     private var markersEnabled = true
 
     fun setup() {
+        markerManager.categoryIcons = CategoryIcons.load(context)
+        locationPuck.hasPermission = { location.hasPermission }
+        location.onLocationFixRaw = { locationPuck.onNewLocation(it) }
         mapView.getMapAsync { m ->
             map = m
             styleManager.apply(m)
+            locationPuck.onMapReady(m)
             m.uiSettings.isCompassEnabled = true
             m.moveCamera(CameraUpdateFactory.newLatLngZoom(refPoint(), 7.0))
 
@@ -57,13 +79,30 @@ class MapController(
 
             // Marker sources/layers live inside the style: re-attach them
             // (with the last feature set) after every style load.
-            mapView.addOnDidFinishLoadingStyleListener { markerManager.reattach(m) }
+            mapView.addOnDidFinishLoadingStyleListener {
+                markerManager.reattach(m)
+                routeRenderer.reattach(m)
+                // The puck re-activates last so its layers land on top of
+                // the route and marker layers.
+                locationPuck.onStyleFinished()
+            }
+            applyChromeInsets()
 
             // Business taps are resolved against the DB in onTap (nearest
             // place within 60 m), which matches the rendered marker points.
             m.addOnMapClickListener { point ->
                 onTap(point)
                 true
+            }
+
+            // View.setOnTouchListener runs before MapView.onTouchEvent and
+            // returning false keeps every gesture intact; ACTION_DOWN gives
+            // chrome a tap-down signal ahead of the click listener's DB work.
+            mapView.setOnTouchListener { _, event ->
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    onMapTapStarted?.invoke()
+                }
+                false
             }
         }
     }
@@ -95,6 +134,69 @@ class MapController(
     /** Re-applies the style, e.g. after the PMTiles file was installed. */
     fun reapplyStyle() {
         map?.let { styleManager.apply(it) }
+    }
+
+    /** Offsets MapLibre's own chrome (compass, attribution, logo) in pixels
+     * so the app's bars and sheets never cover them. Each inset is clamped
+     * to half the map's size, which keeps the attribution on screen in every
+     * state; attribution itself is never hidden (OSM credit). Safe to call
+     * before the map is ready - it applies on map ready too. */
+    fun setChromeInsets(left: Int, top: Int, right: Int, bottom: Int) {
+        chromeInsets = intArrayOf(left, top, right, bottom)
+        applyChromeInsets()
+    }
+
+    private fun applyChromeInsets() {
+        val m = map ?: return
+        val (l, t, r, b) = chromeInsets ?: return
+        val maxW = (mapView.width / 2).coerceAtLeast(0)
+        val maxH = (mapView.height / 2).coerceAtLeast(0)
+        val cl = l.coerceIn(0, maxW)
+        val ct = t.coerceIn(0, maxH)
+        val cr = r.coerceIn(0, maxW)
+        val cb = b.coerceIn(0, maxH)
+        try {
+            val ui = m.uiSettings
+            ui.setCompassMargins(cl, ct, cr, cb)
+            ui.setAttributionMargins(cl, ct, cr, cb)
+            ui.setLogoMargins(cl, ct, cr, cb)
+        } catch (e: Exception) {
+            io.github.jcool_j.pocketil.CrashReporter.logNonFatal("MapController.chromeInsets", e)
+        }
+    }
+
+    /** Frames the bounds with per-side pixel padding, so the caller can pass
+     * the real top bar and bottom sheet heights. */
+    fun frameBounds(bounds: LatLngBounds, paddingLeft: Int, paddingTop: Int,
+                    paddingRight: Int, paddingBottom: Int, animate: Boolean = true) {
+        val m = map ?: return
+        try {
+            val update = CameraUpdateFactory.newLatLngBounds(bounds,
+                paddingLeft, paddingTop, paddingRight, paddingBottom)
+            if (animate) m.animateCamera(update) else m.moveCamera(update)
+        } catch (e: Exception) {
+            io.github.jcool_j.pocketil.CrashReporter.logNonFatal("MapController.frameBounds", e)
+        }
+    }
+
+    /** Draws (or replaces) the route line: Google-style blue with a white
+     * casing. Survives style reloads. Needs at least 2 points. */
+    fun showRoute(points: List<LatLng>) {
+        map?.let { routeRenderer.showRoute(it, points) }
+    }
+
+    /** Frames the whole route with per-side pixel padding (e.g. the real
+     * bottom-sheet height as paddingBottom). */
+    fun frameRoute(points: List<LatLng>, paddingLeft: Int, paddingTop: Int,
+                   paddingRight: Int, paddingBottom: Int, animate: Boolean = true) {
+        if (points.size < 2) return
+        val builder = LatLngBounds.Builder()
+        points.forEach { builder.include(it) }
+        frameBounds(builder.build(), paddingLeft, paddingTop, paddingRight, paddingBottom, animate)
+    }
+
+    fun clearRoute() {
+        map?.let { routeRenderer.clearRoute(it) }
     }
 
     /** Layers FAB: show/hide the business markers. Hidden means no marker

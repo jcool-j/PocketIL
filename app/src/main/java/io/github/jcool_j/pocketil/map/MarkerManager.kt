@@ -10,6 +10,8 @@ import org.maplibre.android.style.layers.PropertyFactory.circleColor
 import org.maplibre.android.style.layers.PropertyFactory.circleRadius
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
+import org.maplibre.android.style.layers.PropertyFactory.iconImage
+import org.maplibre.android.style.layers.PropertyFactory.iconSize
 import org.maplibre.android.style.layers.PropertyFactory.textColor
 import org.maplibre.android.style.layers.PropertyFactory.textField
 import org.maplibre.android.style.layers.PropertyFactory.textFont
@@ -41,6 +43,11 @@ import org.maplibre.geojson.Point
  * coordinates. */
 class MarkerManager {
 
+    /** Category marker bitmaps, loaded by MapController from the map_marker_*
+     * drawables. When null (or empty) the points layer falls back to plain
+     * colored circles, the pre-icon look. */
+    var categoryIcons: CategoryIcons.CategoryIconSet? = null
+
     /** Last places shown, kept so a style reload can restore them. */
     private var lastFeatures: FeatureCollection = FeatureCollection.fromFeatures(emptyArray())
     private var selectedId: Long? = null
@@ -53,6 +60,7 @@ class MarkerManager {
                 addNumberProperty(PROP_ID, p.id)
                 addStringProperty(PROP_NAME, p.name)
                 addStringProperty(PROP_COLOR, colorFor(p.category))
+                addStringProperty(PROP_ICON, iconFor(p.category))
             }
         }
         lastFeatures = FeatureCollection.fromFeatures(features)
@@ -139,14 +147,30 @@ class MarkerManager {
                     textHaloWidth(0f))
                 .withFilter(Expression.has("point_count")))
 
-            // Individual businesses: category-colored dot + name.
-            style.addLayer(CircleLayer(LAYER_POINTS, SRC_BUSINESSES)
-                .withProperties(
-                    circleColor(Expression.get(PROP_COLOR)),
-                    circleStrokeColor("#ffffff"),
-                    circleStrokeWidth(1.5f),
-                    circleRadius(7f))
-                .withFilter(Expression.not(Expression.has("point_count"))))
+            // Category marker images (re-added on every style reload).
+            categoryIcons?.let { icons ->
+                for ((name, bmp) in icons.images) {
+                    if (style.getImage(name) == null) style.addImage(name, bmp)
+                }
+            }
+
+            // Individual businesses: category glyph marker (colored circle
+            // fallback when no icons were loaded) + name.
+            if (categoryIcons != null) {
+                style.addLayer(SymbolLayer(LAYER_POINTS, SRC_BUSINESSES)
+                    .withProperties(
+                        iconImage(Expression.get(PROP_ICON)),
+                        iconSize(1f))
+                    .withFilter(Expression.not(Expression.has("point_count"))))
+            } else {
+                style.addLayer(CircleLayer(LAYER_POINTS, SRC_BUSINESSES)
+                    .withProperties(
+                        circleColor(Expression.get(PROP_COLOR)),
+                        circleStrokeColor("#ffffff"),
+                        circleStrokeWidth(1.5f),
+                        circleRadius(7f))
+                    .withFilter(Expression.not(Expression.has("point_count"))))
+            }
 
             style.addLayer(SymbolLayer(LAYER_POINT_LABEL, SRC_BUSINESSES)
                 .withProperties(
@@ -157,7 +181,7 @@ class MarkerManager {
                     textColor("#444746"),
                     textHaloColor("#ffffff"),
                     textHaloWidth(1.2f),
-                    textOffset(arrayOf(0f, 0.9f)))
+                    textOffset(arrayOf(0f, 1.3f)))
                 .withFilter(Expression.not(Expression.has("point_count"))))
         }
         if (style.getSource(SRC_SELECTED) == null) {
@@ -183,6 +207,7 @@ class MarkerManager {
         private const val PROP_ID = "place_id"
         private const val PROP_NAME = "name"
         private const val PROP_COLOR = "color"
+        private const val PROP_ICON = "icon"
 
         private const val CLUSTER_COLOR = "#1a73e8"
         private const val SELECTED_COLOR = "#d93025"
@@ -198,13 +223,20 @@ class MarkerManager {
         private val COLOR_RETAIL = "#3b7bd4"
         private val COLOR_DEFAULT = "#70757a"
 
-        /** Maps a free-text Overture/OSM category string to the common
-         * Google-Maps-style category family color. Token-based: category
-         * strings are snake_case mixes of both sources. Order matters: the
-         * first matching family wins (e.g. food_and_beverage_store is food,
-         * pharmacy_and_drug_store is health, before the retail "store"). */
-        internal fun colorFor(category: String?): String {
-            if (category == null) return COLOR_DEFAULT
+        /** Category family behind both the marker color and the marker glyph.
+         * Worship is its own family here (own glyph) but shares the civic color. */
+        internal enum class Family {
+            FOOD, HEALTH, MONEY, LODGING, EDUCATION, WORSHIP, CIVIC,
+            TRANSPORT, RETAIL, LEISURE, OTHER
+        }
+
+        /** Maps a free-text Overture/OSM category string to a category family.
+         * Token-based: category strings are snake_case mixes of both sources.
+         * Order matters: the first matching family wins (e.g.
+         * food_and_beverage_store is food, pharmacy_and_drug_store is health,
+         * before the retail "store"). */
+        internal fun familyFor(category: String?): Family {
+            if (category == null) return Family.OTHER
             val tokens = category.lowercase()
                 .split('_', ' ', ';', '-', ',', '/')
                 .filter { it.isNotEmpty() }
@@ -215,41 +247,70 @@ class MarkerManager {
                     "bar", "pub", "brewery", "winery", "ice", "cream", "deli",
                     "butcher", "pizza", "juice", "pastry", "confectionery",
                     "pasta", "seafood", "hookah", "lounge", "nightclub",
-                    "smoothie", "beer", "caterer") -> COLOR_FOOD
+                    "smoothie", "beer", "caterer") -> Family.FOOD
                 any("clinic", "hospital", "dental", "dentist", "pharmacy",
                     "doctor", "doctors", "medical", "health", "optician",
                     "optometrist", "veterinary", "ambulance", "emergency",
-                    "lab", "diagnostics", "rehabilitation") -> COLOR_HEALTH
+                    "lab", "diagnostics", "rehabilitation") -> Family.HEALTH
                 any("bank", "atm", "financial", "insurance", "bureau",
-                    "money", "accountant") -> COLOR_MONEY
+                    "money", "accountant") -> Family.MONEY
                 any("hotel", "lodging", "hostel", "guest", "resort", "motel",
                     "camp", "camping", "campground", "chalet", "apartment",
-                    "inn", "breakfast", "bed") -> COLOR_LODGING
+                    "inn", "breakfast", "bed") -> Family.LODGING
                 any("school", "education", "college", "university",
-                    "kindergarten", "preschool", "library", "tutoring") -> COLOR_EDUCATION
+                    "kindergarten", "preschool", "library", "tutoring") -> Family.EDUCATION
                 any("worship", "mikveh", "mikvah", "monastery", "religion",
-                    "synagogue", "church", "mosque") -> COLOR_CIVIC
+                    "synagogue", "church", "mosque") -> Family.WORSHIP
                 any("police", "government", "courthouse", "embassy",
                     "townhall", "post", "prison", "military", "community",
-                    "public", "fire") -> COLOR_CIVIC
+                    "public", "fire") -> Family.CIVIC
                 any("gas", "fuel", "charging", "automotive", "car", "auto",
                     "vehicle", "parking", "taxi", "bus", "train", "platform",
                     "stop", "station", "ferry", "airport", "transport",
-                    "travel") -> COLOR_TRANSPORT
+                    "travel") -> Family.TRANSPORT
                 any("store", "shop", "shopping", "mall", "supermarket",
                     "market", "boutique", "kiosk", "minimarket", "greengrocer",
                     "florist", "gift", "books", "clothes", "shoes", "fashion",
                     "jewelry", "jewellery", "toys", "electronics", "furniture",
                     "hardware", "convenience", "flowers", "gifts", "fabric",
-                    "watches", "houseware", "stationery") -> COLOR_RETAIL
+                    "watches", "houseware", "stationery") -> Family.RETAIL
                 any("park", "museum", "beach", "attraction", "zoo", "sport",
                     "sports", "gym", "fitness", "swimming", "theatre",
                     "theater", "cinema", "movie", "gallery", "stadium",
                     "playground", "viewpoint", "nature", "garden", "amusement",
                     "music", "art", "event", "historic", "monument", "castle",
-                    "aquarium", "bowling", "arcade", "dance", "pool") -> COLOR_LEISURE
-                else -> COLOR_DEFAULT
+                    "aquarium", "bowling", "arcade", "dance", "pool") -> Family.LEISURE
+                else -> Family.OTHER
             }
+        }
+
+        /** Google-Maps-style category family color. */
+        internal fun colorFor(category: String?): String = when (familyFor(category)) {
+            Family.FOOD -> COLOR_FOOD
+            Family.HEALTH -> COLOR_HEALTH
+            Family.MONEY -> COLOR_MONEY
+            Family.LODGING -> COLOR_LODGING
+            Family.EDUCATION -> COLOR_EDUCATION
+            Family.WORSHIP, Family.CIVIC -> COLOR_CIVIC
+            Family.TRANSPORT -> COLOR_TRANSPORT
+            Family.RETAIL -> COLOR_RETAIL
+            Family.LEISURE -> COLOR_LEISURE
+            Family.OTHER -> COLOR_DEFAULT
+        }
+
+        /** Style-image key of the family's marker bitmap (see CategoryIcons). */
+        internal fun iconFor(category: String?): String = when (familyFor(category)) {
+            Family.FOOD -> CategoryIcons.FOOD
+            Family.HEALTH -> CategoryIcons.HEALTH
+            Family.MONEY -> CategoryIcons.MONEY
+            Family.LODGING -> CategoryIcons.LODGING
+            Family.EDUCATION -> CategoryIcons.EDUCATION
+            Family.WORSHIP -> CategoryIcons.WORSHIP
+            Family.CIVIC -> CategoryIcons.CIVIC
+            Family.TRANSPORT -> CategoryIcons.TRANSPORT
+            Family.RETAIL -> CategoryIcons.RETAIL
+            Family.LEISURE -> CategoryIcons.LEISURE
+            Family.OTHER -> CategoryIcons.DEFAULT
         }
     }
 }
