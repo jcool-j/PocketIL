@@ -35,6 +35,7 @@ import io.github.jcool_j.pocketil.ui.rounded
 import org.maplibre.android.geometry.LatLng
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** Persistent, map-anchored place sheet. The host owns map focus, route and saved places. */
 open class PlaceBottomSheet(private val context: Context, private val fonts: Fonts) {
@@ -156,13 +157,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         subtitle.textDirection = View.TEXT_DIRECTION_FIRST_STRONG
         subtitle.text = info.subtitle
         actions.visibility = View.VISIBLE
-        routeButton.visibility = if (onRouteTo != null) View.VISIBLE else View.GONE
-        callButton.visibility = if (info.phone != null) View.VISIBLE else View.GONE
-        saveButton.visibility = if (onSaveToggle != null) View.VISIBLE else View.GONE
-        updateActionGap(routeButton, true)
-        updateActionGap(callButton, saveButton.visibility == View.VISIBLE)
-        (saveButton.parent as View).visibility = if (callButton.visibility == View.VISIBLE ||
-            saveButton.visibility == View.VISIBLE) View.VISIBLE else View.GONE
+        updateActionButtons(route = onRouteTo != null, call = info.phone != null, save = onSaveToggle != null)
         updateSaved(isSaved?.invoke(p) ?: false)
 
         details.removeAllViews()
@@ -176,14 +171,38 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
     }
 
     fun showPoint(point: LatLng) {
-        shownBusiness = null
+        // A dropped point is a real destination: it can be routed to and
+        // saved, like in Google Maps. The synthetic Place gets a stable
+        // negative id derived from its coordinates (DB ids are positive), so
+        // the saved-places toggle works for it like for any business.
+        val place = pointPlace(point)
+        shownBusiness = place
         hasDetails = false
-        title.text = "נקודה במפה"
+        title.text = place.name
         subtitle.textDirection = View.TEXT_DIRECTION_LTR
         subtitle.text = String.format(Locale.US, "%.5f, %.5f", point.latitude, point.longitude)
-        actions.visibility = View.GONE
+        actions.visibility = View.VISIBLE
+        updateActionButtons(route = onRouteTo != null, call = false, save = onSaveToggle != null)
+        updateSaved(isSaved?.invoke(place) ?: false)
         details.removeAllViews()
         open()
+    }
+
+    internal fun pointPlace(point: LatLng): Place {
+        // ~1m resolution; lat fits 24 bits signed, lon fits 25, kept apart.
+        val la = (point.latitude * 1e5).roundToInt().toLong() and 0xFFFFFF
+        val lo = (point.longitude * 1e5).roundToInt().toLong() and 0xFFFFFF
+        return Place(-1L - ((la shl 24) or lo), "נקודה במפה", null, null, null,
+            null, null, point.latitude, point.longitude, 0.0)
+    }
+
+    private fun updateActionButtons(route: Boolean, call: Boolean, save: Boolean) {
+        routeButton.visibility = if (route) View.VISIBLE else View.GONE
+        callButton.visibility = if (call) View.VISIBLE else View.GONE
+        saveButton.visibility = if (save) View.VISIBLE else View.GONE
+        updateActionGap(routeButton, route)
+        updateActionGap(callButton, call && save)
+        (saveButton.parent as View).visibility = if (call || save) View.VISIBLE else View.GONE
     }
 
     fun hide() = dismiss(animate = false)
