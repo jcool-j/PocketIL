@@ -51,11 +51,7 @@ import io.github.jcool_j.pocketil.ui.iconView
 import io.github.jcool_j.pocketil.ui.rounded
 import kotlinx.coroutines.launch
 import org.maplibre.android.MapLibre
-import org.maplibre.android.annotations.Polyline
-import org.maplibre.android.annotations.PolylineOptions
-import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
-import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapView
 import java.util.Locale
 
@@ -73,6 +69,8 @@ import java.util.Locale
 class MainActivity : ComponentActivity() {
 
     private lateinit var mapView: MapView
+    private lateinit var chromeRoot: FrameLayout
+    private lateinit var topChrome: View
     private lateinit var searchBox: EditText
     private lateinit var resultsScroll: ScrollView
     private lateinit var resultsList: LinearLayout
@@ -101,7 +99,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var placeCard: PlaceBottomSheet
     private lateinit var dataManager: DataManager
     private lateinit var routingManager: RoutingManager
-    private var routeLine: Polyline? = null
     private var routeRequestId = 0
     private var routeDestination: Place? = null
     private var displayedRoute: RoutingManager.Route? = null
@@ -158,6 +155,7 @@ class MainActivity : ComponentActivity() {
             isFocusableInTouchMode = true
             descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
+        chromeRoot = root
         windowRoot.addView(root, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         ViewCompat.setOnApplyWindowInsetsListener(windowRoot) { _, insets ->
             val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or
@@ -180,6 +178,8 @@ class MainActivity : ComponentActivity() {
 
         // ---- Top: floating search bar + category chips row (stage 3 shell)
         val topContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        topChrome = topContainer
+        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateMapChrome() }
         val searchBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -231,6 +231,7 @@ class MainActivity : ComponentActivity() {
                 params.topMargin = top
                 resultsScroll.layoutParams = params
             }
+            updateMapChrome()
         }
 
         // ---- Floating map buttons, end side: layers above my-location.
@@ -355,6 +356,7 @@ class MainActivity : ComponentActivity() {
                 downloadPromptCard.layoutParams = promptParams
             }
             updateFabOffset()
+            updateMapChrome()
         }
 
         // ---- Modal sheets (layers, route steps) - above everything
@@ -390,7 +392,13 @@ class MainActivity : ComponentActivity() {
             screenState.exit(ScreenState.Layer.PLACE)
             updateChrome()
         }
-        placeCard.card.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateFabOffset() }
+        placeCard.card.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            updateFabOffset()
+            updateMapChrome()
+        }
+        mapController.onMapTapStarted = {
+            if (resultsView.content != ResultsListView.Content.NONE || searchBox.hasFocus()) searchController.dismiss()
+        }
         mapController.onPlaceSelected = { placeCard.showPlace(it) }
         mapController.onPointSelected = { point -> placeCard.showPoint(point) }
         mapController.onAreaResults = { header, places ->
@@ -563,6 +571,7 @@ class MainActivity : ComponentActivity() {
         downloadPromptCard.visibility = if (offlineDataMissing && screenState.top == ScreenState.Layer.MAP &&
             !isImeVisible && !layersSheet.isShowing && !routePanel.isShowing) View.VISIBLE else View.GONE
         updateFabOffset()
+        updateMapChrome()
     }
 
     /** Google-Maps-style chip categories, mapped to the category ids stored
@@ -651,42 +660,48 @@ class MainActivity : ComponentActivity() {
                 return@route
             }
             displayedRoute = route
-            mapController.map?.let { map ->
-                routeLine = map.addPolyline(PolylineOptions().addAll(route.points).color(Palette.googleBlue).width(5f))
-            }
+            mapController.showRoute(route.points)
             routePanel.show(RouteUiState.Ready(place.name, route.durationText, route.distanceText, route.instructions))
             frameRouteOnMap(route.points)
         }
     }
 
     private fun clearRoute() {
-        routeLine?.let { mapController.map?.removePolyline(it) }
-        routeLine = null
+        mapController.clearRoute()
         displayedRoute = null
     }
 
+    private fun mapBaseInsets(): android.graphics.Rect {
+        if (!::chromeRoot.isInitialized || !::mapView.isInitialized) return android.graphics.Rect()
+        return android.graphics.Rect(chromeRoot.left.coerceAtLeast(0), chromeRoot.top.coerceAtLeast(0),
+            (mapView.width - chromeRoot.right).coerceAtLeast(0),
+            (mapView.height - chromeRoot.bottom).coerceAtLeast(0))
+    }
+
+    private fun updateMapChrome() {
+        if (!::mapController.isInitialized || !::topChrome.isInitialized || !::bottomBar.isInitialized) return
+        val edge = mapBaseInsets()
+        var bottom = if (bottomBar.view.visibility == View.VISIBLE) bottomBar.view.height else 0
+        if (placeCard.card.visibility == View.VISIBLE) bottom = maxOf(bottom, placeCard.card.height)
+        if (downloadPromptCard.visibility == View.VISIBLE) bottom += downloadPromptCard.height + dp(12)
+        val top = maxOf(topChrome.bottom, if (resultsScroll.visibility == View.VISIBLE) resultsScroll.bottom else 0)
+        mapController.setChromeInsets(edge.left + dp(8), edge.top + top + dp(8),
+            edge.right + dp(8), edge.bottom + bottom + dp(8))
+    }
+
     private fun frameRouteOnMap(points: List<LatLng>) {
-        val map = mapController.map ?: return
         val first = points.firstOrNull() ?: return
         val guard = routeRequestId
         mapView.post {
             if (guard != routeRequestId || isFinishing || isDestroyed) return@post
+            val edge = mapBaseInsets()
             val side = dp(32)
-            val top = dp(140)
-            val bottom = if (routePanel.isShowing) (mapView.height * 0.48f).toInt()
+            val top = edge.top + topChrome.bottom + dp(12)
+            val bottom = edge.bottom + if (routePanel.isShowing) (chromeRoot.height * 0.48f).toInt()
                 else dp(28) + bottomBar.view.height
-            if (mapView.width <= side * 2 || mapView.height <= top + bottom + dp(48)) return@post
-            try {
-                val update = if (points.all { it == first }) {
-                    CameraUpdateFactory.newLatLngZoom(first, 16.0)
-                } else {
-                    CameraUpdateFactory.newLatLngBounds(LatLngBounds.Builder().includes(points).build(),
-                        side, top, side, bottom)
-                }
-                map.animateCamera(update, 420)
-            } catch (e: Exception) {
-                CrashReporter.logNonFatal("MainActivity.frameRouteOnMap", e)
-            }
+            if (mapView.width <= edge.left + edge.right + side * 2 || mapView.height <= top + bottom + dp(48)) return@post
+            if (points.all { it == first }) mapController.centerOn(first, 16.0, animate = true)
+            else mapController.frameRoute(points, edge.left + side, top, edge.right + side, bottom)
         }
     }
 
