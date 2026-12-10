@@ -301,6 +301,7 @@ class MainActivity : ComponentActivity() {
             onCheckAppUpdate = { checkAppUpdate(silent = false) },
             appUpdateText = { appUpdateStatus },
             onDelete = { dataManager.delete() },
+            onClearSearchHistory = { searchController.clearHistory() },
             onShareCrashLog = {
                 crashReporter.shareIntent()?.let {
                     startActivity(Intent.createChooser(it, "שיתוף דוח קריסה"))

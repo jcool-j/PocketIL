@@ -37,6 +37,7 @@ class SettingsPanel(
     private val onCheckAppUpdate: () -> Unit = {},
     private val appUpdateText: () -> String? = { null },
     private val onShareCrashLog: (() -> Unit)? = null,
+    private val onClearSearchHistory: (() -> Unit)? = null,
     private val hasCrashLog: () -> Boolean = { false },
     private val diagnosticsText: () -> String = { "" },
 ) {
@@ -183,6 +184,13 @@ class SettingsPanel(
             "מצב ההתקנה, עדכון, הורדה וייבוא", subpage = true) { show(Page.OFFLINE) })
         content.addView(context.divider())
         heading("אפליקציה")
+        if (onClearSearchHistory != null) {
+            content.addView(settingsRow(R.drawable.ic_delete_24, "ניקוי היסטוריית חיפוש",
+                "מחיקת החיפושים האחרונים מהמכשיר") {
+                onClearSearchHistory.invoke()
+                Toast.makeText(context, "היסטוריית החיפוש נוקתה", Toast.LENGTH_SHORT).show()
+            })
+        }
         updateRow = updateCheck("בדיקת עדכון אפליקציה", "גרסה מותקנת: ${versionName()}",
             appUpdateText(), onCheckAppUpdate)
         content.addView(context.divider())

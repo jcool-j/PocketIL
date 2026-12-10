@@ -108,6 +108,11 @@ class SearchController internal constructor(
     }
 
     /** Cancel pending work before leaving results (Back, map tap, place/saved/settings). */
+    /** Wipes the stored recent queries (settings row). */
+    fun clearHistory() {
+        history?.clear()
+    }
+
     fun dismiss() {
         cancelSearch()
         hideKeyboard()
