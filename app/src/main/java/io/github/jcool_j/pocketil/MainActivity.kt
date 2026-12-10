@@ -834,6 +834,15 @@ class MainActivity : ComponentActivity() {
         locationController.stop()
     }
 
+    /** Rotation and window resizes keep the activity (search, route, guidance
+     * and the camera survive); only the chrome insets need recomputing. */
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::chromeRoot.isInitialized) chromeRoot.post {
+            if (!isFinishing && !isDestroyed) { updateChrome(); updateMapChrome() }
+        }
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         mapView.onSaveInstanceState(outState)
