@@ -518,7 +518,8 @@ internal fun Context.panelHeader(fonts: Fonts, title: String, backLabel: String,
 }
 
 internal fun Context.panelConfirmation(fonts: Fonts, title: String, message: CharSequence, positive: String,
-                                       onDismiss: () -> Unit, onConfirm: () -> Unit): AlertDialog =
+                                       onDismiss: () -> Unit, positiveColor: Int = Palette.destructive,
+                                       onConfirm: () -> Unit): AlertDialog =
     AlertDialog.Builder(this)
         .setCustomTitle(panelText(fonts, title, 20f, Palette.textPrimary).apply {
             typeface = fonts.bold
@@ -533,7 +534,7 @@ internal fun Context.panelConfirmation(fonts: Fonts, title: String, message: Cha
             dialog.show()
             dialog.window?.decorView?.layoutDirection = View.LAYOUT_DIRECTION_RTL
             dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(Palette.googleBlue)
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(Palette.destructive)
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(positiveColor)
             dialog.findViewById<TextView>(android.R.id.message)?.apply {
                 typeface = fonts.regular
                 textDirection = View.TEXT_DIRECTION_RTL

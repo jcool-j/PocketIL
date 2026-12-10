@@ -34,6 +34,8 @@ import io.github.jcool_j.pocketil.map.MapStyleManager
 import io.github.jcool_j.pocketil.map.MarkerManager
 import io.github.jcool_j.pocketil.data.Place
 import io.github.jcool_j.pocketil.nav.RoutingManager
+import io.github.jcool_j.pocketil.ui.panelConfirmation
+import io.github.jcool_j.pocketil.ui.pillButton
 import io.github.jcool_j.pocketil.ui.route.RoutePanel
 import io.github.jcool_j.pocketil.ui.route.RouteUiState
 import io.github.jcool_j.pocketil.places.PlaceBottomSheet
@@ -516,22 +518,17 @@ class MainActivity : ComponentActivity() {
             textDirection = View.TEXT_DIRECTION_RTL
         })
         card.addView(TextView(this).apply {
-            text = "לשימוש באפליקציה צריך להוריד פעם אחת את קבצי הנתונים (מסד עסקים + מפה + ניווט), או לייבא אותם מהמכשיר. ההורדה מתבצעת רק בבחירתך, ממסך ההגדרות."
+            text = "לשימוש באפליקציה צריך להוריד פעם אחת את קבצי הנתונים (עסקים, מפה וניווט), או לייבא אותם מהמכשיר. שום דבר לא יורד לפני שתאשרו."
             textSize = 14f; typeface = fonts.regular; setTextColor(Palette.textSecondary)
             textDirection = View.TEXT_DIRECTION_RTL
             setPadding(0, dp(4), 0, 0)
         })
-        val open = TextView(this).apply {
-            text = "פתיחת נתוני אופליין"
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            typeface = fonts.medium
-            background = rounded(Palette.googleBlue, 24f)
-            setOnClickListener { openOfflineData() }
-        }
-        card.addView(open, LinearLayout.LayoutParams(MATCH_PARENT, dp(48)).apply {
-            setMargins(0, dp(10), 0, 0)
-        })
+        card.addView(pillButton(fonts, "הורדת הנתונים", R.drawable.ic_download_24, filled = true) {
+            confirmFirstRunDownload()
+        }, LinearLayout.LayoutParams(MATCH_PARENT, dp(48)).apply { setMargins(0, dp(10), 0, 0) })
+        card.addView(pillButton(fonts, "ייבוא מהמכשיר ואפשרויות נוספות", null, filled = false) {
+            openOfflineData()
+        }, LinearLayout.LayoutParams(MATCH_PARENT, dp(48)).apply { setMargins(0, dp(8), 0, 0) })
         return card
     }
 
@@ -556,6 +553,21 @@ class MainActivity : ComponentActivity() {
             }
         }
         updateChrome()
+    }
+
+    private var firstRunConfirm: android.app.AlertDialog? = null
+
+    /** The only way the welcome card starts a download: an explicit confirm tap. */
+    private fun confirmFirstRunDownload() {
+        if (firstRunConfirm?.isShowing == true) return
+        firstRunConfirm = this.run {
+            panelConfirmation(fonts,
+                "להוריד את נתוני המפה?",
+                "ההורדה חד-פעמית, דורשת חיבור לאינטרנט ותופסת נפח אחסון משמעותי בטלפון. כדאי להתחבר ל-Wi-Fi. אפשר לעקוב אחרי ההתקדמות במסך נתוני אופליין.",
+                "התחלת ההורדה", onDismiss = { firstRunConfirm = null }, positiveColor = Palette.googleBlue) {
+                openOfflineData(); dataManager.startDownload()
+            }
+        }
     }
 
     private fun openOfflineData() {
