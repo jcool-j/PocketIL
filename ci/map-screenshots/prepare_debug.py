@@ -24,15 +24,23 @@ activity = src / "MainActivity.kt"
 replace(activity, "\n        mapController.setup()", """
         val ciScene = intent.getStringExtra("pocketil_ci_scene")
         mapController.ciScene = ciScene
+        if (ciScene == "nav") mapController.ciOnReady = {
+            val edge = mapBaseInsets()
+            guidanceView.show(edge.top, edge.bottom)
+            topChrome.visibility = View.GONE
+            updateChrome()
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            io.github.jcool_j.pocketil.map.CiNavQa.start(this, mapController, guidanceView)
+        }
         mapController.setup()""")
 # Retain the real chrome and data loading, but skip non-deterministic permission
 # prompts, network checks and last-known camera jumps in this QA-only APK.
 replace(activity, "\n        locationController.start()", "\n        if (ciScene == null) locationController.start()")
 replace(activity, "\n        maybeAutoCheckUpdates()", "\n        if (ciScene == null) maybeAutoCheckUpdates()")
 controller = src / "map/MapController.kt"
-replace(controller, "    fun setup() {", "    var ciScene: String? = null\n\n    fun setup() {")
+replace(controller, "    fun setup() {", "    var ciScene: String? = null\n    var ciOnReady: (() -> Unit)? = null\n\n    fun setup() {")
 replace(controller, "            styleManager.apply(m)", """            val scene = ciScene
-            if (scene != null) CiMapQa.observe(mapView, m, scene)
+            if (scene != null) CiMapQa.observe(mapView, m, scene, ciOnReady)
             styleManager.apply(m)""")
 replace(controller, "            m.moveCamera(CameraUpdateFactory.newLatLngZoom(refPoint(), 7.0))",
         """            if (scene == null) m.moveCamera(CameraUpdateFactory.newLatLngZoom(refPoint(), 7.0))

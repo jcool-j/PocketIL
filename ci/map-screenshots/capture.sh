@@ -83,3 +83,50 @@ for scene in overview street; do
     done
     [[ $valid == true ]]
 done
+
+# Run navigation independently of the two fixed captures. Seed the tiny,
+# synthetic graph before restarting the Activity, with no guest network.
+scene=nav
+graph="$RUNNER_TEMP/nav-graph"
+mkdir "$graph"
+files=(edgekv_keys edgekv_vals edges geometry location_index nodes nodes_ch_car properties shortcuts_car turn_costs)
+adb shell "run-as $pkg mkdir -p files/israel_routing"
+for file in "${files[@]}"; do
+    unzip -p "$qa/nav-graph.zip" "$file" > "$graph/$file"
+    test -s "$graph/$file"
+    adb shell -T "run-as $pkg sh -c 'cat > files/israel_routing/$file'" < "$graph/$file"
+    adb exec-out "run-as $pkg cat files/israel_routing/$file" | cmp "$graph/$file" -
+done
+adb logcat -c
+timeout 25 adb shell am start -W -S -n "$pkg/.MainActivity" \
+    --es pocketil_ci_scene "$scene" | tee "$out/start-nav.txt"
+grep -q '^Status: ok' "$out/start-nav.txt"
+nav_log="$out/nav-sim.txt"
+read_nav_log() {
+    timeout 5 adb logcat -d -v brief -s PocketILNavQA:I PocketILMapQA:I AndroidRuntime:E > "$nav_log"
+    if grep -Eq 'NAV_SIM_FAILED|MAP_FAILED scene=nav|Process: io.github.jcool_j.pocketil,' "$nav_log"; then
+        cat "$nav_log"
+        exit 1
+    fi
+}
+wait_nav() {
+    local marker="$1" deadline=$((SECONDS + 70))
+    while (( SECONDS < deadline )); do
+        read_nav_log
+        if grep -Fq "$marker" "$nav_log"; then return; fi
+        sleep 0.4
+    done
+    cat "$nav_log"
+    printf 'Missing nav marker: %s\n' "$marker" >&2
+    exit 1
+}
+wait_nav 'MAP_FRAME_READY scene=nav'
+for shot in start mid rerouting recovered arrived; do
+    wait_nav "NAV_SIM_SHOT $shot"
+    # Give the compositor time to present the state before the next fix.
+    sleep 0.6
+    timeout 4 adb exec-out screencap -p > "$out/nav-$shot.png"
+    "$RUNNER_TEMP/map-qa-python/bin/python" "$qa/verify_nav.py" "$out/nav-$shot.png"
+done
+wait_nav 'NAV_SIM_DONE'
+"$RUNNER_TEMP/map-qa-python/bin/python" "$qa/verify_nav.py" --log "$nav_log"

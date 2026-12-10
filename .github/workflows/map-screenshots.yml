@@ -4,7 +4,7 @@ name: PocketIL map screenshot QA
 # without first adding it to the default branch. Bootstrap from this branch only.
 on:
   push:
-    branches: ['qa/map-screenshots']
+    branches: ['qa/map-screenshots', 'qa/nav-sim']
     paths:
       - '.github/workflows/map-screenshots.yml'
       - 'ci/map-screenshots/**'
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   capture:
-    if: github.ref == 'refs/heads/qa/map-screenshots' && github.event_name == 'push'
+    if: (github.ref == 'refs/heads/qa/map-screenshots' || github.ref == 'refs/heads/qa/nav-sim') && github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -28,7 +28,7 @@ jobs:
       - name: Check out the exact integration commit under test
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: 9fa0a2217c196df74e78dbdf711ef366b9fe76db
+          ref: f8113d2533e0bbfe364ec1d731ac32fe667ef13e
           path: map-qa-source
           persist-credentials: false
       - name: Require KVM and prepare diagnostics
@@ -54,7 +54,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/map-qa-python"
           "$RUNNER_TEMP/map-qa-python/bin/python" -m pip install Pillow==12.3.0
           MAP_QA_SOURCE="$GITHUB_WORKSPACE/map-qa-source" bash ci/map-screenshots/build.sh
-      - name: Boot emulator and capture actual PocketIL map frames
+      - name: Boot emulator and capture PocketIL maps and simulated navigation
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: '35'
