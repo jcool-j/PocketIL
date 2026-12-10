@@ -8,7 +8,6 @@ import org.maplibre.android.location.LocationComponentOptions
 import org.maplibre.android.location.modes.CameraMode
 import org.maplibre.android.location.modes.RenderMode
 import org.maplibre.android.maps.MapLibreMap
-import org.maplibre.android.maps.MapView
 
 /** The Google-Maps-style location puck: a blue dot with a light accuracy
  * ring, fed manually from the app's own provider (no Google Play Services on
@@ -21,9 +20,9 @@ import org.maplibre.android.maps.MapView
  * permission mid-session.
  *
  * The component's layers live inside the map style, so they vanish on every
- * style reload (PMTiles install, style re-apply). [onMapReady] hooks the
- * style-finished signal and re-activates + re-pushes the last fix, so the dot
- * reappears right after a style swap. */
+ * style reload (PMTiles install, style re-apply). MapController's
+ * style-finished listener calls [onStyleFinished] LAST (after the markers and
+ * route layers re-attach), so the dot always ends up on top again. */
 class LocationPuckController(private val context: Context) {
 
     /** Wired to LocationController.hasPermission by MapController. */
@@ -33,14 +32,16 @@ class LocationPuckController(private val context: Context) {
     private var lastLocation: Location? = null
     private var activated = false
 
-    fun onMapReady(mapView: MapView, m: MapLibreMap) {
+    fun onMapReady(m: MapLibreMap) {
         map = m
-        // A re-loaded style drops the component's layers: re-activate and
-        // re-push the last fix once the new style is fully loaded.
-        mapView.addOnDidFinishLoadingStyleListener {
-            activated = false
-            push()
-        }
+        push()
+    }
+
+    /** Called by MapController after the style finishes reloading, once the
+     * other overlay layers (markers, route) are back, so the puck's layers
+     * are re-added on top of them. Re-activates and re-pushes the last fix. */
+    fun onStyleFinished() {
+        activated = false
         push()
     }
 
