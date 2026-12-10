@@ -32,6 +32,7 @@ class SavedPanel(
         private set
     private lateinit var placesList: ListView
     private lateinit var countView: TextView
+    private lateinit var empty: View
     private val adapter = PlacesAdapter()
     private var confirmation: AlertDialog? = null
 
@@ -62,9 +63,8 @@ class SavedPanel(
             selector = android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
         }
         stack.addView(placesList, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        val empty = emptyView()
+        empty = emptyView()
         stack.addView(empty, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        placesList.emptyView = empty
         placesList.adapter = adapter
         panel.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) = Unit
@@ -91,6 +91,8 @@ class SavedPanel(
         adapter.places = store.list()
         adapter.notifyDataSetChanged()
         val count = adapter.count
+        placesList.visibility = if (count == 0) View.GONE else View.VISIBLE
+        empty.visibility = if (count == 0) View.VISIBLE else View.GONE
         countView.visibility = if (count == 0) View.GONE else View.VISIBLE
         countView.text = if (count == 1) "מקום שמור אחד" else {
             val number = BidiFormatter.getInstance(true).unicodeWrap(NumberFormat.getIntegerInstance().format(count))

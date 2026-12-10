@@ -470,7 +470,19 @@ internal fun offlineUpdateState(text: String?): OfflineUpdateState = when {
 }
 
 // The two top-level menu panels use the same header and confirmation styling.
-internal fun Context.panelSurface() = LinearLayout(this).apply {
+internal fun Context.panelSurface() = object : LinearLayout(this) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        // Keep the background and input surface full width while centering the
+        // content on wide windows. Insets recalculate on split-screen/rotation.
+        val gutter = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) {
+            ((MeasureSpec.getSize(widthMeasureSpec) - context.dp(520)) / 2).coerceAtLeast(0)
+        } else 0
+        if (paddingLeft != gutter || paddingRight != gutter) {
+            setPadding(gutter, paddingTop, gutter, paddingBottom)
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+}.apply {
     orientation = LinearLayout.VERTICAL
     layoutDirection = View.LAYOUT_DIRECTION_RTL
     setBackgroundColor(Color.WHITE)

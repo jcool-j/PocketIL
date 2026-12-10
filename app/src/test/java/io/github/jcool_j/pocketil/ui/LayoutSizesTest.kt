@@ -13,6 +13,7 @@ import io.github.jcool_j.pocketil.ui.route.GuidanceView
 import io.github.jcool_j.pocketil.ui.route.RoutePanel
 import io.github.jcool_j.pocketil.ui.route.RouteUiState
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,12 +56,13 @@ class LayoutSizesTest {
     private var W = 360
     private var H = 640
 
-    private fun layoutAndRender(host: View, scale: Float, file: String) {
+    private fun layoutAndRender(host: View, file: String) {
         repeat(3) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            host.forceLayout()
             host.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY))
             host.layout(0, 0, W, H)
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         }
         val bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
         host.draw(Canvas(bmp))
@@ -71,7 +73,7 @@ class LayoutSizesTest {
 
     @Test fun audit() {
         val all = mutableListOf<String>()
-        for ((w, h) in listOf(640 to 360, 800 to 1280)) { W = w; H = h; val scale = 1f
+        for ((w, h) in listOf(360 to 640, 640 to 360, 800 to 1280)) { W = w; H = h; val scale = 1f
             run {
             Robolectric.buildActivity(Activity::class.java).setup().use { c ->
                 val ctx = c.get()
@@ -87,20 +89,31 @@ class LayoutSizesTest {
 
                 val g = GuidanceView(ctx, fonts); val gh = host(g.build()); ctx.setContentView(gh)
                 g.show(0, 0); g.showWaiting("ממתין לאות GPS…")
-                layoutAndRender(gh, scale, "guidance"); all += audit("guidance@$scale", gh)
+                layoutAndRender(gh, "guidance"); all += audit("guidance@$scale", gh)
 
                 val rp = RoutePanel(ctx, fonts); val rh = host(rp.buildView())
                 rp.onStartNavigation = {}; rp.onClearRoute = {}
                 rp.show(RouteUiState.Ready("תל אביב", "כ-13 דקות", "8.4 ק״מ", listOf("צאו לדרך", "פנו ימינה", "הגעתם")))
-                ctx.setContentView(rh); layoutAndRender(rh, scale, "route"); all += audit("route@$scale", rh)
+                ctx.setContentView(rh); layoutAndRender(rh, "route"); all += audit("route@$scale", rh)
 
                 val saved = SavedPanel(ctx, fonts, SavedStore(ctx)) {}
                 val sh = host(saved.buildView()); saved.open()
-                ctx.setContentView(sh); layoutAndRender(sh, scale, "saved-empty"); all += audit("saved@$scale", sh)
+                ctx.setContentView(sh); layoutAndRender(sh, "saved-empty"); all += audit("saved@$scale", sh)
 
                 val s = SettingsPanel(ctx, fonts, ScreenState(), { "לא מותקן" }, {}, {}, {})
                 val seth = host(s.buildView()); s.open()
-                ctx.setContentView(seth); layoutAndRender(seth, scale, "settings"); all += audit("settings@$scale", seth)
+                ctx.setContentView(seth); layoutAndRender(seth, "settings"); all += audit("settings@$scale", seth)
+
+                for (panel in listOf(s.panel, saved.panel)) {
+                    val host = panel.parent as View
+                    host.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+                    host.layout(0, 0, w, h)
+                    val gutter = (w - ctx.dp(520)).coerceAtLeast(0) / 2
+                    assertEquals(w, panel.width)
+                    assertEquals(gutter, panel.getChildAt(0).left)
+                    assertEquals(w - gutter, panel.getChildAt(0).right)
+                }
 
                 val bar = BottomNavBar(ctx, fonts).apply {
                     build(listOf(
@@ -108,7 +121,7 @@ class LayoutSizesTest {
                         BottomNavBar.TabSpec(BottomNavBar.Tab.SAVED, "שמורים", R.drawable.ic_bookmark_24),
                         BottomNavBar.TabSpec(BottomNavBar.Tab.SETTINGS, "הגדרות", R.drawable.ic_settings_24)))
                 }
-                val bh = host(bar.view); ctx.setContentView(bh); layoutAndRender(bh, scale, "bottombar"); all += audit("bottombar@$scale", bh)
+                val bh = host(bar.view); ctx.setContentView(bh); layoutAndRender(bh, "bottombar"); all += audit("bottombar@$scale", bh)
             }
         }
         }
