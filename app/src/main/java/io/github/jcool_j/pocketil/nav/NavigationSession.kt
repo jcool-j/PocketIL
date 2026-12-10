@@ -55,7 +55,10 @@ class NavigationSession(
         val nextStart = steps.getOrNull(idx + 1)?.startIndex
         val toManeuver = if (nextStart == null) remaining
         else (cum[nextStart.coerceAtMost(pts.size - 1)] - along).coerceAtLeast(0.0)
-        val arrived = remaining <= ARRIVE_METERS && !off
+        // Projection can land on the endpoint even while the vehicle is on
+        // a parallel street or has overshot. Require physical proximity too.
+        val arrived = remaining <= ARRIVE_METERS && best.d <= ARRIVE_METERS &&
+            dist(doubleArrayOf(lat, lon), pts.last()) <= ARRIVE_METERS
         return State(
             best.lat, best.lon, idx,
             steps.getOrNull(idx)?.text.orEmpty(), steps.getOrNull(idx + 1)?.text,

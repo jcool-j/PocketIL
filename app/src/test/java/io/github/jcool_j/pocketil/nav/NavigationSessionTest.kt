@@ -37,7 +37,22 @@ class NavigationSessionTest {
     }
     @Test fun arrives() {
         val st = s().update(32.010, 34.80995)
-        assertTrue(st.arrived); assertEquals(0, 0)
+        assertTrue(st.arrived)
+        assertTrue(st.remainingMeters <= NavigationSession.ARRIVE_METERS)
+    }
+    @Test fun endpointProjectionIsNotArrivalFromADifferentRoad() {
+        val nav = s()
+        val elsewhere = nav.update(32.01062, 34.81020)
+        assertEquals(0.0, elsewhere.remainingMeters, 1.0)
+        assertFalse(elsewhere.arrived)
+        assertTrue(nav.update(32.01002, 34.81001).arrived)
+    }
+    @Test fun arrivalRequiresProximityToDestinationNotJustToRoute() {
+        val nav = s()
+        val parallel = nav.update(32.01023, 34.80980)
+        assertFalse(parallel.offRoute)
+        assertTrue(parallel.remainingMeters < NavigationSession.ARRIVE_METERS)
+        assertFalse(parallel.arrived)
     }
     @Test fun distanceText() {
         assertEquals("עכשיו", NavigationSession.distanceHe(10.0))
