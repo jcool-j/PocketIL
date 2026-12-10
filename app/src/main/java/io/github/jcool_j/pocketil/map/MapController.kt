@@ -6,6 +6,7 @@ import android.widget.Toast
 import io.github.jcool_j.pocketil.data.DirectoryDb
 import io.github.jcool_j.pocketil.data.Place
 import io.github.jcool_j.pocketil.location.LocationController
+import io.github.jcool_j.pocketil.ui.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -159,7 +160,9 @@ class MapController(
             val ui = m.uiSettings
             ui.setCompassMargins(cl, ct, cr, cb)
             ui.setAttributionMargins(cl, ct, cr, cb)
-            ui.setLogoMargins(cl, ct, cr, cb)
+            // MapLibre may resolve both controls to the same edge in RTL.
+            // Stack the logo above the attribution button, away from the left FABs.
+            ui.setLogoMargins(cl, ct, cr, cb + context.dp(34))
         } catch (e: Exception) {
             io.github.jcool_j.pocketil.CrashReporter.logNonFatal("MapController.chromeInsets", e)
         }
