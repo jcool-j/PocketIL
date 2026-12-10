@@ -48,8 +48,10 @@ class GuidanceView(private val context: Context, private val fonts: Fonts) {
             setPaddingRelative(context.dp(16), context.dp(10), context.dp(12), context.dp(10))
             elevation = context.dp(6).toFloat()
             addView(eta, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            addView(context.pillButton(fonts, "סיום", null, filled = true) { onEnd?.invoke() },
-                LinearLayout.LayoutParams(WRAP_CONTENT, context.dp(40)))
+            addView(context.pillButton(fonts, "סיום", null, filled = true) { onEnd?.invoke() }.apply {
+                minHeight = context.dp(48); minWidth = context.dp(64)
+            },
+                LinearLayout.LayoutParams(WRAP_CONTENT, context.dp(48)))
         }
         view = FrameLayout(context).apply {
             visibility = View.GONE
