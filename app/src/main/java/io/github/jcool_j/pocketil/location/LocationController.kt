@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -17,8 +18,10 @@ import org.maplibre.android.geometry.LatLng
  * its lifecycle; updates never leak past onPause. */
 class LocationController(private val activity: ComponentActivity) : LocationListener {
 
-    var deviceLocation: LatLng? = null
-        private set
+    private var latestFix: Location? = null
+    val deviceLocation: LatLng?
+        get() = latestFix?.takeIf { hasPermission && isUsableFix(it, SystemClock.elapsedRealtimeNanos()) }
+            ?.let { LatLng(it.latitude, it.longitude) }
 
     /** Called on the main thread with each fresh fix (e.g. to tint the FAB). */
     var onLocationFix: ((LatLng) -> Unit)? = null
@@ -57,41 +60,61 @@ class LocationController(private val activity: ComponentActivity) : LocationList
             }
             val lm = activity.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
                 ?: return
+            if (locationManager === lm) return
             locationManager = lm
+            var cached: Location? = null
+            val now = SystemClock.elapsedRealtimeNanos()
             for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
                 try {
-                    lm.getLastKnownLocation(provider)?.let {
-                        if (deviceLocation == null) {
-                            deviceLocation = LatLng(it.latitude, it.longitude)
-                            onLocationFixRaw?.invoke(it)
-                        }
-                    }
+                    val fix = lm.getLastKnownLocation(provider)
+                    if (fix != null && isUsableFix(fix, now) &&
+                        fix.elapsedRealtimeNanos > (cached?.elapsedRealtimeNanos ?: 0L)) cached = fix
+                } catch (_: SecurityException) {
+                    // MIUI and approximate-only grants can reject individual providers.
+                } catch (_: IllegalArgumentException) {
+                    // Provider is not installed.
+                }
+                try {
                     lm.requestLocationUpdates(provider, 10_000L, 10f, this)
                 } catch (_: Exception) {}
             }
-            deviceLocation?.let { onLastKnown?.invoke(it) }
+            if (cached?.let(::acceptFix) == true) deviceLocation?.let { onLastKnown?.invoke(it) }
         } catch (_: Exception) {}
     }
 
     fun stop() {
-        locationManager?.removeUpdates(this)
+        val lm = locationManager
+        locationManager = null
+        try { lm?.removeUpdates(this) } catch (_: Exception) {}
     }
 
     /** Forwarded from Activity.onRequestPermissionsResult. */
     fun onRequestPermissionsResult(grantResults: IntArray) {
-        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) start()
+        if (grantResults.any { it == PackageManager.PERMISSION_GRANTED } && hasPermission) start()
     }
 
     override fun onLocationChanged(location: Location) {
-        try {
-            val fix = LatLng(location.latitude, location.longitude)
-            deviceLocation = fix
-            onLocationFix?.invoke(fix)
-            onLocationFixRaw?.invoke(location)
-        } catch (_: Exception) {}
+        try { if (locationManager != null) acceptFix(location) } catch (_: Exception) {}
+    }
+
+    private fun acceptFix(location: Location): Boolean {
+        if (!hasPermission || !isUsableFix(location, SystemClock.elapsedRealtimeNanos()) ||
+            location.elapsedRealtimeNanos <= (latestFix?.elapsedRealtimeNanos ?: 0L)) return false
+        latestFix = Location(location)
+        val fix = LatLng(location.latitude, location.longitude)
+        onLocationFix?.invoke(fix)
+        onLocationFixRaw?.invoke(location)
+        return true
     }
 
     companion object {
         const val REQUEST_CODE = 1
+        private const val MAX_AGE_NANOS = 60_000_000_000L
+
+        internal fun isUsableFix(fix: Location, nowNanos: Long): Boolean {
+            val at = fix.elapsedRealtimeNanos
+            return at > 0L && at <= nowNanos && nowNanos - at < MAX_AGE_NANOS &&
+                fix.latitude in -90.0..90.0 && fix.longitude in -180.0..180.0
+        }
     }
 }
