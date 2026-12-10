@@ -383,7 +383,7 @@ class MainActivity : ComponentActivity() {
         markerManager = MarkerManager()
         mapController = MapController(this, lifecycleScope, mapView, directory,
             styleManager, markerManager, locationController)
-        resultsView = ResultsListView(resultsScroll, resultsList, fonts)
+        resultsView = ResultsListView(resultsScroll, resultsList, fonts).apply { fillScreen = true }
         resultsView.onPlaceSelected = { placeCard.showPlace(it) }
         searchController = SearchController(lifecycleScope, directory,
             refPoint = { mapController.refPoint() }, resultsView = resultsView)

@@ -200,6 +200,14 @@ class SearchUiTest {
         assertEquals(listOf(restaurant, coffee, null, restaurant), changes)
     }
 
+    @Test fun fullScreenVariantFillsAvailableHeight() {
+        result.fillScreen = true
+        result.showSearchResults(listOf(sample))
+        layout(root, 340, 680)
+        val top = (scroll.layoutParams as android.view.ViewGroup.MarginLayoutParams).topMargin
+        assertEquals(680 - top, scroll.height)
+    }
+
     @Test fun resultsCapRecalculatesWhenInputReducesAvailableHeight() {
         result.showSearchResults(List(20) { sample.copy(id = it.toLong()) })
         layout(root, 340, 680)
