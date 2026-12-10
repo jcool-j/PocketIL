@@ -12,7 +12,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.ImageView
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -52,6 +52,7 @@ import io.github.jcool_j.pocketil.ui.Fonts
 import io.github.jcool_j.pocketil.ui.Palette
 import io.github.jcool_j.pocketil.ui.dp
 import io.github.jcool_j.pocketil.ui.iconView
+import io.github.jcool_j.pocketil.ui.mapControlButton
 import io.github.jcool_j.pocketil.ui.rounded
 import kotlinx.coroutines.launch
 import org.maplibre.android.MapLibre
@@ -80,7 +81,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var resultsList: LinearLayout
     private lateinit var centerProgress: ProgressBar
     private lateinit var downloadPromptCard: LinearLayout
-    private lateinit var myLocationFab: FrameLayout
+    private lateinit var myLocationFab: ImageButton
     private lateinit var fabColumn: LinearLayout
     private lateinit var chips: CategoryChipsView
     private lateinit var bottomBar: BottomNavBar
@@ -145,7 +146,7 @@ class MainActivity : ComponentActivity() {
         fonts = Fonts(assets)
         locationController = LocationController(this)
         locationController.onLocationFix = {
-            (myLocationFab.tag as? ImageView)?.setColorFilter(Palette.googleBlue)
+            if (::myLocationFab.isInitialized) myLocationFab.setColorFilter(Palette.googleBlue)
         }
         locationController.onLastKnown = { loc ->
             mapController.centerOn(loc, 14.0, animate = false)
@@ -246,32 +247,17 @@ class MainActivity : ComponentActivity() {
         // ---- Floating map buttons, end side: layers above my-location.
         // The column rides above the place sheet via updateFabOffset().
         fabColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val layersFab = FrameLayout(this).apply {
-            background = rounded(Color.WHITE, 28f)
-            elevation = dp(4).toFloat()
-            contentDescription = "שכבות מפה"
-            val iv = iconView(R.drawable.ic_layers_24, Palette.textSecondary)
-            addView(iv, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
-            setOnClickListener { showLayersDialog() }
-        }
+        val layersFab = mapControlButton(R.drawable.ic_layers_24, "שכבות מפה", ::showLayersDialog)
         fabColumn.addView(layersFab, LinearLayout.LayoutParams(dp(52), dp(52)))
-        myLocationFab = FrameLayout(this).apply {
-            background = rounded(Color.WHITE, 28f)
-            elevation = dp(4).toFloat()
-            contentDescription = "המיקום שלי"
-            val iv = iconView(R.drawable.ic_my_location_24, Palette.textSecondary)
-            addView(iv, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
-            tag = iv
-            setOnClickListener {
-                // Ask for the permission on first tap instead of just toasting.
-                try {
-                    if (!locationController.hasPermission) locationController.start()
-                    else mapController.goToMyLocation()
-                } catch (e: Exception) {
-                    CrashReporter.logNonFatal("MainActivity.myLocationFab", e)
-                    android.widget.Toast.makeText(this@MainActivity, "לא ניתן לגשת למיקום כרגע",
-                        android.widget.Toast.LENGTH_SHORT).show()
-                }
+        myLocationFab = mapControlButton(R.drawable.ic_my_location_24, "המיקום שלי") {
+            // Ask for the permission on first tap instead of just toasting.
+            try {
+                if (!locationController.hasPermission) locationController.start()
+                else mapController.goToMyLocation()
+            } catch (e: Exception) {
+                CrashReporter.logNonFatal("MainActivity.myLocationFab", e)
+                android.widget.Toast.makeText(this, "לא ניתן לגשת למיקום כרגע",
+                    android.widget.Toast.LENGTH_SHORT).show()
             }
         }
         fabColumn.addView(myLocationFab, LinearLayout.LayoutParams(dp(52), dp(52)).apply {

@@ -138,3 +138,27 @@ fun Context.sectionHeader(fonts: Fonts, text: String): TextView = TextView(this)
     setPadding(dp(16), dp(18), dp(16), dp(6))
     textDirection = View.TEXT_DIRECTION_RTL
 }
+
+/** Native button semantics and a visible focus ring for keyboard/D-pad users. */
+internal fun Context.mapControlButton(icon: Int, label: String, onTap: () -> Unit) =
+    android.widget.ImageButton(this).apply {
+        contentDescription = label
+        tooltipText = label
+        setImageResource(icon)
+        setColorFilter(Palette.textSecondary)
+        scaleType = ImageView.ScaleType.CENTER
+        setPadding(0, 0, 0, 0)
+        minimumHeight = dp(48)
+        minimumWidth = dp(48)
+        isFocusable = true
+        elevation = dp(4).toFloat()
+        background = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x331A73E8),
+            android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), rounded(Color.WHITE, 28f).apply {
+                    setStroke(dp(2), Palette.googleBlue)
+                })
+                addState(intArrayOf(), rounded(Color.WHITE, 28f))
+            }, null)
+        setOnClickListener { onTap() }
+    }
