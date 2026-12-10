@@ -31,10 +31,12 @@ import io.github.jcool_j.pocketil.location.LocationController
 import io.github.jcool_j.pocketil.map.MapController
 import io.github.jcool_j.pocketil.map.MapStyleManager
 import io.github.jcool_j.pocketil.map.MarkerManager
+import io.github.jcool_j.pocketil.data.Place
 import io.github.jcool_j.pocketil.nav.RoutingManager
+import io.github.jcool_j.pocketil.ui.route.RoutePanel
+import io.github.jcool_j.pocketil.ui.route.RouteUiState
 import io.github.jcool_j.pocketil.places.PlaceBottomSheet
 import io.github.jcool_j.pocketil.search.SearchController
-import io.github.jcool_j.pocketil.search.SearchRepository
 import io.github.jcool_j.pocketil.ui.CategoryChipsView
 import io.github.jcool_j.pocketil.ui.BottomNavBar
 import io.github.jcool_j.pocketil.ui.ModalSheet
@@ -46,13 +48,14 @@ import io.github.jcool_j.pocketil.ui.Fonts
 import io.github.jcool_j.pocketil.ui.Palette
 import io.github.jcool_j.pocketil.ui.dp
 import io.github.jcool_j.pocketil.ui.iconView
-import io.github.jcool_j.pocketil.ui.pillButton
 import io.github.jcool_j.pocketil.ui.rounded
 import kotlinx.coroutines.launch
 import org.maplibre.android.MapLibre
 import org.maplibre.android.annotations.Polyline
 import org.maplibre.android.annotations.PolylineOptions
+import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapView
 import java.util.Locale
 
@@ -82,7 +85,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var savedPanel: SavedPanel
     private lateinit var savedStore: SavedStore
     private lateinit var layersSheet: ModalSheet
-    private lateinit var routeSheet: ModalSheet
+    private lateinit var routePanel: RoutePanel
     private lateinit var crashReporter: CrashReporter
     private lateinit var directory: DirectoryDb
 
@@ -99,6 +102,10 @@ class MainActivity : ComponentActivity() {
     private lateinit var dataManager: DataManager
     private lateinit var routingManager: RoutingManager
     private var routeLine: Polyline? = null
+    private var routeRequestId = 0
+    private var routeDestination: Place? = null
+    private var displayedRoute: RoutingManager.Route? = null
+    private var isImeVisible = false
     private lateinit var settings: SettingsPanel
 
     private val importPackLauncher =
@@ -155,6 +162,11 @@ class MainActivity : ComponentActivity() {
             val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or
                 WindowInsetsCompat.Type.displayCutout())
             val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
+            val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
+            if (isImeVisible != imeVisible) {
+                isImeVisible = imeVisible
+                updateChrome()
+            }
             val params = root.layoutParams as FrameLayout.LayoutParams
             val bottom = maxOf(safe.bottom, keyboard.bottom)
             if (params.leftMargin != safe.left || params.topMargin != safe.top ||
@@ -347,8 +359,8 @@ class MainActivity : ComponentActivity() {
         // ---- Modal sheets (layers, route steps) - above everything
         layersSheet = ModalSheet(this, fonts)
         root.addView(layersSheet.buildView(), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        routeSheet = ModalSheet(this, fonts)
-        root.addView(routeSheet.buildView(), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        routePanel = RoutePanel(this, fonts)
+        root.addView(routePanel.buildView(), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
         centerProgress = ProgressBar(this)
         centerProgress.visibility = View.GONE
@@ -366,7 +378,7 @@ class MainActivity : ComponentActivity() {
             mapController.centerOn(LatLng(pl.lat, pl.lon), 16.0, animate = true)
         }
         placeCard.onShown = {
-            resultsView.hide()
+            searchController.dismiss()
             screenState.enter(ScreenState.Layer.PLACE)
             updateChrome()
         }
@@ -380,11 +392,17 @@ class MainActivity : ComponentActivity() {
         placeCard.card.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateFabOffset() }
         mapController.onPlaceSelected = { placeCard.showPlace(it) }
         mapController.onPointSelected = { point -> placeCard.showPoint(point) }
-        mapController.onAreaResults = { header, places -> resultsView.show(header, places) }
+        mapController.onAreaResults = { header, places ->
+            if (screenState.top == ScreenState.Layer.PLACE && resultsView.content == ResultsListView.Content.NONE) {
+                resultsView.show(header, places)
+            }
+        }
         resultsView.onVisibilityChanged = { visible ->
             if (visible) screenState.enter(ScreenState.Layer.RESULTS)
             else screenState.exit(ScreenState.Layer.RESULTS)
-            chips.view.visibility = if (visible) View.GONE else View.VISIBLE
+            val categoryVisible = resultsView.categoryLabel != null
+            if (!categoryVisible) chips.clearSelection()
+            chips.view.visibility = if (!visible || categoryVisible) View.VISIBLE else View.GONE
             updateChrome()
         }
         // A free-text query takes over from the chips, and vice versa.
@@ -395,7 +413,7 @@ class MainActivity : ComponentActivity() {
                 if (s.isNotEmpty()) chips.clearSelection()
             }
         })
-        chips.onSelectionChanged = { cat -> onCategorySelected(cat) }
+        chips.onSelectionChanged = searchController::selectCategory
         dataManager = DataManager(this, lifecycleScope, directory)
         dataManager.onMissingData = { missing ->
             downloadPromptCard.visibility = if (missing) View.VISIBLE else View.GONE
@@ -403,6 +421,7 @@ class MainActivity : ComponentActivity() {
         dataManager.onDataChanged = { reapplyStyle ->
             downloadPromptCard.visibility = View.GONE
             if (reapplyStyle) mapController.reapplyStyle()
+            searchController.refreshActiveRequest()
         }
         dataManager.onProgress = { visible, label, pct -> settings.setProgress(visible, label, pct) }
         dataManager.onStatusChanged = { settings.refreshStatus() }
@@ -414,7 +433,19 @@ class MainActivity : ComponentActivity() {
         // place-card "מסלול" tap -> route from the device location -> draw +
         // summary dialog. DataManager unpacks the graph with the main download.
         routingManager = RoutingManager(filesDir, lifecycleScope)
-        placeCard.onRouteTo = { place -> onRouteToPlace(place) }
+        routePanel.onDismiss = {
+            routeRequestId++
+            routeDestination = null
+            updateChrome()
+            displayedRoute?.let { frameRouteOnMap(it.points) }
+        }
+        routePanel.onRetry = { routeDestination?.let(::onRouteToPlace) }
+        routePanel.onClearRoute = ::clearRoute
+        routePanel.onOpenSettings = {
+            placeCard.hide()
+            onTabSelected(BottomNavBar.Tab.SETTINGS)
+        }
+        placeCard.onRouteTo = ::onRouteToPlace
         // Save pill on the place sheet toggles the שמורים store.
         placeCard.isSaved = { p -> savedStore.contains(p.id) }
         placeCard.onSaveToggle = { p ->
@@ -485,6 +516,7 @@ class MainActivity : ComponentActivity() {
 
     /** Bottom-nav tab switching. Explore always returns to the plain map. */
     private fun onTabSelected(tab: BottomNavBar.Tab) {
+        searchController.dismiss()
         when (tab) {
             BottomNavBar.Tab.EXPLORE -> {
                 if (settings.isOpen) settings.close()
@@ -511,7 +543,7 @@ class MainActivity : ComponentActivity() {
             else -> false
         }
         bottomBar.view.visibility =
-            if (tabLayer && !layersSheet.isShowing && !routeSheet.isShowing) View.VISIBLE else View.GONE
+            if (tabLayer && !isImeVisible && !layersSheet.isShowing && !routePanel.isShowing) View.VISIBLE else View.GONE
         when (screenState.top) {
             ScreenState.Layer.MAP -> bottomBar.setSelected(BottomNavBar.Tab.EXPLORE)
             ScreenState.Layer.SETTINGS -> bottomBar.setSelected(BottomNavBar.Tab.SETTINGS)
@@ -535,38 +567,6 @@ class MainActivity : ComponentActivity() {
         CategoryChipsView.Category("קניונים", setOf("shopping_mall", "mall")),
         CategoryChipsView.Category("חופים", setOf("beach")),
     )
-
-    private val searchRepository by lazy { SearchRepository(directory) }
-
-    /** Chip tap: GPS-ordered nearest places in that category (the user cares
-     * about distance ordering). Clearing the chip just closes the list. */
-    private fun onCategorySelected(cat: CategoryChipsView.Category?) {
-        if (cat == null) {
-            resultsView.hide()
-            return
-        }
-        if (searchBox.text.isNotEmpty()) searchBox.setText("")
-        searchBox.clearFocus()
-        if (!searchRepository.isReady) {
-            resultsView.showMessage("מסד הנתונים עוד לא מותקן. אפשר להוריד אותו מההגדרות.")
-            return
-        }
-        searchRepository.openError?.let {
-            resultsView.showMessage("שגיאה בפתיחת מסד הנתונים: $it")
-            return
-        }
-        val ref = mapController.refPoint()
-        lifecycleScope.launch {
-            val res = try {
-                searchRepository.byCategory(cat.dbCategories, ref.latitude, ref.longitude)
-            } catch (e: Exception) {
-                CrashReporter.logNonFatal("MainActivity.categoryChip", e)
-                emptyList()
-            }
-            if (res.isEmpty()) resultsView.showMessage("לא נמצאו תוצאות בסביבה")
-            else resultsView.show("${cat.label} באזורך", res)
-        }
-    }
 
     /** Layers bottom sheet: only toggles for layers the data actually has
      * (report 3.6). Today that is the business-marker layer. */
@@ -615,59 +615,67 @@ class MainActivity : ComponentActivity() {
 
     // ---- In-app routing (nav/) -----------------------------------------------
 
-    private fun onRouteToPlace(place: io.github.jcool_j.pocketil.data.Place) {
-        val from = locationController.deviceLocation
-        if (from == null) {
-            android.widget.Toast.makeText(this, "אין מיקום נוכחי עדיין", android.widget.Toast.LENGTH_SHORT).show()
+    private fun onRouteToPlace(place: Place) {
+        val requestId = ++routeRequestId
+        routeDestination = place
+        placeCard.hide()
+        clearRoute()
+        val from = locationController.deviceLocation.takeIf { locationController.hasPermission }
+        if (!routingManager.isAvailable || from == null) {
+            val reason = if (!routingManager.isAvailable) RouteUiState.Failure.Reason.OFFLINE_DATA_MISSING
+                else RouteUiState.Failure.Reason.LOCATION_UNAVAILABLE
+            routePanel.show(RouteUiState.Failure(place.name, reason))
+            updateChrome()
             return
         }
-        android.widget.Toast.makeText(this, "מחשב מסלול…", android.widget.Toast.LENGTH_SHORT).show()
-        routingManager.route(from, LatLng(place.lat, place.lon)) { route, err ->
+        routePanel.show(RouteUiState.Loading(place.name))
+        updateChrome()
+        routingManager.route(from, LatLng(place.lat, place.lon)) { route, _ ->
+            if (requestId != routeRequestId || !routePanel.isShowing) return@route
             if (route == null) {
-                android.widget.Toast.makeText(this, err, android.widget.Toast.LENGTH_LONG).show()
-            } else {
-                showRoute(route)
+                val reason = if (!routingManager.isAvailable) RouteUiState.Failure.Reason.OFFLINE_DATA_MISSING
+                    else RouteUiState.Failure.Reason.NO_ROUTE
+                routePanel.show(RouteUiState.Failure(place.name, reason))
+                return@route
             }
+            displayedRoute = route
+            mapController.map?.let { map ->
+                routeLine = map.addPolyline(PolylineOptions().addAll(route.points).color(Palette.googleBlue).width(5f))
+            }
+            routePanel.show(RouteUiState.Ready(place.name, route.durationText, route.distanceText, route.instructions))
+            frameRouteOnMap(route.points)
         }
     }
 
-    /** Route summary as a modal bottom sheet (stage 3): title with
-     * distance/ETA, scrollable Hebrew steps, pill actions. */
-    private fun showRoute(route: RoutingManager.Route) {
-        val m = mapController.map ?: return
-        routeLine?.let { m.removePolyline(it) }
-        routeLine = m.addPolyline(PolylineOptions()
-            .addAll(route.points)
-            .color(Palette.googleBlue)
-            .width(5f))
+    private fun clearRoute() {
+        routeLine?.let { mapController.map?.removePolyline(it) }
+        routeLine = null
+        displayedRoute = null
+    }
 
-        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        body.addView(routeSheet.titleView("מסלול · ${route.distanceText} · ${route.durationText}"))
-        val steps = TextView(this).apply {
-            text = route.instructions.joinToString("\n")
-            textSize = 15f; typeface = fonts.regular; setTextColor(Palette.textPrimary)
-            textDirection = View.TEXT_DIRECTION_RTL
-            setPadding(dp(20), 0, dp(20), 0)
+    private fun frameRouteOnMap(points: List<LatLng>) {
+        val map = mapController.map ?: return
+        val first = points.firstOrNull() ?: return
+        val guard = routeRequestId
+        mapView.post {
+            if (guard != routeRequestId || isFinishing || isDestroyed) return@post
+            val side = dp(32)
+            val top = dp(140)
+            val bottom = if (routePanel.isShowing) (mapView.height * 0.48f).toInt()
+                else dp(28) + bottomBar.view.height
+            if (mapView.width <= side * 2 || mapView.height <= top + bottom + dp(48)) return@post
+            try {
+                val update = if (points.all { it == first }) {
+                    CameraUpdateFactory.newLatLngZoom(first, 16.0)
+                } else {
+                    CameraUpdateFactory.newLatLngBounds(LatLngBounds.Builder().includes(points).build(),
+                        side, top, side, bottom)
+                }
+                map.animateCamera(update, 420)
+            } catch (e: Exception) {
+                CrashReporter.logNonFatal("MainActivity.frameRouteOnMap", e)
+            }
         }
-        val maxH = (resources.displayMetrics.heightPixels * 0.5).toInt()
-        body.addView(ScrollView(this).apply { addView(steps) },
-            LinearLayout.LayoutParams(MATCH_PARENT, maxH))
-        val buttons = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(16), dp(10), dp(16), 0)
-        }
-        buttons.addView(pillButton(fonts, "ניקוי המסלול", null, false) {
-            routeLine?.let { mapController.map?.removePolyline(it) }
-            routeLine = null
-            routeSheet.dismiss()
-        }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginEnd = dp(8) })
-        buttons.addView(pillButton(fonts, "סגור", null, true) {
-            routeSheet.dismiss()
-        }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginStart = dp(8) })
-        body.addView(buttons)
-        routeSheet.onDismiss = { updateChrome() }
-        routeSheet.show(body)
-        updateChrome()
     }
 
     // ---- Helpers & lifecycle --------------------------------------------------
@@ -676,15 +684,14 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
-                    routeSheet.isShowing -> routeSheet.dismiss()
+                    routePanel.isShowing -> routePanel.dismiss()
                     layersSheet.isShowing -> layersSheet.dismiss()
                     else -> when (screenState.top) {
                         ScreenState.Layer.SETTINGS -> { settings.back(); updateChrome() }
                         ScreenState.Layer.SAVED -> savedPanel.close()
                         ScreenState.Layer.PLACE -> placeCard.hide()
                         ScreenState.Layer.RESULTS -> {
-                            resultsView.hide()
-                            searchBox.clearFocus()
+                            searchController.dismiss()
                         }
                         ScreenState.Layer.MAP -> {
                             if (searchBox.hasFocus()) {

@@ -35,6 +35,14 @@ class DataManager(
     /** Import is copying/validating: show the centered spinner. */
     var onCenterProgress: ((Boolean) -> Unit)? = null
 
+    /** Terminal import or download failure, also shown as a fallback toast. */
+    var onTransferFailure: ((String) -> Unit)? = null
+
+    private fun reportTransferFailure(message: String) {
+        onTransferFailure?.invoke(message)
+        Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
+    }
+
     var downloading = false
         private set
 
@@ -102,8 +110,7 @@ class DataManager(
             if (release == null) {
                 downloading = false
                 onProgress?.invoke(false, null, 0)
-                Toast.makeText(activity,
-                    "לא נמצא קובץ נתונים להורדה. בדקו חיבור ונסו שוב.", Toast.LENGTH_LONG).show()
+                reportTransferFailure("לא נמצא קובץ נתונים להורדה. בדקו חיבור ונסו שוב.")
                 return@launch
             }
             var ok = true
@@ -177,8 +184,7 @@ class DataManager(
                 onDataChanged?.invoke(true)
                 Toast.makeText(activity, "הנתונים הורדו בהצלחה", Toast.LENGTH_SHORT).show()
             } else {
-                Toast.makeText(activity,
-                    failure ?: "ההורדה נכשלה, נסו שוב", Toast.LENGTH_LONG).show()
+                reportTransferFailure(failure ?: "ההורדה נכשלה, נסו שוב")
             }
             onStatusChanged?.invoke()
         }
@@ -253,8 +259,7 @@ class DataManager(
                 onDataChanged?.invoke(true)
                 Toast.makeText(activity, "חבילת הנתונים יובאה בהצלחה", Toast.LENGTH_SHORT).show()
             } else {
-                Toast.makeText(activity,
-                    "ייבוא החבילה נכשל - הקובץ פגום או שאינו חבילת נתונים תקינה", Toast.LENGTH_LONG).show()
+                reportTransferFailure("ייבוא החבילה נכשל - הקובץ פגום או שאינו חבילת נתונים תקינה")
             }
             onStatusChanged?.invoke()
         }
