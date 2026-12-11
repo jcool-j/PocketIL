@@ -51,6 +51,10 @@ class SearchController internal constructor(
     private var clearButton: View? = null
     private var updatingText = false
 
+    /** Lets the shell swap the search bar's leading icon (magnifier <-> back
+     * arrow, Google-style) when the box gains or loses focus. */
+    var onFocusChanged: ((Boolean) -> Unit)? = null
+
     fun attach(searchBox: EditText) {
         check(this.searchBox == null) { "SearchController is already attached" }
         this.searchBox = searchBox
@@ -78,6 +82,7 @@ class SearchController internal constructor(
             } else false
         }
         searchBox.setOnFocusChangeListener { _, focused ->
+            onFocusChanged?.invoke(focused)
             if (focused) resumeTextSearch()
         }
         // A tap must reopen history/results even when Back hid the IME but left focus in the box.
@@ -117,6 +122,9 @@ class SearchController internal constructor(
         cancelSearch()
         hideKeyboard()
         resultsView.hide()
+        // Leaving search mode also leaves the focused state, so the shell's
+        // back arrow becomes a magnifier again.
+        searchBox?.clearFocus()
     }
 
     /** Data finished installing or was replaced. Retry only if a search still owns the panel. */

@@ -56,6 +56,10 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
     var isSaved: ((Place) -> Boolean)? = null
     var onSaveToggle: ((Place) -> Boolean)? = null
 
+    /** Reference point for the peek line's distance label (camera/user),
+     * same source the results list uses. Null hides the distance. */
+    var refPoint: (() -> LatLng?)? = null
+
     lateinit var card: LinearLayout
         private set
     private lateinit var sheet: Sheet
@@ -159,7 +163,11 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
     }
 
     fun showPlace(p: Place) {
-        val info = PlaceDetails(p)
+        val ref = try { refPoint?.invoke() } catch (_: Exception) { null }
+        val meters = ref?.let {
+            io.github.jcool_j.pocketil.data.Geo.distanceMeters(it.latitude, it.longitude, p.lat, p.lon)
+        }
+        val info = PlaceDetails(p, meters)
         shownBusiness = p
         hasDetails = true
         title.text = info.name
