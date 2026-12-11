@@ -86,6 +86,26 @@ class PlacePeekSubtitleTest {
         }
     }
 
+    @Test fun droppedPointShowsVicinityThenFallsBackToCoordinates() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val context = controller.get()
+            val sheet = PlaceBottomSheet(context, Fonts(context.assets))
+            sheet.buildView()
+            sheet.showPoint(org.maplibre.android.geometry.LatLng(32.0, 34.0))
+            val all = render(context, sheet, "point-vicinity")
+            val coords = "32.00000, 34.00000"
+            assertTrue(all.any { it == coords })
+            sheet.updatePointVicinity("ליד הרצל 14, תל אביב")
+            assertTrue(texts(sheet.buildView()).any { it == "ליד הרצל 14, תל אביב" })
+            sheet.updatePointVicinity(null)
+            assertTrue(texts(sheet.buildView()).any { it == coords })
+            // Ignored while a real business is shown.
+            sheet.showPlace(place)
+            sheet.updatePointVicinity("ליד לא רלוונטי")
+            assertFalse(texts(sheet.buildView()).any { it == "ליד לא רלוונטי" })
+        }
+    }
+
     @Test fun actionPillsMeet48dpTouchTarget() {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val context = controller.get()

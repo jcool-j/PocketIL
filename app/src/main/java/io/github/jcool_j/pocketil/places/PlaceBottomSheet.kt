@@ -74,6 +74,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
     private lateinit var details: LinearLayout
     private lateinit var handle: FrameLayout
     private var hasDetails = false
+    private var pointCoordsText: String? = null
 
     fun buildView(): LinearLayout {
         if (::card.isInitialized) return card
@@ -170,6 +171,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         val info = PlaceDetails(p, meters)
         shownBusiness = p
         hasDetails = true
+        pointCoordsText = null
         title.text = info.name
         subtitle.textDirection = View.TEXT_DIRECTION_FIRST_STRONG
         subtitle.text = info.subtitle
@@ -188,6 +190,21 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         onFocusPlace?.invoke(p)
     }
 
+    /** Fills in "near <address>" for a dropped point once the tap's nearby
+     * lookup lands (Google shows a close address, not raw coordinates).
+     * Ignored while a real business is shown; null restores coordinates. */
+    fun updatePointVicinity(label: String?) {
+        if (hasDetails) return
+        val coords = pointCoordsText ?: return
+        if (label != null) {
+            subtitle.textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+            subtitle.text = label
+        } else {
+            subtitle.textDirection = View.TEXT_DIRECTION_LTR
+            subtitle.text = coords
+        }
+    }
+
     fun showPoint(point: LatLng) {
         // A dropped point is a real destination: it can be routed to and
         // saved, like in Google Maps. The synthetic Place gets a stable
@@ -197,8 +214,9 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         shownBusiness = place
         hasDetails = false
         title.text = place.name
+        pointCoordsText = String.format(Locale.US, "%.5f, %.5f", point.latitude, point.longitude)
         subtitle.textDirection = View.TEXT_DIRECTION_LTR
-        subtitle.text = String.format(Locale.US, "%.5f, %.5f", point.latitude, point.longitude)
+        subtitle.text = pointCoordsText
         actions.visibility = View.VISIBLE
         updateActionButtons(route = onRouteTo != null, call = false, save = onSaveToggle != null)
         updateSaved(isSaved?.invoke(place) ?: false)
