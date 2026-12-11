@@ -63,6 +63,24 @@ class MoreCategoriesChipTest {
     }
 
     @Test
+    fun rtlLaysFirstChipAtRightEdge() {
+        // Spec item 7: in RTL the chips row must start from the right.
+        val (chips, _) = chipsView(withMore = true)
+        val scroll = chips.view
+        scroll.measure(
+            android.view.View.MeasureSpec.makeMeasureSpec(400, android.view.View.MeasureSpec.EXACTLY),
+            android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED))
+        scroll.layout(0, 0, 400, scroll.measuredHeight)
+        val row = row(chips)
+        val first = row.getChildAt(0)
+        val second = row.getChildAt(1)
+        val more = row.getChildAt(2)
+        assertTrue("first chip must be rightmost in RTL", first.left > second.left)
+        assertTrue("more chip must be leftmost (row end) in RTL", more.left < second.left)
+        assertEquals(row.width - row.paddingEnd, first.right)
+    }
+
+    @Test
     fun moreChipDoesNotDisturbCategorySelection() {
         val (chips, taps) = chipsView(withMore = true)
         val row = row(chips)
