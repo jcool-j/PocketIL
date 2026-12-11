@@ -408,6 +408,12 @@ class MainActivity : ComponentActivity() {
             if (screenState.top == ScreenState.Layer.PLACE && resultsView.content == ResultsListView.Content.NONE) {
                 resultsView.show(header, places)
             }
+            // A dropped point gets its "near <address>" line from the same
+            // nearby lookup (sorted by distance, so first is closest).
+            val nearest = places.firstOrNull()
+            placeCard.updatePointVicinity(nearest?.let {
+                "ליד " + (io.github.jcool_j.pocketil.places.PlaceDetails(it).address ?: it.name)
+            })
         }
         resultsView.onPlacesShown = { places ->
             mapController.showResultPins(places)
