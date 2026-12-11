@@ -24,6 +24,8 @@ class ChipsScreenshotTest {
         Robolectric.buildActivity(Activity::class.java).setup().use { c ->
             val ctx = c.get()
             val chips = CategoryChipsView(ctx, Fonts(ctx.assets))
+            chips.moreIconRes = R.drawable.ic_expand_more_24
+            chips.onMore = { }
             chips.setCategories(listOf(
                 CategoryChipsView.Category("מסעדות", setOf("restaurant"), R.drawable.map_marker_food),
                 CategoryChipsView.Category("תחנות דלק", setOf("fuel"), R.drawable.map_marker_transport),
@@ -43,6 +45,17 @@ class ChipsScreenshotTest {
             val out = File("build/outputs/ui-screenshots/chips-icons.png")
             check(out.parentFile!!.mkdirs() || out.parentFile!!.isDirectory)
             out.outputStream().use { assertTrue(bmp.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+
+            // Full row width: every chip including the trailing "עוד" action chip.
+            val row = chips.view.getChildAt(0)
+            row.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            row.layout(0, 0, row.measuredWidth, row.measuredHeight)
+            val wide = Bitmap.createBitmap(row.measuredWidth, row.measuredHeight, Bitmap.Config.ARGB_8888)
+            Canvas(wide).drawColor(Color.rgb(222, 226, 214))
+            row.draw(Canvas(wide))
+            val out2 = File("build/outputs/ui-screenshots/chips-icons-full.png")
+            out2.outputStream().use { assertTrue(wide.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         }
     }
 }
