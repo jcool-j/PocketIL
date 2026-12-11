@@ -127,7 +127,7 @@ fun Context.pillButton(fonts: Fonts, label: String, iconRes: Int?, filled: Boole
             compoundDrawablePadding = dp(6)
         }
         setPadding(dp(14), 0, dp(14), 0)
-        minHeight = dp(36)
+        minHeight = dp(48)
         setOnClickListener { onTap() }
     }
 

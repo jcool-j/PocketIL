@@ -197,7 +197,8 @@ class MainActivity : ComponentActivity() {
             elevation = dp(6).toFloat()
             setPadding(dp(16), 0, dp(16), 0)
         }
-        searchBar.addView(iconView(R.drawable.ic_search_24, Palette.textSecondary))
+        val searchLeadingIcon = iconView(R.drawable.ic_search_24, Palette.textSecondary)
+        searchBar.addView(searchLeadingIcon)
         searchBox = EditText(this).apply {
             hint = "חפש עסק, כתובת או טלפון"
             typeface = fonts.regular
@@ -270,6 +271,7 @@ class MainActivity : ComponentActivity() {
 
         // ---- Business card
         placeCard = PlaceBottomSheet(this, fonts)
+        placeCard.refPoint = { mapController.refPoint() }
         placeCard.buildView()
         placeCard.card.visibility = View.GONE
         root.addView(placeCard.card, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply {
@@ -485,6 +487,23 @@ class MainActivity : ComponentActivity() {
         mapView.onCreate(savedInstanceState)
         mapController.setup()
         searchController.attach(searchBox)
+        // Google-style search mode: the leading magnifier becomes a back
+        // arrow while the box is focused, and tapping it exits search.
+        searchController.onFocusChanged = { focused ->
+            if (focused) {
+                searchLeadingIcon.setImageResource(R.drawable.ic_arrow_back_24)
+                searchLeadingIcon.contentDescription = "חזרה"
+                searchLeadingIcon.isClickable = true
+                searchLeadingIcon.isFocusable = true
+                searchLeadingIcon.setOnClickListener { searchController.dismiss() }
+            } else {
+                searchLeadingIcon.setImageResource(R.drawable.ic_search_24)
+                searchLeadingIcon.contentDescription = null
+                searchLeadingIcon.setOnClickListener(null)
+                searchLeadingIcon.isClickable = false
+                searchLeadingIcon.isFocusable = false
+            }
+        }
         installBackHandling()
         updateChrome()
         dataManager.checkFiles()

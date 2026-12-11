@@ -1,16 +1,24 @@
 package io.github.jcool_j.pocketil.places
 
+import io.github.jcool_j.pocketil.data.Geo
 import io.github.jcool_j.pocketil.data.Place
 
-internal class PlaceDetails(place: Place) {
+internal class PlaceDetails(place: Place, distanceMeters: Double? = null) {
     val name = place.name.trim().ifEmpty { "מקום ללא שם" }
     val address = listOfNotNull(place.street.present(), place.city.present()).distinct()
         .joinToString(", ").ifEmpty { null }
     val category = CategoryLabels.label(place.category.present())
     val phone = place.phone.present()
     val hours = place.openingHours.present()?.let(::formatHours)
-    val subtitle = listOfNotNull(category, address).joinToString(" · ")
-        .ifEmpty { "אין סיווג או כתובת במאגר" }
+    // Google-style peek line: "קטגוריה · מרחק" when a reference point is
+    // known (the address keeps its own detail row below); otherwise fall
+    // back to "קטגוריה · כתובת".
+    val subtitle = if (distanceMeters != null)
+        listOfNotNull(category, Geo.distanceText(distanceMeters)).joinToString(" · ")
+            .ifEmpty { "אין סיווג במאגר" }
+    else
+        listOfNotNull(category, address).joinToString(" · ")
+            .ifEmpty { "אין סיווג או כתובת במאגר" }
 
     private fun String?.present(): String? = this?.trim()?.takeIf { it.isNotEmpty() }
 
