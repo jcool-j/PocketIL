@@ -88,6 +88,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var savedPanel: SavedPanel
     private lateinit var savedStore: SavedStore
     private lateinit var layersSheet: ModalSheet
+    private lateinit var moreSheet: ModalSheet
     private lateinit var routePanel: RoutePanel
     private lateinit var crashReporter: CrashReporter
     private lateinit var directory: DirectoryDb
@@ -216,6 +217,8 @@ class MainActivity : ComponentActivity() {
 
         // Category chips under the search bar (hidden while results are up)
         chips = CategoryChipsView(this, fonts)
+        chips.moreIconRes = R.drawable.ic_expand_more_24
+        chips.onMore = { showMoreCategories() }
         chips.setCategories(defaultCategories())
         topContainer.addView(chips.view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             topMargin = dp(8)
@@ -360,6 +363,8 @@ class MainActivity : ComponentActivity() {
         // ---- Modal sheets (layers, route steps) - above everything
         layersSheet = ModalSheet(this, fonts)
         root.addView(layersSheet.buildView(), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        moreSheet = ModalSheet(this, fonts)
+        root.addView(moreSheet.buildView(), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         routePanel = RoutePanel(this, fonts)
         root.addView(routePanel.buildView(), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
@@ -606,6 +611,72 @@ class MainActivity : ComponentActivity() {
         CategoryChipsView.Category("קניונים", setOf("shopping_mall", "mall"), R.drawable.map_marker_retail),
         CategoryChipsView.Category("חופים", setOf("beach"), R.drawable.map_marker_leisure),
     )
+
+    /** Extra categories behind the trailing "עוד" chip: ids the Hebrew label
+     * map covers, each with its marker-family icon. */
+    private fun moreCategories(): List<CategoryChipsView.Category> = listOf(
+        CategoryChipsView.Category("מזון מהיר", setOf("fast_food_restaurant"), R.drawable.map_marker_food),
+        CategoryChipsView.Category("מאפיות", setOf("bakery"), R.drawable.map_marker_food),
+        CategoryChipsView.Category("גלידריות וקינוחים", setOf("ice_cream_shop", "dessert_shop"), R.drawable.map_marker_food),
+        CategoryChipsView.Category("ברים ופאבים", setOf("bar", "pub"), R.drawable.map_marker_food),
+        CategoryChipsView.Category("מכולת ומיני מרקט", setOf("grocery", "grocery_store", "convenience_store"), R.drawable.map_marker_retail),
+        CategoryChipsView.Category("מרפאות ורופאים", setOf("clinic", "doctor", "health_and_medical"), R.drawable.map_marker_health),
+        CategoryChipsView.Category("בתי חולים", setOf("hospital"), R.drawable.map_marker_health),
+        CategoryChipsView.Category("וטרינר", setOf("veterinarian"), R.drawable.map_marker_health),
+        CategoryChipsView.Category("בתי ספר", setOf("school", "elementary_school"), R.drawable.map_marker_education),
+        CategoryChipsView.Category("גני ילדים", setOf("kindergarten"), R.drawable.map_marker_education),
+        CategoryChipsView.Category("ספריות", setOf("library"), R.drawable.map_marker_education),
+        CategoryChipsView.Category("בתי כנסת", setOf("synagogue", "place_of_worship"), R.drawable.map_marker_worship),
+        CategoryChipsView.Category("חדרי כושר", setOf("gym", "fitness_center"), R.drawable.map_marker_leisure),
+        CategoryChipsView.Category("פארקים וגני שעשועים", setOf("park", "playground"), R.drawable.map_marker_leisure),
+        CategoryChipsView.Category("מוזיאונים", setOf("museum"), R.drawable.map_marker_leisure),
+        CategoryChipsView.Category("מוסכים", setOf("car_repair", "automotive_repair"), R.drawable.map_marker_transport),
+        CategoryChipsView.Category("עמדות טעינה לרכב חשמלי", setOf("ev_charging_station"), R.drawable.map_marker_transport),
+        CategoryChipsView.Category("דואר", setOf("post_office"), R.drawable.map_marker_civic),
+    )
+
+    /** "More categories" bottom sheet: one row per extra category; a tap runs
+     * that category search exactly like a chip does. */
+    private fun showMoreCategories() {
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(moreSheet.titleView("קטגוריות נוספות"))
+        moreCategories().forEach { cat ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(56)
+                setPadding(dp(16), dp(6), dp(16), dp(6))
+                isClickable = true
+                isFocusable = true
+                background = androidx.core.content.ContextCompat.getDrawable(this@MainActivity, android.R.drawable.list_selector_background)
+                contentDescription = "חיפוש ${cat.label}"
+                setOnClickListener {
+                    moreSheet.dismiss()
+                    searchController.selectCategory(cat)
+                }
+            }
+            row.addView(iconView(cat.iconRes, Palette.textSecondary))
+            row.addView(TextView(this).apply {
+                text = cat.label
+                textSize = 16f; typeface = fonts.regular; setTextColor(Palette.textPrimary)
+                textDirection = View.TEXT_DIRECTION_RTL
+                setPadding(dp(20), 0, 0, 0)
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            column.addView(row)
+        }
+        val scroll = android.widget.ScrollView(this).apply {
+            addView(column)
+            // The sheet wraps content; cap very tall lists near half the screen.
+            maximumHeight(dp(420))
+        }
+        moreSheet.show(scroll)
+    }
+
+    private fun View.maximumHeight(px: Int) {
+        addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            if (v.height > px) v.layoutParams = v.layoutParams.apply { height = px }
+        }
+    }
 
     /** Layers bottom sheet: only toggles for layers the data actually has
      * (report 3.6). Today that is the business-marker layer. */
