@@ -27,6 +27,29 @@ internal class TransitGenerationStore(private val root: File) {
         return generation(token).takeIf { it.isDirectory && it.canonicalFile == it.absoluteFile }
     }
 
+    /** No local manifest is trusted to choose its own generation digest. */
+    @Synchronized
+    fun installPack(expectedDigest: String, staging: File, checkActive: () -> Unit = {}): File =
+        publish(expectedDigest, staging) { TransitPackManifest.verify(it, expectedDigest, checkActive) }
+
+    /** Reverify a retained, trusted generation before atomically selecting it.
+     * An invalid or interrupted validation never displaces the current pack. */
+    @Synchronized
+    fun rollbackPack(expectedDigest: String, checkActive: () -> Unit = {}): File {
+        val target = generation(expectedDigest)
+        check(target.canonicalFile == target.absoluteFile) { "Invalid rollback generation location" }
+        TransitPackManifest.verify(target, expectedDigest, checkActive)
+        select(expectedDigest, target)
+        return target
+    }
+
+    @Synchronized
+    fun verifiedActivePack(expectedDigest: String, checkActive: () -> Unit = {}): TransitPackManifest.Verified? {
+        val target = activeDirectory() ?: return null
+        require(target.name == generation(expectedDigest).name) { "Active transit generation is not the expected generation" }
+        return TransitPackManifest.verify(target, expectedDigest, checkActive)
+    }
+
     /** The supplied staging directory must be app-private and on this same
      * filesystem. Validate every required file before the switch; never point
      * at a partial directory. A failed pointer write retains the old pointer. */
@@ -37,6 +60,11 @@ internal class TransitGenerationStore(private val root: File) {
         require(staging.name.startsWith("stage-") && !target.exists())
         verify(staging)
         require(staging.renameTo(target)) { "Failed to move verified transit generation" }
+        select(token, target)
+        return target
+    }
+
+    private fun select(token: String, target: File) {
         var output: FileOutputStream? = null
         try {
             output = active.startWrite()
@@ -48,7 +76,6 @@ internal class TransitGenerationStore(private val root: File) {
         } finally {
             output?.let(active::failWrite)
         }
-        return target
     }
 
     private fun generation(token: String): File {

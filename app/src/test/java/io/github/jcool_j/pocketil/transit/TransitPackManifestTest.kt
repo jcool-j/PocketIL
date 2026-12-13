@@ -1,0 +1,117 @@
+package io.github.jcool_j.pocketil.transit
+
+import java.io.File
+import java.nio.file.Files
+import java.security.MessageDigest
+import java.time.LocalDate
+import java.util.concurrent.CancellationException
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.rules.TemporaryFolder
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
+class TransitPackManifestTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val files = listOf("fares.pifr", "geometry.bin", "timetable.sqlite", "foot/edges", "foot/edgekv_keys",
+        "foot/edgekv_vals", "foot/geometry", "foot/location_index", "foot/nodes", "foot/nodes_ch_foot",
+        "foot/properties", "foot/shortcuts_foot").sorted()
+
+    private fun ByteArray.sha(): String = MessageDigest.getInstance("SHA-256").digest(this).joinToString("") { "%02x".format(it) }
+
+    private fun pack(root: File, name: String, generation: String): Pair<File, String> {
+        val path = File(root, "stage-$name").apply { check(mkdir()); check(File(this,"foot").mkdir()) }
+        files.forEach { File(path,it).writeText("synthetic $generation component $it\n") }
+        val manifest = File(path, TransitPackManifest.MANIFEST)
+        manifest.writeText(buildString {
+            append("PocketIL-Transit-Pack 1\ntimetable-schema 3\ncoverage 2026-12-13 2026-12-17\nstops 2\n")
+            for (file in files) {
+                val bytes = File(path,file).readBytes()
+                append("file $file ${bytes.size} ${bytes.sha()}\n")
+            }
+        })
+        return path to manifest.readBytes().sha()
+    }
+
+    @Test fun authenticatesManifestAndEveryByteOfEachComponent() {
+        val (path, digest) = pack(tmp.root,"valid","A")
+        val m = TransitPackManifest.verify(path,digest)
+        assertEquals(LocalDate.of(2026,12,13),m.manifest.first)
+        assertEquals(LocalDate.of(2026,12,17),m.manifest.last)
+        assertEquals(2,m.manifest.stopCount)
+        val (other, _) = pack(tmp.root,"other","B")
+        for (name in files) {
+            val component = File(path,name)
+            val good = component.readBytes()
+            val switched = File(other,name).readBytes()
+            assertEquals(good.size,switched.size)
+            component.writeBytes(switched)
+            val failure = assertThrows(IllegalArgumentException::class.java) { TransitPackManifest.verify(path,digest) }
+            assertTrue(failure.message.orEmpty().contains("digest mismatch: $name"))
+            component.writeBytes(good)
+        }
+        val (wrong, _) = pack(tmp.root,"rewritten","B")
+        assertThrows(IllegalArgumentException::class.java) { TransitPackManifest.verify(wrong,digest) }
+        assertNotNull(TransitPackManifest.verify(path,digest))
+    }
+
+    @Test fun rejectsMalformedMissingExtraAndSymlinkComponents() {
+        val (path, digest) = pack(tmp.root,"valid","A")
+        val manifest = File(path,TransitPackManifest.MANIFEST)
+        val valid = manifest.readText()
+        for (malformed in listOf(valid.replace("timetable-schema 3","timetable-schema 4"),
+            valid.replace("foot/edges","../edges"), valid + valid.lineSequence().drop(4).first() + "\n",
+            valid.replace("2026-12-17","2027-12-17"), valid.replace("stops 2","stops 0"),
+            valid.replace("\n","\r\n"), valid.lineSequence().filterNot { it.startsWith("file geometry.bin ") }.joinToString("\n"))) {
+            manifest.writeText(malformed)
+            assertThrows(IllegalArgumentException::class.java) { TransitPackManifest.verify(path,manifest.readBytes().sha()) }
+        }
+        manifest.writeText(valid)
+        val sidecar = File(path,"timetable.sqlite-wal").apply { writeText("extra") }
+        assertThrows(IllegalArgumentException::class.java) { TransitPackManifest.verify(path,digest) }
+        check(sidecar.delete())
+        val geometry = File(path,"geometry.bin")
+        val outside = File(tmp.root,"outside").apply { writeBytes(geometry.readBytes()) }
+        check(geometry.delete())
+        assertThrows(IllegalArgumentException::class.java) { TransitPackManifest.verify(path,digest) }
+        Files.createSymbolicLink(geometry.toPath(),outside.toPath())
+        assertThrows(IllegalArgumentException::class.java) { TransitPackManifest.verify(path,digest) }
+    }
+
+    @Test fun activatesAtomicallyAndOnlyRollsBackToAnIntactTrustedGeneration() {
+        val root = tmp.newFolder("private-store")
+        val store = TransitGenerationStore(root)
+        val (a, idA) = pack(root,"first","A")
+        val (b, idB) = pack(root,"second","B")
+        assertNull(store.verifiedActivePack(idA))
+        val dirA = store.installPack(idA,a)
+        val held = checkNotNull(store.verifiedActivePack(idA))
+        val geometry = File(b,"geometry.bin")
+        val goodB = geometry.readBytes()
+        geometry.writeBytes(held.geometry.readBytes())
+        assertThrows(IllegalArgumentException::class.java) { store.installPack(idB,b) }
+        assertEquals(dirA,store.activeDirectory())
+        geometry.writeBytes(goodB)
+        assertThrows(CancellationException::class.java) { store.installPack(idB,b) { throw CancellationException() } }
+        assertEquals(dirA,store.activeDirectory())
+        val dirB = store.installPack(idB,b)
+        assertEquals(dirB,TransitGenerationStore(root).verifiedActivePack(idB)?.directory)
+        assertThrows(IllegalArgumentException::class.java) { store.verifiedActivePack(idA) }
+        assertTrue(held.geometry.readText().contains("synthetic A"))
+        val prior = held.geometry.readBytes()
+        held.geometry.writeBytes(goodB)
+        assertThrows(IllegalArgumentException::class.java) { store.rollbackPack(idA) }
+        assertEquals(dirB,store.activeDirectory())
+        held.geometry.writeBytes(prior)
+        assertThrows(CancellationException::class.java) { store.rollbackPack(idA) { throw CancellationException() } }
+        assertEquals(dirB,store.activeDirectory())
+        assertEquals(dirA,store.rollbackPack(idA))
+        assertEquals(dirA,TransitGenerationStore(root).verifiedActivePack(idA)?.directory)
+        assertTrue(File(dirB,"geometry.bin").readText().contains("synthetic B"))
+    }
+}
