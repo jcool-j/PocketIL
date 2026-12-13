@@ -102,6 +102,66 @@ class CompactTransitDayTest {
         }
     }
 
+    @Test fun swapVerifiedSyntheticGenerationsWithoutChangingTheCoordinatePlanner() {
+        val graph = tmp.newFolder("shared-foot")
+        java.util.zip.ZipInputStream(requireNotNull(javaClass.getResourceAsStream("/staged-transit/foot-barrier.synthetic.zip"))).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (entry.name == "properties.txt") continue
+                require(entry.name.matches(Regex("[a-zA-Z0-9_]+")))
+                File(graph, entry.name).outputStream().use { zip.copyTo(it) }
+            }
+        }
+        val root = tmp.newFolder("switch-store")
+        val store = TransitGenerationStore(root)
+        fun stage(id: String, database: String, fare: String) = File(root,"stage-$id").apply {
+            check(mkdir())
+            for ((input, output) in listOf(database to "schedule.sqlite", fare to "fare.pifr")) {
+                requireNotNull(this@CompactTransitDayTest.javaClass.getResourceAsStream("/staged-transit/$input")).use { bytes ->
+                    File(this,output).outputStream().use { bytes.copyTo(it) }
+                }
+            }
+        }
+        val first = LocalDate.of(2026, 12, 13)
+        val last = first.plusDays(4)
+        val departure = TransitQueryClock(first,last).origin(first.plusDays(1)).minusMinutes(10).toInstant()
+        val origin = TransitCoordinate(32.08, 34.782)
+        val destination = TransitCoordinate(32.08, 34.784)
+        requireNotNull(TransitFootAccess.open(graph)).use { foot ->
+            fun query(folder: File): Triple<Int, Int, TransitStandardFare?> {
+                val source = CompactTransitDaySource(File(folder,"schedule.sqlite"),first,last,2,
+                    Array<List<TransitWalkEdge>>(2) { emptyList() }, ::androidDb)
+                val result = CoordinateTransitPlanner(source,foot).plan(departure,3600,origin,destination) as TransitPlanResult.Found
+                val ride = result.itinerary.legs.filterIsInstance<TransitLeg.Ride>().single()
+                return Triple(ride.departure,ride.arrival,source.pricesFor(result,File(folder,"fare.pifr")).single().publishedStandardFare)
+            }
+            fun preflight(expected: Triple<Int, Int, TransitStandardFare?>): (File) -> Unit = { folder ->
+                val actual = query(folder)
+                require(actual == expected) { "Expected $expected from the synthetic pair, got $actual" }
+            }
+            val a = Triple(660,900,TransitStandardFare(850,"ILS"))
+            val b = Triple(1020,1320,TransitStandardFare(1130,"ILS"))
+            val tokenA = "a".repeat(64)
+            val tokenB = "b".repeat(64)
+            val old = store.publish(tokenA,stage("a","coordinate.synthetic.sqlite","fares.synthetic.pifr"),preflight(a))
+            assertEquals(a,query(checkNotNull(store.activeDirectory())))
+            val mixed = stage("mixed","switch-b.synthetic.sqlite","fares.synthetic.pifr")
+            assertNull(query(mixed).third)
+            assertThrows(IllegalArgumentException::class.java) { store.publish(tokenB,mixed,preflight(b)) }
+            assertEquals(old,store.activeDirectory())
+            val future = stage("future","switch-b.synthetic.sqlite","switch-b.synthetic.pifr")
+            SQLiteDatabase.openDatabase(File(future,"schedule.sqlite").path,null,SQLiteDatabase.OPEN_READWRITE).use {
+                it.execSQL("UPDATE status SET version=4")
+            }
+            assertThrows(IllegalArgumentException::class.java) { store.publish(tokenB,future,preflight(b)) }
+            assertEquals(a,query(checkNotNull(store.activeDirectory())))
+            val next = store.publish(tokenB,stage("b","switch-b.synthetic.sqlite","switch-b.synthetic.pifr"),preflight(b))
+            assertEquals(next,TransitGenerationStore(root).activeDirectory())
+            assertEquals(b,query(next))
+            assertEquals(a,query(old))
+        }
+    }
+
     private fun androidDb(file: File): SQLiteConnection {
         val db = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY)
         return object : SQLiteConnection {
