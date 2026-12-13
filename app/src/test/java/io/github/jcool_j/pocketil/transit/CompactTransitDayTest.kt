@@ -32,7 +32,7 @@ class CompactTransitDayTest {
         val last = first.plusDays(4)
         var opens = 0
         val source = CompactTransitDaySource(copy("compact.synthetic.sqlite"), first, last, 2,
-            Array<List<TransitWalkEdge>>(2) { emptyList() }) { opens++; androidDb(it) }
+            Array<List<TransitWalkEdge>>(2) { emptyList() }) { opens++; transitTestDb(it) }
         val planner = TransitPlanner(source)
         val clock = TransitQueryClock(first, last)
         val access = listOf(TransitAccess(0, 0)); val end = listOf(TransitAccess(1, 0))
@@ -85,7 +85,7 @@ class CompactTransitDayTest {
         }
         val first = LocalDate.of(2026, 12, 13)
         val last = first.plusDays(4)
-        val source = CompactTransitDaySource(db, first, last, 2, Array<List<TransitWalkEdge>>(2) { emptyList() }, ::androidDb)
+        val source = CompactTransitDaySource(db, first, last, 2, Array<List<TransitWalkEdge>>(2) { emptyList() }, ::transitTestDb)
         val clock = TransitQueryClock(first,last)
         val origin = TransitCoordinate(32.08, 34.782)
         val destination = TransitCoordinate(32.08, 34.784)
@@ -130,7 +130,7 @@ class CompactTransitDayTest {
         requireNotNull(TransitFootAccess.open(graph)).use { foot ->
             fun query(folder: File): Triple<Int, Int, TransitStandardFare?> {
                 val source = CompactTransitDaySource(File(folder,"schedule.sqlite"),first,last,2,
-                    Array<List<TransitWalkEdge>>(2) { emptyList() }, ::androidDb)
+                    Array<List<TransitWalkEdge>>(2) { emptyList() }, ::transitTestDb)
                 val result = CoordinateTransitPlanner(source,foot).plan(departure,3600,origin,destination) as TransitPlanResult.Found
                 val ride = result.itinerary.legs.filterIsInstance<TransitLeg.Ride>().single()
                 return Triple(ride.departure,ride.arrival,source.pricesFor(result,File(folder,"fare.pifr")).single().publishedStandardFare)
@@ -162,27 +162,28 @@ class CompactTransitDayTest {
         }
     }
 
-    private fun androidDb(file: File): SQLiteConnection {
-        val db = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY)
-        return object : SQLiteConnection {
-            override fun close() = db.close()
-            override fun prepare(sql: String): SQLiteStatement {
-                val args = sortedMapOf<Int, String>(); var row: android.database.Cursor? = null
-                return Proxy.newProxyInstance(SQLiteStatement::class.java.classLoader, arrayOf(SQLiteStatement::class.java)) { _, method, values ->
-                    val index = values?.getOrNull(0) as? Int ?: 0
-                    when (method.name) {
-                        "close" -> row?.close()
-                        "bindText", "bindLong", "bindDouble" -> args[index] = values[1].toString()
-                        "step" -> (row ?: db.rawQuery(sql, args.values.toTypedArray()).also { row = it }).moveToNext()
-                        "getLong" -> row!!.getLong(index)
-                        "getText" -> row!!.getString(index)
-                        "getBlob" -> row!!.getBlob(index)
-                        "getDouble" -> row!!.getDouble(index)
-                        "isNull" -> row!!.isNull(index)
-                        else -> error("Unexpected statement call ${method.name}")
-                    }
-                } as SQLiteStatement
-            }
+}
+
+internal fun transitTestDb(file: File): SQLiteConnection {
+    val db = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY)
+    return object : SQLiteConnection {
+        override fun close() = db.close()
+        override fun prepare(sql: String): SQLiteStatement {
+            val args = sortedMapOf<Int, String>(); var row: android.database.Cursor? = null
+            return Proxy.newProxyInstance(SQLiteStatement::class.java.classLoader, arrayOf(SQLiteStatement::class.java)) { _, method, values ->
+                val index = values?.getOrNull(0) as? Int ?: 0
+                when (method.name) {
+                    "close" -> row?.close()
+                    "bindText", "bindLong", "bindDouble" -> args[index] = values[1].toString()
+                    "step" -> (row ?: db.rawQuery(sql, args.values.toTypedArray()).also { row = it }).moveToNext()
+                    "getLong" -> row!!.getLong(index)
+                    "getText" -> row!!.getString(index)
+                    "getBlob" -> row!!.getBlob(index)
+                    "getDouble" -> row!!.getDouble(index)
+                    "isNull" -> row!!.isNull(index)
+                    else -> error("Unexpected statement call ${method.name}")
+                }
+            } as SQLiteStatement
         }
     }
 }

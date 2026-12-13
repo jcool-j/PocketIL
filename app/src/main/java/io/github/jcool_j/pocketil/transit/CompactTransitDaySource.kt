@@ -140,5 +140,40 @@ internal class CompactTransitDaySource(
 
     private class LoadedPattern(val stops: IntArray, val boards: BooleanArray, val alights: BooleanArray,
                                 val trips: MutableList<TransitTrip> = mutableListOf())
-    private companion object { const val MAX_DECODED_STOPS = 2_000_000 }
+    companion object {
+        private const val MAX_DECODED_STOPS = 2_000_000
+
+        /** Production-format path: both schedule and directed links are from
+         * the same already verified app-private generation. */
+        fun fromPack(pack: TransitPackManifest.Verified,
+                     open: (File) -> SQLiteConnection = { BundledSQLiteDriver().open(it.path, SQLITE_OPEN_READONLY) }): CompactTransitDaySource {
+            val manifest = pack.manifest
+            val stops = manifest.stopCount
+            val transfers = open(pack.timetable).use { db ->
+                db.prepare("SELECT publication_eligible,version FROM status").use {
+                    require(it.step() && it.getLong(0) == 0L && it.getLong(1) == 3L && !it.step())
+                }
+                db.prepare("SELECT count(*),min(id),max(id) FROM stops").use {
+                    require(it.step() && it.getLong(0) == stops.toLong() && it.getLong(1) == 0L && it.getLong(2) == stops - 1L)
+                }
+                db.prepare("SELECT first,last FROM coverage").use {
+                    require(it.step() && it.getText(0) == manifest.first.toString() && it.getText(1) == manifest.last.toString() && !it.step())
+                }
+                val result = Array(stops) { mutableListOf<TransitWalkEdge>() }
+                var count = 0
+                db.prepare("SELECT src,dst,seconds FROM transfers ORDER BY src,dst").use {
+                    while (it.step()) {
+                        val a = it.getLong(0); val b = it.getLong(1); val time = it.getLong(2)
+                        require(a in 0L until stops.toLong() && b in 0L until stops.toLong() && a != b && time in 0L..7200L)
+                        val group = result[a.toInt()]
+                        require(group.isEmpty() || group.last().to < b)
+                        require(++count <= 2_000_000) { "Transit transfer budget exceeded" }
+                        group.add(TransitWalkEdge(b.toInt(),time.toInt()))
+                    }
+                }
+                Array<List<TransitWalkEdge>>(stops) { result[it] }
+            }
+            return CompactTransitDaySource(pack.timetable,manifest.first,manifest.last,stops,transfers,open)
+        }
+    }
 }
