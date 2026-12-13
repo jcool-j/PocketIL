@@ -12,7 +12,15 @@ done
 shopt -s nullglob
 for apk in "$output"/*-release.apk; do
     certs=$("$signer" verify --print-certs "$apk")
-    digest=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest: / { print tolower($NF) }' <<< "$certs")
-    [[ "$digest" == "$expected" ]] || { printf 'Wrong release signer: %s\n' "$apk" >&2; exit 1; }
+    # Build Tools use either numbered signers or per-scheme signer lines.
+    # Reject malformed signer digests; repeated scheme lines may share one cert.
+    digest=$(awk '
+        /^(Signer #[0-9]+ |V[0-9]+(\.[0-9]+)? Signer: )certificate SHA-256 digest:/ {
+            if ($0 !~ /^(Signer #[0-9]+ |V[0-9]+(\.[0-9]+)? Signer: )certificate SHA-256 digest: [[:xdigit:]]+[[:space:]]*$/ || length($NF) != 64) bad = 1
+            else print tolower($NF)
+        }
+        END { if (bad) exit 1 }
+    ' <<< "$certs" | sort -u) || { printf 'Malformed release signer output: %s\n' "$apk" >&2; exit 1; }
+    [[ "$digest" == "$expected" ]] || { printf 'Wrong or missing release signer: %s\n' "$apk" >&2; exit 1; }
     printf 'Verified PocketIL signer: %s\n' "$apk"
 done
