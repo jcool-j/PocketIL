@@ -95,6 +95,9 @@ class CompactTransitDayTest {
             val found = query.plan(moment,3600,origin,destination) as TransitPlanResult.Found
             assertTrue(found.itinerary.legs.filterIsInstance<TransitLeg.Access>().single().seconds > 0)
             assertTrue(found.itinerary.legs.filterIsInstance<TransitLeg.Egress>().single().seconds > 0)
+            val anchor = TransitCoordinate(32.08,34.78)
+            assertTrue(checkNotNull(foot.path(origin,anchor)).size >= 2)
+            assertNull(foot.path(origin,TransitCoordinate(33.0,35.0)))
             assertEquals(listOf(0), foot.access(origin,source.nearbyStops(origin)).map { it.stop })
             assertEquals(listOf(1), foot.egress(destination,source.nearbyStops(destination)).map { it.stop })
             assertEquals(TransitPlanResult.NoWalkableStops,

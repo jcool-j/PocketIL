@@ -33,6 +33,7 @@ class RoutePanel(private val context: Context, private val fonts: Fonts) {
     var onStartNavigation: (() -> Unit)? = null
 
     private lateinit var root: FrameLayout
+    private lateinit var scrim: View
     private lateinit var scroll: ScrollView
     private lateinit var body: LinearLayout
     private lateinit var content: LinearLayout
@@ -49,11 +50,12 @@ class RoutePanel(private val context: Context, private val fonts: Fonts) {
             elevation = context.dp(24).toFloat()
             visibility = View.GONE
         }
-        root.addView(View(context).apply {
+        scrim = View(context).apply {
             setBackgroundColor(Color.argb(0x66, 0, 0, 0))
             setOnClickListener { dismiss() }
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        }
+        root.addView(scrim, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         body = column().apply {
             setPaddingRelative(context.dp(20), context.dp(12), context.dp(20), context.dp(20))
         }
@@ -112,6 +114,7 @@ class RoutePanel(private val context: Context, private val fonts: Fonts) {
 
     fun show(state: RouteUiState) {
         buildView()
+        scrim.setBackgroundColor(Color.argb(0x66, 0, 0, 0))
         val name = state.destination.trim().ifEmpty { "יעד במפה" }
         destination.text = "יעד: \u2068$name\u2069"
         content.removeAllViews()
@@ -125,10 +128,12 @@ class RoutePanel(private val context: Context, private val fonts: Fonts) {
     }
 
     /** Keep warnings before leg details in the same scroll and reading order. */
-    internal fun showTransit(name: String, render: TransitRoutePresentation) {
+    internal fun showTransit(name: String, render: TransitRoutePresentation, legend: String? = null) {
         buildView()
         destination.text = "יעד: \u2068$name\u2069"
         title.text = render.header
+        // Keep ride and walking lines readable above a transit result.
+        scrim.setBackgroundColor(Color.argb(if (legend == null) 0x66 else 0x22, 0, 0, 0))
         content.removeAllViews()
         render.warning?.let { warning ->
             content.addView(label(warning, 16f, Palette.textPrimary, strong = true).apply {
@@ -137,6 +142,7 @@ class RoutePanel(private val context: Context, private val fonts: Fonts) {
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             })
         }
+        legend?.let { content.addView(label(it, 13f, Palette.textSecondary), topMargin(8)) }
         render.lines.forEach { content.addView(label(it, 15f), topMargin(8)) }
         scroll.scrollTo(0, 0)
         root.visibility = View.VISIBLE

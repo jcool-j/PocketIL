@@ -12,9 +12,21 @@ import io.github.jcool_j.pocketil.ui.route.RoutePanel
 import io.github.jcool_j.pocketil.ui.route.TransitRoutePresentation
 import io.github.jcool_j.pocketil.ui.Fonts
 import java.time.LocalDate
+import android.widget.FrameLayout
+import org.maplibre.android.MapLibre
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import io.github.jcool_j.pocketil.map.RouteRenderer
 
 /** Local-only synthetic fixture screen. Release variants do not contain it. */
 class TransitProbeActivity : Activity() {
+    private var probeMap: MapView? = null
+    internal var transitLayersReady = false
+        private set
+
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         val text = TextView(this).apply { textSize = 22f; setPadding(32, 32, 32, 32); gravity = Gravity.START }
@@ -23,7 +35,7 @@ class TransitProbeActivity : Activity() {
         Thread {
             try {
                 val files = File(cacheDir, "synthetic-transit").apply { mkdirs() }
-                for (name in listOf("coordinate.synthetic.sqlite", "fares.synthetic.pifr")) {
+                for (name in listOf("coordinate.synthetic.sqlite", "fares.synthetic.pifr", "geometry.synthetic.pigm")) {
                     assets.open("pocketil-transit-probe/$name").use { input ->
                         File(files, name).outputStream().use { input.copyTo(it) }
                     }
@@ -46,7 +58,7 @@ class TransitProbeActivity : Activity() {
                 val to = TransitCoordinate(32.08, 34.784)
                 val base = Debug.getPss()
                 val ms = SystemClock.elapsedRealtime()
-                val estimated = requireNotNull(TransitFootAccess.open(footDirectory)).use { foot ->
+                val (estimated, mapGeometry) = requireNotNull(TransitFootAccess.open(footDirectory)).use { foot ->
                     val planner = CoordinateTransitPlanner(source, foot)
                     val departure = clock.origin(first.plusDays(1)).minusMinutes(10).toInstant()
                     val found = planner.plan(departure, 3600, from, to) as TransitPlanResult.Found
@@ -60,7 +72,11 @@ class TransitProbeActivity : Activity() {
                     check(first in estimate.sourceDates && estimate.itinerary.arrival > 600)
                     check(planner.plan(first.plusWeeks(1).plusDays(1).atStartOfDay(clock.zone).toInstant(),
                         3600, from, to) == TransitPlanResult.NoHistoricalPattern(last))
-                    estimate
+                    val lines = TransitGeometryIndex.open(File(files,"geometry.synthetic.pigm")).use {
+                        planner.mapGeometry(estimate,from,to,it)
+                    }
+                    check(lines.rides.size == 1 && lines.walks.size == 2)
+                    estimate to lines
                 }
                 val observed = SystemClock.elapsedRealtime() - ms
                 val end = Debug.getPss()
@@ -69,9 +85,30 @@ class TransitProbeActivity : Activity() {
                     error("Estimated presentation must not request fares")
                 }
                 runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    MapLibre.getInstance(this)
+                    val root = FrameLayout(this)
+                    val mapView = MapView(this).also { it.onCreate(null); it.onStart(); it.onResume(); probeMap = it }
+                    root.addView(mapView,FrameLayout.LayoutParams(-1,-1))
                     val panel = RoutePanel(this, Fonts(assets))
-                    setContentView(panel.buildView())
-                    panel.showTransit("יעד סינתטי לבדיקה", presentation)
+                    root.addView(panel.buildView(),FrameLayout.LayoutParams(-1,-1))
+                    setContentView(root)
+                    val renderer = RouteRenderer()
+                    mapView.getMapAsync { map ->
+                        map.setStyle(Style.Builder().fromJson("""{"version":8,"sources":{},"layers":[{"id":"base","type":"background","paint":{"background-color":"#e6eceb"}}]}""")) {
+                            renderer.showTransit(map,mapGeometry)
+                            val bounds = LatLngBounds.Builder()
+                            (mapGeometry.rides + mapGeometry.walks).flatten().forEach { bounds.include(LatLng(it.lat,it.lon)) }
+                            panel.showTransit("יעד סינתטי לבדיקה", presentation,mapGeometry.legend())
+                            mapView.postOnAnimation {
+                                if (isDestroyed) return@postOnAnimation
+                                map.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds.build(),32,64,32,panel.visibleSheetHeight+28))
+                                val style = map.style
+                                transitLayersReady = style?.getLayer("transit-ride-line") != null && style.getLayer("transit-walk-line") != null
+                            }
+                        }
+                    }
+                    panel.onDismiss = { finish() }
                 }
 
             } catch (t: Throwable) {
@@ -80,4 +117,11 @@ class TransitProbeActivity : Activity() {
             }
         }.start()
     }
+    override fun onStart() { super.onStart(); probeMap?.onStart() }
+    override fun onResume() { super.onResume(); probeMap?.onResume() }
+    override fun onPause() { probeMap?.onPause(); super.onPause() }
+    override fun onStop() { probeMap?.onStop(); super.onStop() }
+    override fun onDestroy() { probeMap?.onDestroy(); probeMap = null; super.onDestroy() }
+    override fun onLowMemory() { super.onLowMemory(); probeMap?.onLowMemory() }
+
 }

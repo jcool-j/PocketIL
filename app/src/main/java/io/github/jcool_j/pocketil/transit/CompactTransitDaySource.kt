@@ -112,6 +112,13 @@ internal class CompactTransitDaySource(
         result
     }
 
+    fun stopCoordinate(id: Int): TransitCoordinate? = open(file).use { db ->
+        db.prepare("SELECT lat,lon FROM stops WHERE id=?").use {
+            it.bindLong(1,id.toLong())
+            if (it.step()) TransitCoordinate(it.getDouble(0),it.getDouble(1)) else null
+        }
+    }
+
     /** Use the selected ride's two exact stop positions. Never emit an
      * entire vehicle shape for a passenger on a subset of that trip. */
     fun rideGeometry(ride: TransitLeg.Ride, geometry: TransitGeometryIndex): List<TransitCoordinate>? {

@@ -25,7 +25,15 @@ internal class TransitFootAccess private constructor(private val graph: GraphHop
     fun egress(destination: TransitCoordinate, nearby: List<TransitStopPoint>, checkActive: () -> Unit = {}) =
         nearby.mapNotNull { (id, stop) -> checkActive(); seconds(stop, destination)?.let { TransitAccess(id, it) } }
 
-    private fun seconds(from: TransitCoordinate, to: TransitCoordinate): Int? {
+    private fun seconds(from: TransitCoordinate, to: TransitCoordinate): Int? = verified(from,to)?.second
+
+    /** Show only graph-produced points; never draw a snap connector across a barrier. */
+    fun path(from: TransitCoordinate, to: TransitCoordinate): List<TransitCoordinate>? =
+        verified(from,to)?.first?.points?.let { points ->
+            List(points.size()) { TransitCoordinate(points.getLat(it),points.getLon(it)) }
+        }?.takeIf { it.size >= 2 }
+
+    private fun verified(from: TransitCoordinate, to: TransitCoordinate): Pair<com.graphhopper.ResponsePath,Int>? {
         val response = graph.route(GHRequest(from.lat, from.lon, to.lat, to.lon).setProfile("foot"))
         if (response.hasErrors()) return null
         val route = response.best
@@ -34,7 +42,7 @@ internal class TransitFootAccess private constructor(private val graph: GraphHop
         val start = DistanceCalcEarth.DIST_EARTH.calcDist(from.lat, from.lon, points.getLat(0), points.getLon(0))
         val end = DistanceCalcEarth.DIST_EARTH.calcDist(to.lat, to.lon, points.getLat(1), points.getLon(1))
         if (start > 35 || end > 35 || route.distance + start + end > 1000) return null
-        return ceil(route.time / 1000.0 + start + end).toInt().takeIf { it in 0..7200 }
+        return ceil(route.time / 1000.0 + start + end).toInt().takeIf { it in 0..7200 }?.let { route to it }
     }
 
     override fun close() = graph.close()

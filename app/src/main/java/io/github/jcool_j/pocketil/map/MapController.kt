@@ -265,6 +265,10 @@ class MapController(
         map?.let { routeRenderer.showRoute(it, points) }
     }
 
+    internal fun showTransitRoute(geometry: io.github.jcool_j.pocketil.transit.TransitMapGeometry) {
+        map?.let { routeRenderer.showTransit(it,geometry) }
+    }
+
     /** Frames the whole route with per-side pixel padding (e.g. the real
      * bottom-sheet height as paddingBottom). */
     fun frameRoute(points: List<LatLng>, paddingLeft: Int, paddingTop: Int,

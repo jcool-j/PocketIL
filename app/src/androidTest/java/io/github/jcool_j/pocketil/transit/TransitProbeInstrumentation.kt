@@ -23,13 +23,19 @@ class TransitProbeInstrumentation : Instrumentation() {
                 "io.github.jcool_j.pocketil.transit.TransitProbeActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             val deadline = SystemClock.elapsedRealtime() + 45_000
             var summary = ""
+            var mapReady = false
             while (SystemClock.elapsedRealtime() < deadline) {
-                runOnMainSync { summary = visibleText(activity.window.decorView) }
-                if ("התעריף לא מאומת" in summary || "probe failed" in summary) break
+                runOnMainSync {
+                    summary = visibleText(activity.window.decorView)
+                    mapReady = (activity as TransitProbeActivity).transitLayersReady
+                }
+                if ((mapReady && "התעריף לא מאומת" in summary) || "probe failed" in summary) break
                 SystemClock.sleep(200)
             }
             check(listOf("בערך 00:01 עד 00:05", "תוקף הנתונים הסתיים ב־2026-12-17", "התעריף לא מאומת", "יעד סינתטי לבדיקה", "הליכה לתחנת", "הליכה מהתחנה ליעד")
                 .all { it in summary }) { "Unexpected synthetic probe screen" }
+            check(mapReady && "קו ירוק מקווקו" in summary) { "Synthetic transit map layers or legend missing" }
+            SystemClock.sleep(350)
             val image = checkNotNull(uiAutomation.takeScreenshot()) { "No emulator screenshot" }
             java.io.File(targetContext.filesDir, "synthetic-transit-result.png").outputStream().use {
                 check(image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))

@@ -10,6 +10,10 @@ internal class CoordinateTransitPlanner(
     private val foot: TransitFootAccess,
     private val zone: ZoneId = ZoneId.of("Asia/Jerusalem"),
 ) {
+    fun mapGeometry(result: TransitPlanResult, origin: TransitCoordinate, destination: TransitCoordinate,
+                    geometry: TransitGeometryIndex): TransitMapGeometry = TransitMapGeometry.from(result,origin,destination,
+        source::stopCoordinate,{ source.rideGeometry(it,geometry) },foot::path)
+
     fun plan(departure: Instant, seconds: Int, from: TransitCoordinate, to: TransitCoordinate,
              checkActive: () -> Unit = {}): TransitPlanResult {
         require(seconds in 1..21600)
