@@ -47,8 +47,8 @@ echo "Guest supported ABIs: $abis"
 if adb shell pm path "$pkg" | grep -q '^package:'; then
     echo 'Expected a fresh test emulator' >&2; exit 1
 fi
-adb shell svc wifi disable
-adb shell svc data disable
+# Keep normal networking for the released baseline's startup update check.
+# Offline map and navigation are covered in the separate emulator QA.
 adb root
 adb wait-for-device
 [[ $(adb shell id -u | tr -d '\r') == 0 ]]
