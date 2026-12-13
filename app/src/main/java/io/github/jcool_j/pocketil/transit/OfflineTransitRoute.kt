@@ -1,0 +1,46 @@
+package io.github.jcool_j.pocketil.transit
+
+import io.github.jcool_j.pocketil.ui.route.TransitRoutePresentation
+import java.io.File
+import java.time.Instant
+import java.io.IOException
+
+/** Only called when the host has a trusted pin. This does not download, accept
+ * a pack-supplied pin, or automatically switch away from car routing. */
+internal class OfflineTransitRoute(private val store: TransitGenerationStore, private val pin: String) {
+    data class Result(val panel: TransitRoutePresentation,val map: TransitMapGeometry)
+
+    fun plan(origin: TransitCoordinate, destination: TransitCoordinate, departure: Instant,
+             checkActive: () -> Unit): Result? {
+        val pack = store.verifiedActivePack(pin,checkActive) ?: return null
+        checkActive()
+        val source = CompactTransitDaySource.fromPack(pack)
+        val foot = TransitFootAccess.open(pack.foot) ?: return null
+        foot.use {
+            val planner = CoordinateTransitPlanner(source,foot)
+            val found = planner.plan(departure,7200,origin,destination,checkActive)
+            checkActive()
+            val map = TransitGeometryIndex.open(pack.geometry).use { geometry ->
+                planner.mapGeometry(found,origin,destination,geometry)
+            }
+            checkActive()
+            val panel = TransitRoutePresentation.from(found,{ source.stopLabel(it) ?: "תחנה לא מזוהה" }) {
+                source.pricesFor(it,pack.fares)
+            }
+            return Result(panel,map)
+        }
+    }
+
+    companion object {
+        /** Local developer-only bridge. The separately provisioned pin file is
+         * not read from the downloaded archive or its generation directory. */
+        fun forLocalDebug(files: File, debuggable: Boolean): OfflineTransitRoute? {
+            if (!debuggable) return null
+            val pinFile = File(files,"transit-local-test-pin")
+            if (!pinFile.isFile || pinFile.length() !in 64L..65L) return null
+            val pin = try { pinFile.readText(Charsets.US_ASCII).trim() } catch (_: IOException) { return null }
+            if (!pin.matches(Regex("[0-9a-f]{64}"))) return null
+            return OfflineTransitRoute(TransitGenerationStore(File(files,"transit-local-store")),pin)
+        }
+    }
+}

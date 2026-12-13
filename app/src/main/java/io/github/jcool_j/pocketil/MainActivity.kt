@@ -55,6 +55,14 @@ import io.github.jcool_j.pocketil.ui.iconView
 import io.github.jcool_j.pocketil.ui.mapControlButton
 import io.github.jcool_j.pocketil.ui.rounded
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import io.github.jcool_j.pocketil.transit.OfflineTransitRoute
+import io.github.jcool_j.pocketil.transit.TransitCoordinate
+import io.github.jcool_j.pocketil.ui.route.TransitRoutePresentation
+import java.time.Instant
 import org.maplibre.android.MapLibre
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapView
@@ -107,6 +115,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var placeCard: PlaceBottomSheet
     private lateinit var dataManager: DataManager
     private lateinit var routingManager: RoutingManager
+    private var transitJob: Job? = null
+    private var transitRouteShowing = false
     private var routeRequestId = 0
     private var routeDestination: Place? = null
     private var displayedRoute: RoutingManager.Route? = null
@@ -500,6 +510,9 @@ class MainActivity : ComponentActivity() {
         routingManager = RoutingManager(filesDir, lifecycleScope)
         routePanel.onDismiss = {
             routeRequestId++
+            transitJob?.cancel()
+            if (transitRouteShowing) clearRoute()
+            transitRouteShowing = false
             routeDestination = null
             updateChrome()
             displayedRoute?.let { frameRouteOnMap(it.points) }
@@ -513,6 +526,12 @@ class MainActivity : ComponentActivity() {
             openOfflineData()
         }
         placeCard.onRouteTo = ::onRouteToPlace
+        // The ordinary route UI can be validated locally with a separately
+        // pinned private pack. Release builds expose no unready option.
+        val debuggable = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+        OfflineTransitRoute.forLocalDebug(filesDir,debuggable)?.let { engine ->
+            placeCard.onTransitRouteTo = { place -> onTransitRouteToPlace(place,engine) }
+        }
         // Save pill on the place sheet toggles the שמורים store.
         placeCard.isSaved = { p -> savedStore.contains(p.id) }
         placeCard.onSaveToggle = { p ->
@@ -757,6 +776,8 @@ class MainActivity : ComponentActivity() {
     // ---- In-app routing (nav/) -----------------------------------------------
 
     private fun onRouteToPlace(place: Place) {
+        transitJob?.cancel()
+        transitRouteShowing = false
         val requestId = ++routeRequestId
         routeDestination = place
         placeCard.hide()
@@ -784,6 +805,43 @@ class MainActivity : ComponentActivity() {
             mapController.showRoute(route.points)
             routePanel.show(RouteUiState.Ready(place.name, route.durationText, route.distanceText, route.instructions))
             frameRouteOnMap(route.points)
+        }
+    }
+
+    private fun onTransitRouteToPlace(place: Place, engine: OfflineTransitRoute) {
+        transitJob?.cancel()
+        val requestId = ++routeRequestId
+        transitRouteShowing = true
+        routeDestination = null
+        placeCard.hide()
+        clearRoute()
+        val from = locationController.deviceLocation.takeIf { locationController.hasPermission }
+        if (from == null) {
+            routePanel.showTransit(place.name, TransitRoutePresentation("המיקום לא זמין",null,emptyList()))
+            updateChrome()
+            return
+        }
+        routePanel.showTransit(place.name, TransitRoutePresentation("מחפש מסלול תחבורה ציבורית…",null,emptyList()))
+        updateChrome()
+        transitJob = lifecycleScope.launch {
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    val context = coroutineContext
+                    engine.plan(TransitCoordinate(from.latitude,from.longitude),TransitCoordinate(place.lat,place.lon),Instant.now(),context::ensureActive)
+                }
+            } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                null
+            }
+            if (requestId != routeRequestId || !routePanel.isShowing) return@launch
+            if (result == null) {
+                routePanel.showTransit(place.name,TransitRoutePresentation("נתוני תחבורה אופליין אינם זמינים",null,emptyList()))
+                return@launch
+            }
+            mapController.showTransitRoute(result.map)
+            routePanel.showTransit(place.name,result.panel,result.map.legend())
+            frameRouteOnMap((result.map.rides+result.map.walks).flatten().map { LatLng(it.lat,it.lon) })
         }
     }
 

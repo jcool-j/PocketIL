@@ -53,6 +53,11 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
     var onDismissed: (() -> Unit)? = null
     var onStateChanged: ((State) -> Unit)? = null
     var onRouteTo: ((Place) -> Unit)? = null
+    var onTransitRouteTo: ((Place) -> Unit)? = null
+        set(value) {
+            field = value
+            if (::transitButton.isInitialized) transitButton.visibility = if (value == null) View.GONE else View.VISIBLE
+        }
     var isSaved: ((Place) -> Boolean)? = null
     var onSaveToggle: ((Place) -> Boolean)? = null
 
@@ -68,6 +73,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
     private lateinit var subtitle: TextView
     private lateinit var actions: LinearLayout
     private lateinit var routeButton: TextView
+    private lateinit var transitButton: TextView
     private lateinit var saveButton: TextView
     private lateinit var shareButton: TextView
     private lateinit var callButton: TextView
@@ -130,6 +136,9 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         routeButton = action("מסלול", R.drawable.ic_route_24, true, "חישוב מסלול אופליין") {
             onRouteTo?.invoke(it)
         }
+        transitButton = action("תחבורה ציבורית", R.drawable.ic_route_24, false, "חישוב מסלול תחבורה ציבורית אופליין") {
+            onTransitRouteTo?.invoke(it)
+        }.apply { visibility = if (onTransitRouteTo != null) View.VISIBLE else View.GONE }
         val external = action("ניווט חיצוני", R.drawable.ic_navigation_24, false, "פתיחת היעד באפליקציית ניווט חיצונית") {
             val p = it
             openIntent(Intent(Intent.ACTION_VIEW,
@@ -150,6 +159,9 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         actions.addView(actionRow(shareButton, View(context).apply {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            topMargin = context.dp(8)
+        })
+        actions.addView(transitButton, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             topMargin = context.dp(8)
         })
         body.addView(actions)

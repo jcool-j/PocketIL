@@ -25,6 +25,36 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [33], qualifiers = "iw-rIL-ldrtl-w320dp-h640dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PlaceActionsTest {
+    @Test fun transitIsHiddenUntilEnabledAndDoesNotReplaceTheCarAction() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val ctx = controller.get()
+            val sheet = PlaceBottomSheet(ctx,Fonts(ctx.assets))
+            val card = sheet.buildView()
+            ctx.setContentView(card)
+            val place = Place(1,"יעד בדיקה","cafe","ספריה",null,null,null,32.0,34.0,100.0)
+            var car: Place? = null
+            var transit: Place? = null
+            sheet.onRouteTo = { car = it }
+            sheet.showPlace(place)
+            fun button(view: View,text: String): TextView? = when (view) {
+                is TextView -> view.takeIf { it.text.toString() == text }
+                is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { button(view.getChildAt(it),text) }
+                else -> null
+            }
+            val publicTransit = checkNotNull(button(card,"תחבורה ציבורית"))
+            assertEquals(View.GONE,publicTransit.visibility)
+            sheet.onTransitRouteTo = { transit = it }
+            assertEquals(View.VISIBLE,publicTransit.visibility)
+            publicTransit.performClick()
+            assertEquals(place,transit)
+            assertNull(car)
+            checkNotNull(button(card,"מסלול")).performClick()
+            assertEquals(place,car)
+            sheet.onTransitRouteTo = null
+            assertEquals(View.GONE,publicTransit.visibility)
+        }
+    }
+
     @Test fun routeAndExternalNavigationHaveDistinctReadableLabels() {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val context = controller.get()

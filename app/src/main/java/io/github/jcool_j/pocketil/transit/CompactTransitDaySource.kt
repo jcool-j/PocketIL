@@ -112,6 +112,13 @@ internal class CompactTransitDaySource(
         result
     }
 
+    fun stopLabel(id: Int): String? = open(file).use { db ->
+        db.prepare("SELECT label FROM stops WHERE id=?").use {
+            it.bindLong(1,id.toLong())
+            if (it.step() && !it.isNull(0)) it.getText(0).takeIf(String::isNotBlank) else null
+        }
+    }
+
     fun stopCoordinate(id: Int): TransitCoordinate? = open(file).use { db ->
         db.prepare("SELECT lat,lon FROM stops WHERE id=?").use {
             it.bindLong(1,id.toLong())
