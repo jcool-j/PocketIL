@@ -1,0 +1,77 @@
+package io.github.jcool_j.pocketil.transit
+
+import android.database.sqlite.SQLiteDatabase
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.SQLiteStatement
+import java.io.File
+import java.lang.reflect.Proxy
+import java.time.LocalDate
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.rules.TemporaryFolder
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.SQLiteMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
+@SQLiteMode(SQLiteMode.Mode.NATIVE)
+class CompactTransitDayTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    @Test fun compactSyntheticDbLazyWindowAndSelectedRideFare() {
+        fun copy(name: String) = File(tmp.root, name).also { file ->
+            requireNotNull(javaClass.getResourceAsStream("/staged-transit/$name")).use { input ->
+                file.outputStream().use { input.copyTo(it) }
+            }
+        }
+        val first = LocalDate.of(2026, 12, 13)
+        val second = first.plusDays(1)
+        val last = first.plusDays(4)
+        var opens = 0
+        val source = CompactTransitDaySource(copy("compact.synthetic.sqlite"), first, last, 2,
+            Array<List<TransitWalkEdge>>(2) { emptyList() }) { opens++; androidDb(it) }
+        val planner = TransitPlanner(source)
+        val clock = TransitQueryClock(first, last)
+        val access = listOf(TransitAccess(0, 0)); val end = listOf(TransitAccess(1, 0))
+        assertEquals(0, opens)
+        assertEquals(TransitPlanResult.ScheduleUnavailable,
+            planner.plan(clock.origin(last.plusDays(1)).toInstant(), 3600, access, end))
+        assertEquals(0, opens)
+        assertTrue(source.patternsInWindow(first, 700, 1000) {}.isEmpty())
+        val route = planner.plan(clock.origin(second).toInstant(), 3600, access, end) as TransitPlanResult.Found
+        assertEquals(300, route.itinerary.arrival)
+        val fare = copy("fares.synthetic.pifr")
+        assertEquals(TransitStandardFare(850, "ILS"), source.pricesFor(route.itinerary, fare).single().publishedStandardFare)
+        CompactFareIndex.open(fare).use {
+            assertNull(it.publishedPrice(99, 1, 9_950_052, 1489))
+            assertEquals(TransitStandardFare(850, "ILS"), it.publishedPrice(12, 1, 1489, 9_950_052))
+            assertNull(it.publishedPrice(12, 2, 1489, 9_950_052))
+        }
+    }
+
+    private fun androidDb(file: File): SQLiteConnection {
+        val db = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY)
+        return object : SQLiteConnection {
+            override fun close() = db.close()
+            override fun prepare(sql: String): SQLiteStatement {
+                val args = sortedMapOf<Int, String>(); var row: android.database.Cursor? = null
+                return Proxy.newProxyInstance(SQLiteStatement::class.java.classLoader, arrayOf(SQLiteStatement::class.java)) { _, method, values ->
+                    val index = values?.getOrNull(0) as? Int ?: 0
+                    when (method.name) {
+                        "close" -> row?.close()
+                        "bindText", "bindLong" -> args[index] = values[1].toString()
+                        "step" -> (row ?: db.rawQuery(sql, args.values.toTypedArray()).also { row = it }).moveToNext()
+                        "getLong" -> row!!.getLong(index)
+                        "getText" -> row!!.getString(index)
+                        "getBlob" -> row!!.getBlob(index)
+                        "isNull" -> row!!.isNull(index)
+                        else -> error("Unexpected statement call ${method.name}")
+                    }
+                } as SQLiteStatement
+            }
+        }
+    }
+}

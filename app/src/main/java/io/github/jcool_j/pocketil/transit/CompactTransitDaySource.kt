@@ -1,0 +1,120 @@
+package io.github.jcool_j.pocketil.transit
+
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.driver.bundled.SQLITE_OPEN_READONLY
+import java.io.File
+import java.nio.ByteBuffer
+import java.time.LocalDate
+
+/** Private compact-pack reader. Construction does not open SQLite or touch
+ * the fare index. Query lazily, on a worker thread with a verified pack handle. */
+internal class CompactTransitDaySource(
+    private val file: File,
+    override val first: LocalDate,
+    override val last: LocalDate,
+    override val stopCount: Int,
+    override val transfers: Array<List<TransitWalkEdge>>,
+    private val open: (File) -> SQLiteConnection = { BundledSQLiteDriver().open(it.path, SQLITE_OPEN_READONLY) },
+) : TransitDaySource {
+    override val maxServiceSeconds = 259_199
+
+    override fun patternsForActiveDate(date: LocalDate): List<TransitPattern> =
+        patternsInWindow(date, 0, maxServiceSeconds + 1) {}
+
+    override fun patternsInWindow(date: LocalDate, start: Int, end: Int, checkActive: () -> Unit): List<TransitPattern> {
+        require(date in first..last)
+        if (start >= end || end <= 0 || start > maxServiceSeconds) return emptyList()
+        return open(file).use { db ->
+            db.prepare("SELECT publication_eligible,version FROM status").use {
+                require(it.step() && it.getLong(0) == 0L && it.getLong(1) == 2L && !it.step())
+            }
+            db.prepare("SELECT first,last FROM coverage").use {
+                require(it.step() && it.getText(0) == first.toString() && it.getText(1) == last.toString() && !it.step())
+            }
+            val patterns = HashMap<Int, LoadedPattern>()
+            var decodedStops = 0
+            var rows = 0
+            db.prepare("""SELECT t.id,t.shape,t.pattern,t.times,p.count,p.stops,p.flags
+                FROM date_service d JOIN trips t ON t.service=d.service JOIN patterns p ON p.id=t.pattern
+                WHERE d.day=? AND t.first_departure < ? AND t.last_arrival >= ?""").use { cursor ->
+                cursor.bindText(1, date.toString())
+                cursor.bindLong(2, end.toLong()); cursor.bindLong(3, start.toLong())
+                while (cursor.step()) {
+                    if (rows++ % 128 == 0) checkActive()
+                    val patternId = cursor.getLong(2).toInt()
+                    val pattern = patterns.getOrPut(patternId) {
+                        val count = cursor.getLong(4).toInt()
+                        require(count in 2..1024)
+                        val packedStops = cursor.getBlob(5)
+                        val flagBytes = cursor.getBlob(6)
+                        require(packedStops.size == count * 4 && flagBytes.size == count)
+                        val buffer = ByteBuffer.wrap(packedStops)
+                        LoadedPattern(IntArray(count) { buffer.int.also { require(it in 0 until stopCount) } },
+                            BooleanArray(count) { require(flagBytes[it] in 0..3); flagBytes[it].toInt() and 1 != 0 },
+                            BooleanArray(count) { flagBytes[it].toInt() and 2 != 0 })
+                    }
+                    decodedStops += pattern.stops.size
+                    require(decodedStops <= MAX_DECODED_STOPS) { "Transit window exceeds private memory budget" }
+                    val payload = cursor.getBlob(3)
+                    require(payload.size in (pattern.stops.size * 2)..(pattern.stops.size * 6))
+                    var position = 0
+                    fun delta(): Int {
+                        var v = 0
+                        for (shift in 0..14 step 7) {
+                            require(position < payload.size)
+                            val b = payload[position++].toInt() and 255
+                            v = v or ((b and 127) shl shift)
+                            if (b < 128) return v
+                        }
+                        error("Invalid compact timetable delta")
+                    }
+                    var time = 0
+                    val arrivals = IntArray(pattern.stops.size)
+                    val departures = IntArray(pattern.stops.size)
+                    for (i in pattern.stops.indices) {
+                        time += delta(); arrivals[i] = time
+                        time += delta(); departures[i] = time
+                        require(time <= maxServiceSeconds)
+                    }
+                    require(position == payload.size)
+                    val trip = cursor.getLong(0).toInt()
+                    val shape = if (cursor.isNull(1)) -1 else cursor.getLong(1).toInt()
+                    require(trip >= 0 && shape >= -1)
+                    pattern.trips.add(TransitTrip(trip, shape, arrivals, departures, pattern.boards, pattern.alights))
+                }
+            }
+            patterns.toSortedMap().values.map { TransitPattern(it.stops, it.trips) }
+        }
+    }
+
+    /** Load fare metadata only once a path exists. The caller opens the fare
+     * index lazily; do not touch it for an expired or empty route result. */
+    fun pricesFor(itinerary: TransitItinerary, fareFile: File): List<TransitFareLookup.PricedRide> {
+        val rides = itinerary.legs.filterIsInstance<TransitLeg.Ride>()
+        if (rides.isEmpty()) return emptyList()
+        return open(file).use { db ->
+            CompactFareIndex.open(fareFile).use { fares ->
+                rides.map { ride ->
+                    val price = db.prepare("""SELECT r.agency,r.id,a.zone,b.zone
+                        FROM trips t JOIN routes r ON t.route=r.id
+                        JOIN stops a ON a.id=? JOIN stops b ON b.id=? WHERE t.id=?""").use { q ->
+                        q.bindLong(1, ride.from.toLong()); q.bindLong(2, ride.to.toLong()); q.bindLong(3, ride.trip.toLong())
+                        if (!q.step()) null else {
+                            val agency = q.getText(0).toIntOrNull()
+                            val route = q.getText(1).toIntOrNull()
+                            val from = if (q.isNull(2)) null else q.getText(2).toIntOrNull()
+                            val to = if (q.isNull(3)) null else q.getText(3).toIntOrNull()
+                            if (agency == null || route == null) null else fares.publishedPrice(agency, route, from, to)
+                        }
+                    }
+                    TransitFareLookup.PricedRide(ride, price)
+                }
+            }
+        }
+    }
+
+    private class LoadedPattern(val stops: IntArray, val boards: BooleanArray, val alights: BooleanArray,
+                                val trips: MutableList<TransitTrip> = mutableListOf())
+    private companion object { const val MAX_DECODED_STOPS = 2_000_000 }
+}

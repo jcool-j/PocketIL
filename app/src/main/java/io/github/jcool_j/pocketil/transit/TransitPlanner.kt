@@ -13,6 +13,8 @@ internal interface TransitDaySource {
     val stopCount: Int
     val transfers: Array<List<TransitWalkEdge>>
     fun patternsForActiveDate(date: LocalDate): List<TransitPattern>
+    fun patternsInWindow(date: LocalDate, start: Int, end: Int, checkActive: () -> Unit): List<TransitPattern> =
+        patternsForActiveDate(date)
 }
 
 internal sealed interface TransitPlanResult {
@@ -46,7 +48,7 @@ internal class TransitPlanner(private val source: TransitDaySource, private val 
         for (date in dates) {
             checkActive()
             val offset = clock.elapsedSeconds(epoch, date, 0)
-            for (p in source.patternsForActiveDate(date)) {
+            for (p in source.patternsInWindow(date, start - offset, end - offset, checkActive)) {
                 checkActive()
                 val trips = p.trips.mapNotNull { t ->
                     if (t.departures.first() + offset >= end || t.arrivals.last() + offset < start) null

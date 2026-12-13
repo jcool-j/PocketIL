@@ -26,20 +26,21 @@ def build(src, target):
     with closing(sqlite3.connect(Path(src).resolve().as_uri()+'?mode=ro',uri=True)) as inp:
         if inp.execute('SELECT publication_eligible FROM source').fetchall() != [(0,)]:
             raise ValueError('only private staging input supported')
+        shapes={v:i for i,(v,) in enumerate(inp.execute('SELECT DISTINCT id FROM shapes ORDER BY id'))}
         stops={v:i for i,(v,) in enumerate(inp.execute('SELECT id FROM stops ORDER BY id'))}
         with tempfile.TemporaryDirectory(dir=target.parent,prefix='.compact-transit-') as tmp:
             part=Path(tmp)/'private.sqlite'
             with closing(sqlite3.connect(part)) as db:
                 db.executescript('''CREATE TABLE status(publication_eligible INTEGER CHECK(publication_eligible=0), version INTEGER);
-                    INSERT INTO status VALUES(0,1);
+                    INSERT INTO status VALUES(0,2);
                     CREATE TABLE coverage(first TEXT,last TEXT);
                     CREATE TABLE date_service(day TEXT,service TEXT,PRIMARY KEY(day,service)) WITHOUT ROWID;
                     CREATE TABLE patterns(id INTEGER PRIMARY KEY, count INTEGER, stops BLOB, flags BLOB);
-                    CREATE TABLE trips(id INTEGER PRIMARY KEY, source_id TEXT, service TEXT, route TEXT, shape TEXT, pattern INTEGER, times BLOB);
+                    CREATE TABLE trips(id INTEGER PRIMARY KEY, source_id TEXT, service TEXT, route TEXT, shape INTEGER, pattern INTEGER, first_departure INTEGER, last_arrival INTEGER, times BLOB);
                     CREATE TABLE stops(id INTEGER PRIMARY KEY, global_id TEXT, lat REAL, lon REAL, label TEXT, zone TEXT);
                     CREATE TABLE routes(id TEXT PRIMARY KEY, agency TEXT, label TEXT);
                     CREATE TABLE fares(id TEXT PRIMARY KEY, agency TEXT, minor INTEGER, currency TEXT);
-                    CREATE TABLE fare_rules(fare TEXT,route TEXT,origin TEXT,destination TEXT,contains_zone TEXT);
+
                 ''')
                 summary=inp.execute('SELECT min(day),max(day) FROM service_days').fetchone()
                 if None in summary or (date.fromisoformat(summary[1])-date.fromisoformat(summary[0])).days >= 100:
@@ -49,15 +50,16 @@ def build(src, target):
                 db.executemany('INSERT INTO stops VALUES(?,?,?,?,?,?)',((stops[i],i,a,o,n,z) for i,a,o,n,z in inp.execute('SELECT id,lat,lon,name,zone FROM stops ORDER BY id')))
                 db.executemany('INSERT INTO routes VALUES(?,?,?)',inp.execute('SELECT id,agency,label FROM routes'))
                 db.executemany('INSERT INTO fares VALUES(?,?,?,?)',inp.execute('SELECT id,agency,minor,currency FROM fares'))
-                db.executemany('INSERT INTO fare_rules VALUES(?,?,?,?,?)',inp.execute('SELECT fare,route,origin,destination,contains_zone FROM fare_rules'))
                 patterns={}
                 query='''SELECT t.id,t.service,t.route,t.direction,t.shape,s.stop,s.arrival,s.departure,s.pickup,s.dropoff
                     FROM stop_times s JOIN trips t on t.id=s.trip LEFT JOIN quarantine q on q.trip=t.id
                     WHERE q.trip IS NULL ORDER BY s.trip,s.seq'''
                 total=trip_count=0
                 for (tid,svc,route,direction,shape), group in groupby(inp.execute(query),lambda r:r[:5]):
-                    ids=[]; flags=bytearray(); times=bytearray(); prior=0
+                    ids=[]; flags=bytearray(); times=bytearray(); prior=0; first=last=None
                     for row in group:
+                        if first is None: first=row[7]
+                        last=row[6]
                         ids.append(stops[row[5]])
                         flags.append((1 if row[8]==0 else 0)|(2 if row[9]==0 else 0))
                         write_varint(times,row[6]-prior);write_varint(times,row[7]-row[6]);prior=row[7]
@@ -69,8 +71,8 @@ def build(src, target):
                     if pid is None:
                         pid=len(patterns);patterns[key]=pid
                         db.execute('INSERT INTO patterns VALUES(?,?,?,?)',(pid,len(ids),struct.pack(f'>{len(ids)}I',*ids),flags))
-                    db.execute('INSERT INTO trips VALUES(?,?,?,?,?,?,?)',(trip_count,tid,svc,route,shape or None,pid,times));trip_count+=1
-                db.executescript('CREATE INDEX trip_by_service ON trips(service); CREATE INDEX fare_route_direction ON fare_rules(route,origin,destination);')
+                    db.execute('INSERT INTO trips VALUES(?,?,?,?,?,?,?,?,?)',(trip_count,tid,svc,route,shapes[shape] if shape else None,pid,first,last,times));trip_count+=1
+                db.executescript('CREATE INDEX trip_by_service ON trips(service);')
                 db.commit()
                 if db.execute('PRAGMA integrity_check').fetchone()!=('ok',):raise ValueError('bad compact DB')
             import os

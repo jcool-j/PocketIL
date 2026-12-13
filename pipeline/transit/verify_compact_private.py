@@ -10,7 +10,7 @@ import sqlite3
 def count_day(db_path, requested):
     day=date.fromisoformat(requested).isoformat()
     with closing(sqlite3.connect(Path(db_path).resolve().as_uri()+'?mode=ro',uri=True)) as db:
-        if db.execute('SELECT publication_eligible,version FROM status').fetchall()!=[(0,1)]:
+        if db.execute('SELECT publication_eligible,version FROM status').fetchall()!=[(0,2)]:
             raise ValueError('unexpected private schema')
         first,last=db.execute('SELECT first,last FROM coverage').fetchone()
         if not first <= day <= last:
