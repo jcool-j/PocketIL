@@ -15,17 +15,19 @@ internal class PackedTransitDaySource(
     override val maxServiceSeconds: Int,
     override val stopCount: Int,
     override val transfers: Array<List<TransitWalkEdge>>,
+    private val manifest: TransitDayManifest,
 ) : TransitDaySource {
     init {
         require(first <= last && maxServiceSeconds in 0..259_199 && stopCount in 1..100_000)
-        require(transfers.size == stopCount)
+        require(transfers.size == stopCount && manifest.first == first && manifest.last == last)
     }
 
     override fun patternsForActiveDate(date: LocalDate): List<TransitPattern> {
         require(date in first..last)
         val payload = File(root, "day-${date.toEpochDay()}.bin")
         require(payload.isFile && payload.length() in 16..MAX_DAY_BYTES) { "Missing or oversized timetable day" }
-        return DataInputStream(BufferedInputStream(payload.inputStream())).use { src ->
+        return manifest.digest(date).readVerified(payload) { stream ->
+            val src = DataInputStream(BufferedInputStream(stream))
             require(src.readInt() == MAGIC && src.readInt() == SCHEMA && src.readInt().toLong() == date.toEpochDay()) {
                 "Wrong timetable day or schema"
             }

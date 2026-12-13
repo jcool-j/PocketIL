@@ -11,8 +11,13 @@ import org.junit.rules.TemporaryFolder
 class PackedTransitDayTest {
     @get:Rule val tmp = TemporaryFolder()
     private val day = LocalDate.of(2026, 12, 13)
-    private fun source() = PackedTransitDaySource(tmp.root, day, day.plusDays(1), 100_000, 2,
-        Array<List<TransitWalkEdge>>(2) { emptyList() })
+    private fun source(digest: TransitDayDigest) = PackedTransitDaySource(tmp.root, day, day, 100_000, 2,
+        Array<List<TransitWalkEdge>>(2) { emptyList() }, TransitDayManifest(day, day, mapOf(day to digest)))
+
+    private fun digest(payload: File): TransitDayDigest {
+        val fileHash = java.security.MessageDigest.getInstance("SHA-256").digest(payload.readBytes())
+        return TransitDayDigest(payload.length(), fileHash.joinToString("") { "%02x".format(it) })
+    }
 
     private fun payload(dateCode: Int = day.toEpochDay().toInt(), size: Int = 1, lastArrival: Int = 1000,
                         flags: Int = 2, trailing: Boolean = false): File {
@@ -28,11 +33,11 @@ class PackedTransitDayTest {
     }
 
     @Test fun readSelectedDayAndRouteItsSyntheticTrip() {
-        val source = source()
         val name = "day-${day.toEpochDay()}.bin"
         requireNotNull(javaClass.getResourceAsStream("/$name")).use { stream ->
             File(tmp.root, name).outputStream().use { stream.copyTo(it) }
         }
+        val source = source(digest(File(tmp.root, name)))
         val trip = source.patternsForActiveDate(day).single().trips.single()
         assertEquals(472, trip.id)
         assertEquals(80, trip.shapeId)
@@ -43,10 +48,11 @@ class PackedTransitDayTest {
     }
 
     @Test fun rejectWrongDayTruncationHugeCountsInvalidTimesAndFlags() {
-        val s = source()
         fun reject(write: () -> Unit) {
             write()
-            assertThrows(IllegalArgumentException::class.java) { s.patternsForActiveDate(day) }
+            assertThrows(IllegalArgumentException::class.java) {
+                source(digest(File(tmp.root, "day-${day.toEpochDay()}.bin"))).patternsForActiveDate(day)
+            }
         }
         reject { payload(dateCode = 0) }
         reject { payload(size = Int.MAX_VALUE) }
@@ -54,6 +60,12 @@ class PackedTransitDayTest {
         reject { payload(flags = 8) }
         reject { payload(trailing = true) }
         reject { payload().writeBytes(ByteArray(20)) }
-        assertThrows(IllegalArgumentException::class.java) { s.patternsForActiveDate(day.plusDays(1)) }
+        val clean = payload()
+        val expected = digest(clean)
+        val changed = clean.readBytes()
+        changed[39] = 81 // Valid alternate shape ID, same length, wrong digest.
+        clean.writeBytes(changed)
+        assertThrows(IllegalArgumentException::class.java) { source(expected).patternsForActiveDate(day) }
+        assertThrows(IllegalArgumentException::class.java) { source(expected).patternsForActiveDate(day.plusDays(1)) }
     }
 }
