@@ -165,6 +165,8 @@ def main():
             verify_main()
             promote(moves, rename, verify, move_tag,
                     lambda: write_notes(f'versionName={version} (build {sha[:7]}). '
+                                        'להתקנה בחרו באחד משלושת קובצי release.apk החתומים. '
+                                        'קובצי debug ו-unsigned שנותרו כאן הם מגרסאות קודמות. '
                                         'נתוני האופליין מופצים בגרסאות data-*.'),
                     lambda: write_notes(old_body))
         except BaseException:
