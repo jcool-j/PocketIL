@@ -25,7 +25,10 @@ internal class TransitQueryClock(private val coverageStart: LocalDate, private v
     fun serviceDates(date: LocalDate, maxServiceSeconds: Int): List<LocalDate> {
         require(maxServiceSeconds in 0..259_199)
         if (!covers(date)) return emptyList()
-        return (0..maxServiceSeconds / 86_400).map { date.minusDays(it.toLong()) }.filter(::covers)
+        val earliest = date.atStartOfDay(zone).toInstant()
+        return (0..3).map { date.minusDays(it.toLong()) }.filter { service ->
+            covers(service) && (service == date || !origin(service).toInstant().plusSeconds(maxServiceSeconds.toLong()).isBefore(earliest))
+        }
     }
 
     fun elapsedSeconds(epoch: ZonedDateTime, date: LocalDate, offset: Int): Int {

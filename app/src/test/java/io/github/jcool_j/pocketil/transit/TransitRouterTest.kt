@@ -108,6 +108,33 @@ class TransitRouterTest {
         }
     }
 
+    @Test fun plannerOnlyLoadsActiveServiceDatesAndDoesNotRoutePastCoverage() {
+        val date = LocalDate.of(2026, 12, 13)
+        val clock = TransitQueryClock(date, date.plusDays(1))
+        val loaded = mutableListOf<LocalDate>()
+        val source = object : TransitDaySource {
+            override val first = date
+            override val last = date.plusDays(1)
+            override val maxServiceSeconds = 90_000
+            override val stopCount = 2
+            override val transfers = Array<List<TransitWalkEdge>>(2) { emptyList() }
+            override fun patternsForActiveDate(dateToLoad: LocalDate): List<TransitPattern> {
+                loaded.add(dateToLoad)
+                return if (dateToLoad == date) listOf(TransitPattern(intArrayOf(0, 1),
+                    listOf(trip(7, intArrayOf(86_700, 87_000))))) else emptyList()
+            }
+        }
+        val planner = TransitPlanner(source)
+        val access = listOf(TransitAccess(0, 0))
+        val egress = listOf(TransitAccess(1, 0))
+        val night = planner.plan(clock.origin(date.plusDays(1)).toInstant(), 3600, access, egress)
+        assertEquals(600, (night as TransitPlanResult.Found).itinerary.arrival)
+        assertEquals(listOf(date.plusDays(1), date), loaded)
+        val expired = planner.plan(clock.origin(date.plusDays(2)).toInstant(), 3600, access, egress)
+        assertEquals(TransitPlanResult.ScheduleUnavailable, expired)
+        assertEquals(2, loaded.size)
+    }
+
     @Test fun fareNeverGuessesMissingOrAmbiguousRules() {
         val a = TransitStandardFare(800, "ILS")
         val b = TransitStandardFare(1400, "ILS")
