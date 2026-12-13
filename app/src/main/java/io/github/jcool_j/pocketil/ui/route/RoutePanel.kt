@@ -124,6 +124,24 @@ class RoutePanel(private val context: Context, private val fonts: Fonts) {
         root.visibility = View.VISIBLE
     }
 
+    /** Keep warnings before leg details in the same scroll and reading order. */
+    internal fun showTransit(name: String, render: TransitRoutePresentation) {
+        buildView()
+        destination.text = "יעד: \u2068$name\u2069"
+        title.text = render.header
+        content.removeAllViews()
+        render.warning?.let { warning ->
+            content.addView(label(warning, 16f, Palette.textPrimary, strong = true).apply {
+                setPaddingRelative(context.dp(10), context.dp(10), context.dp(10), context.dp(10))
+                background = context.rounded(Palette.activeBlueBg, 12f)
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            })
+        }
+        render.lines.forEach { content.addView(label(it, 15f), topMargin(8)) }
+        scroll.scrollTo(0, 0)
+        root.visibility = View.VISIBLE
+    }
+
     /** Closing hides the panel only. Clearing the map line is a separate action. */
     fun dismiss() {
         if (!isShowing) return

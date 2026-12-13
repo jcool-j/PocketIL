@@ -8,6 +8,9 @@ import android.util.Log
 import android.view.Gravity
 import android.widget.TextView
 import java.io.File
+import io.github.jcool_j.pocketil.ui.route.RoutePanel
+import io.github.jcool_j.pocketil.ui.route.TransitRoutePresentation
+import io.github.jcool_j.pocketil.ui.Fonts
 import java.time.LocalDate
 
 /** Local-only synthetic fixture screen. Release variants do not contain it. */
@@ -45,7 +48,15 @@ class TransitProbeActivity : Activity() {
                 val observed = SystemClock.elapsedRealtime() - ms
                 val end = Debug.getPss()
                 Log.i("PocketILTransitProbe", "SYNTHETIC_OK covered_arrival_seconds=300 fare_minor_ils=850 stale_estimate=true no_historical_pattern=true elapsed_ms=$observed pss_before_kib=$base pss_after_kib=$end")
-                runOnUiThread { text.text = "PocketIL transit · synthetic fixture\n\nPublished schedule: 00:01 → 00:05\nOne ride · ₪8.50 published standard fare\n\nEstimated after expiry: ~00:01 → ~00:05\nData expired ${estimated.coverageEnd}. Times may be wrong or outdated.\nHistorical schedule: $first. Fare not verified.\nNo estimate when no usual schedule is available.\n\nPrivate test, not real service" }
+                val presentation = TransitRoutePresentation.from(estimated, { if (it == 0) "תחנת בדיקה א" else "תחנת בדיקה ב" }) {
+                    error("Estimated presentation must not request fares")
+                }
+                runOnUiThread {
+                    val panel = RoutePanel(this, Fonts(assets))
+                    setContentView(panel.buildView())
+                    panel.showTransit("יעד סינתטי לבדיקה", presentation)
+                }
+
             } catch (t: Throwable) {
                 Log.e("PocketILTransitProbe", "SYNTHETIC_FAILED", t)
                 runOnUiThread { text.text = "Synthetic transit probe failed" }

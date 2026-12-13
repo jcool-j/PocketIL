@@ -25,10 +25,10 @@ class TransitProbeInstrumentation : Instrumentation() {
             var summary = ""
             while (SystemClock.elapsedRealtime() < deadline) {
                 runOnMainSync { summary = visibleText(activity.window.decorView) }
-                if ("Fare not verified" in summary || "probe failed" in summary) break
+                if ("התעריף לא מאומת" in summary || "probe failed" in summary) break
                 SystemClock.sleep(200)
             }
-            check(listOf("00:01 → 00:05", "₪8.50", "Fare not verified", "Private test, not real service")
+            check(listOf("בערך 00:01 עד 00:05", "תוקף הנתונים הסתיים ב־2026-12-17", "התעריף לא מאומת", "יעד סינתטי לבדיקה")
                 .all { it in summary }) { "Unexpected synthetic probe screen" }
             result.putString("stream", "\nTRANSIT_PROBE_OK: overnight route, exact fare, estimated after expiry, private synthetic fixture\n")
             finish(Activity.RESULT_OK, result)
