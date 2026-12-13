@@ -1,0 +1,68 @@
+name: PocketIL offline cold start QA
+on:
+  push:
+    branches: [qa/pocketil-offline-startup]
+    paths:
+      - '.github/workflows/offline-startup-qa.yml'
+      - 'ci/offline-startup/**'
+permissions:
+  contents: read
+concurrency:
+  group: pocketil-offline-startup
+  cancel-in-progress: false
+jobs:
+  offline-cold-start:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qa/pocketil-offline-startup'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          gradle-version: '8.10.2'
+          cache-disabled: true
+      - name: Build checked-out app with only a QA ABI adjustment
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          mkdir startup-evidence
+          git rev-parse HEAD | tee startup-evidence/qa-head.txt
+          git rev-parse HEAD^ | tee startup-evidence/source-commit.txt
+          git diff --exit-code HEAD^ HEAD -- app build.gradle.kts settings.gradle.kts gradle.properties
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('app/build.gradle.kts')
+          s = p.read_text()
+          assert s.count('    defaultConfig {') == 1 and s.count('            isEnable = true') == 1
+          p.write_text(s.replace('    defaultConfig {', '    defaultConfig {\n        ndk { abiFilters += "x86_64" }')
+                        .replace('            isEnable = true', '            isEnable = false'))
+          PY
+          git diff -- app/build.gradle.kts > startup-evidence/qa-abi-only.diff
+          gradle :app:assembleDebug --no-daemon
+          gradle --stop
+      - name: Start untouched production activity offline
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: '35'
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: '480'
+          disable-linux-hw-accel: 'false'
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -accel on
+          script: bash ci/offline-startup/cold-start.sh app/build/outputs/apk/debug/app-debug.apk startup-evidence
+      - name: Upload offline startup evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pocketil-offline-cold-start-evidence
+          path: startup-evidence/
+          if-no-files-found: warn
+          retention-days: 5
