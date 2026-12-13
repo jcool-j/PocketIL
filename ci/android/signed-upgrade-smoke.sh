@@ -98,7 +98,7 @@ launch() {
     fi
     echo "$label: PocketIL MainActivity foreground, process alive, no package crash"
 }
-check_version 12 0.5.3
+check_version 13 0.6.0
 grant_test_location
 launch old
 adb shell am force-stop "$pkg"
