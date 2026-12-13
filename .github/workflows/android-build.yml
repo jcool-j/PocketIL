@@ -49,6 +49,9 @@ jobs:
         run: python3 -m unittest discover -s ci/android -p 'test_publish_app_latest.py'
 
       - name: Unit tests
+        env:
+          # Robolectric resolves its SDK artifacts inside the test JVM.
+          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
         run: gradle :app:testDebugUnitTest --no-daemon
 
       - name: Upload unit-test reports
