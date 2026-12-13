@@ -21,6 +21,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import io.github.jcool_j.pocketil.R
 import io.github.jcool_j.pocketil.data.Place
+import io.github.jcool_j.pocketil.search.AddressCandidate
 import java.util.Locale
 
 /** The RTL panel below the search bar and category chips. */
@@ -29,7 +30,7 @@ class ResultsListView(
     private val list: LinearLayout,
     private val fonts: Fonts,
 ) {
-    enum class Content { NONE, SEARCH, CATEGORY, GENERIC, HISTORY, LOADING, MESSAGE }
+    enum class Content { NONE, SEARCH, CATEGORY, GENERIC, HISTORY, LOADING, MESSAGE, ON_MAP }
 
     var content: Content = Content.NONE
         private set
@@ -46,6 +47,9 @@ class ResultsListView(
     var onVisibilityChanged: ((Boolean) -> Unit)? = null
     /** Fired with the places whenever a non-empty result list is shown. */
     var onPlacesShown: ((List<Place>) -> Unit)? = null
+
+    var keepCamera: Boolean = false
+        private set
 
     private val ctx get() = list.context
     private val bidi = BidiFormatter.getInstance(true)
@@ -80,6 +84,42 @@ class ResultsListView(
 
     fun showCategoryResults(categoryLabel: String, places: List<Place>) =
         showPlaces(categoryLabel, places, Content.CATEGORY, categoryLabel)
+
+    internal fun showAddressChoices(addresses: List<AddressCandidate>, places: List<Place>, query: String,
+                                    onAddress: (AddressCandidate) -> Unit, onPlace: (Place) -> Unit) {
+        begin(Content.SEARCH)
+        keepCamera = true
+        list.addView(headerView("כתובות במאגר העסקים"))
+        addresses.forEach { address ->
+            list.addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                minimumHeight = ctx.dp(58)
+                gravity = Gravity.CENTER_VERTICAL
+                setPaddingRelative(ctx.dp(16), ctx.dp(8), ctx.dp(16), ctx.dp(8))
+                background = ctx.ripple()
+                isFocusable = true
+                if (Build.VERSION.SDK_INT >= 28) isScreenReaderFocusable = true
+                setOnClickListener { onAddress(address) }
+                addView(label(bidi.unicodeWrap(address.label), 16f, prominent = true, maxLines = 2))
+                addView(label("מיקום משוער לפי מאגר העסקים", 13f))
+            })
+            list.addView(rowDivider())
+        }
+        if (places.isNotEmpty()) {
+            list.addView(headerView("עסקים ונקודות עניין"))
+            val emphasize = matchHighlighter(query)
+            places.forEachIndexed { i, place ->
+                if (i > 0) list.addView(rowDivider())
+                list.addView(placeRow(place, emphasize) { onPlace(place) })
+            }
+        }
+        finish()
+    }
+
+    internal fun showOnMap(header: String, places: List<Place>, categoryLabel: String? = null,
+                           query: String = "", onPlace: ((Place) -> Unit)? = null) {
+        showPlaces(header, places, Content.ON_MAP, categoryLabel, query, onPlace)
+    }
 
     fun showHistory(entries: List<String>) {
         if (entries.isEmpty()) {
@@ -135,6 +175,7 @@ class ResultsListView(
     fun hide() {
         val wasVisible = scroll.visibility == View.VISIBLE
         content = Content.NONE
+        keepCamera = false
         categoryLabel = null
         list.removeAllViews()
         scroll.visibility = View.GONE
@@ -147,6 +188,7 @@ class ResultsListView(
     ) {
         if (places.isEmpty()) { hide(); return }
         begin(tag, categoryLabel)
+        keepCamera = tag == Content.ON_MAP
         header?.let { list.addView(headerView(it)) }
         val emphasize = matchHighlighter(query)
         places.forEachIndexed { i, place ->
@@ -251,6 +293,7 @@ class ResultsListView(
 
     private fun begin(tag: Content, category: String? = null) {
         content = tag
+        keepCamera = false
         categoryLabel = category
         list.removeAllViews()
         scroll.scrollTo(0, 0)
@@ -269,7 +312,11 @@ class ResultsListView(
         val parent = scroll.parent as? View ?: return
         val top = (scroll.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.topMargin ?: 0
         val available = (parent.height - top).coerceAtLeast(0)
-        val cap = minOf(parent.height / 2, available)
+        // Leave the center of the map visible when the result has a fixed
+        // camera target or must keep the exact viewport from the user's tap.
+        val room = if (content == Content.ON_MAP) (parent.height / 2 - top - ctx.dp(16))
+            .coerceAtLeast(ctx.dp(84)) else parent.height / 2
+        val cap = minOf(room, available)
         if (cap <= 0) return
         val height = if (list.height > cap) cap else WRAP_CONTENT
         if (scroll.layoutParams.height != height) scroll.layoutParams = scroll.layoutParams.apply { this.height = height }

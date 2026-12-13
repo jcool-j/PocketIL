@@ -1,10 +1,13 @@
 package io.github.jcool_j.pocketil.map
 
 import android.content.Context
+import android.graphics.PointF
+import android.graphics.Rect
 import android.view.MotionEvent
 import android.widget.Toast
 import io.github.jcool_j.pocketil.data.DirectoryDb
 import io.github.jcool_j.pocketil.data.Place
+import io.github.jcool_j.pocketil.data.VisibleMapArea
 import io.github.jcool_j.pocketil.location.LocationController
 import io.github.jcool_j.pocketil.ui.dp
 import kotlinx.coroutines.CoroutineScope
@@ -49,6 +52,38 @@ class MapController(
     /** Businesses around a tapped point, for the results list. */
     var onAreaResults: ((String, List<Place>) -> Unit)? = null
 
+    internal var onViewportMoving: (() -> Unit)? = null
+    internal var onViewportChangedByGesture: (() -> Unit)? = null
+    private var gestureMove = false
+
+    /** The unobscured map rectangle, projected at the instant of the tap. */
+    internal fun visibleArea(insets: Rect): Pair<VisibleMapArea, LatLng>? {
+        val m = map ?: return null
+        val l = insets.left.toFloat()
+        val t = insets.top.toFloat()
+        val r = (mapView.width - insets.right).toFloat()
+        val b = (mapView.height - insets.bottom).toFloat()
+        if (r - l < 2 || b - t < 2) return null
+        val p = m.projection
+        val corners = listOf(PointF(l, t), PointF(r, t), PointF(r, b), PointF(l, b)).map {
+            val spot = p.fromScreenLocation(it)
+            VisibleMapArea.Point(spot.latitude, spot.longitude)
+        }
+        if (corners.any { !it.lat.isFinite() || !it.lon.isFinite() }) return null
+        val area = VisibleMapArea(corners)
+        val center = p.fromScreenLocation(PointF((l + r) / 2, (t + b) / 2))
+        return if (area.searchable && center.latitude.isFinite() && center.longitude.isFinite()) area to center else null
+    }
+
+    internal fun showAddressPoint(point: LatLng) {
+        tapJob?.cancel()
+        map?.let { markerManager.showAddress(it, point) }
+    }
+
+    internal fun clearAddressPoint() {
+        markerManager.clearAddress(map)
+    }
+
     private var markerJob: Job? = null
     private var tapJob: Job? = null
 
@@ -76,7 +111,17 @@ class MapController(
             m.uiSettings.isCompassEnabled = true
             m.moveCamera(CameraUpdateFactory.newLatLngZoom(refPoint(), 7.0))
 
-            m.addOnCameraIdleListener { refreshMarkers(m) }
+            m.addOnCameraMoveStartedListener { reason ->
+                gestureMove = reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE
+                onViewportMoving?.invoke()
+            }
+            m.addOnCameraIdleListener {
+                refreshMarkers(m)
+                if (gestureMove) {
+                    gestureMove = false
+                    onViewportChangedByGesture?.invoke()
+                }
+            }
 
             // Marker sources/layers live inside the style: re-attach them
             // (with the last feature set) after every style load.
@@ -92,6 +137,7 @@ class MapController(
             // Business taps are resolved against the DB in onTap (nearest
             // place within 60 m), which matches the rendered marker points.
             m.addOnMapClickListener { point ->
+                gestureMove = false
                 onTap(point)
                 true
             }
@@ -108,6 +154,7 @@ class MapController(
                     override fun onDoubleTap(e: MotionEvent): Boolean {
                         if (DoubleTapZoom.shouldReset(m.cameraPosition.zoom)) {
                             swallow = true
+                            gestureMove = false
                             val a = DoubleTapZoom.FULL_AREA
                             m.animateCamera(CameraUpdateFactory.newLatLngBounds(
                                 LatLngBounds.from(a[2], a[3], a[0], a[1]), 0), 600)

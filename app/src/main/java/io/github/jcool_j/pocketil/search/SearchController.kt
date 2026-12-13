@@ -15,6 +15,7 @@ import io.github.jcool_j.pocketil.CrashReporter
 import io.github.jcool_j.pocketil.R
 import io.github.jcool_j.pocketil.data.DirectoryDb
 import io.github.jcool_j.pocketil.data.Place
+import io.github.jcool_j.pocketil.data.VisibleMapArea
 import io.github.jcool_j.pocketil.ui.CategoryChipsView
 import io.github.jcool_j.pocketil.ui.Palette
 import io.github.jcool_j.pocketil.ui.ResultsListView
@@ -41,6 +42,8 @@ class SearchController internal constructor(
     private sealed interface Request {
         data class Text(val query: String) : Request
         data class Category(val value: CategoryChipsView.Category) : Request
+        data class Address(val value: AddressCandidate) : Request
+        data class Area(val filter: Request?, val area: VisibleMapArea, val center: LatLng) : Request
     }
 
     private var activeRequest: Request? = null
@@ -50,6 +53,32 @@ class SearchController internal constructor(
     private var searchBox: EditText? = null
     private var clearButton: View? = null
     private var updatingText = false
+    private var mapFilter: Request? = null
+
+    internal var onAddressSelected: ((AddressCandidate) -> Unit)? = null
+    internal var onAreaActionVisibility: (() -> Unit)? = null
+    private var moved = false
+    internal val showingAddress get() = activeRequest is Request.Address
+    internal val canSearchArea get() = moved && repository.isOpen && searchBox?.hasFocus() != true
+
+    /** A pan hides results immediately but retains the last business filter. */
+    internal fun leavePanelForMap() {
+        cancelSearch()
+        hideKeyboard()
+        resultsView.hide()
+    }
+
+    internal fun onMapMoved(searchable: Boolean) {
+        moved = searchable
+        onAreaActionVisibility?.invoke()
+    }
+
+    internal fun searchArea(area: VisibleMapArea, center: LatLng) {
+        if (!area.searchable || !canSearchArea) return
+        hideKeyboard()
+        onMapMoved(false)
+        runSearch(Request.Area(mapFilter, area, center))
+    }
 
     /** Lets the shell swap the search bar's leading icon (magnifier <-> back
      * arrow, Google-style) when the box gains or loses focus. */
@@ -83,6 +112,7 @@ class SearchController internal constructor(
         }
         searchBox.setOnFocusChangeListener { _, focused ->
             onFocusChanged?.invoke(focused)
+            onAreaActionVisibility?.invoke()
             if (focused) resumeTextSearch()
         }
         // A tap must reopen history/results even when Back hid the IME but left focus in the box.
@@ -104,7 +134,7 @@ class SearchController internal constructor(
     /** Route category-chip taps here instead of launching a separate query in the activity. */
     fun selectCategory(category: CategoryChipsView.Category?) {
         if (category == null) {
-            if (activeRequest is Request.Category) dismiss()
+            if (mapFilter is Request.Category) dismiss()
             return
         }
         setText("")
@@ -119,6 +149,8 @@ class SearchController internal constructor(
     }
 
     fun dismiss() {
+        mapFilter = null
+        onMapMoved(false)
         cancelSearch()
         hideKeyboard()
         resultsView.hide()
@@ -130,6 +162,7 @@ class SearchController internal constructor(
     /** Data finished installing or was replaced. Retry only if a search still owns the panel. */
     fun refreshActiveRequest() {
         activeRequest?.let { runSearch(it) }
+        onAreaActionVisibility?.invoke()
     }
 
     private fun resumeTextSearch() = showTextSearch(searchBox?.text?.toString().orEmpty())
@@ -140,6 +173,8 @@ class SearchController internal constructor(
             query.isEmpty() -> showHistory()
             query.length < MIN_LENGTH -> {
                 cancelSearch()
+                mapFilter = null
+                onMapMoved(false)
                 resultsView.showMessage(TOO_SHORT)
             }
             else -> runSearch(Request.Text(query), if (debounce) DEBOUNCE_MS else 0L)
@@ -159,7 +194,10 @@ class SearchController internal constructor(
     private fun runSearch(request: Request, debounce: Long = 0L) {
         cancelSearch()
         activeRequest = request
-        val category = (request as? Request.Category)?.value
+        if (request !is Request.Area) onMapMoved(false)
+        if (request is Request.Text || request is Request.Category) mapFilter = request
+        val area = request as? Request.Area
+        val category = ((area?.filter ?: request) as? Request.Category)?.value
         val categoryLabel = category?.label
         if (!repository.isReady || !repository.isOpen) {
             val title = when {
@@ -171,14 +209,32 @@ class SearchController internal constructor(
             return
         }
         val id = requestId
-        val ref = refPoint()
+        val ref = area?.center ?: refPoint()
         resultsView.showLoading(categoryLabel)
         searchJob = scope.launch {
             if (debounce > 0) delay(debounce)
+            var addresses = emptyList<AddressCandidate>()
             val places = try {
                 when (request) {
-                    is Request.Text -> repository.search(request.query, ref.latitude, ref.longitude)
+                    is Request.Text -> {
+                        val businesses = repository.search(request.query, ref.latitude, ref.longitude)
+                        ensureActive()
+                        addresses = try {
+                            repository.addresses(request.query, ref.latitude, ref.longitude)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            // Address suggestions must not break ordinary business search.
+                            ensureActive()
+                            CrashReporter.logNonFatal("SearchController.addresses", e)
+                            emptyList()
+                        }
+                        businesses
+                    }
                     is Request.Category -> repository.byCategory(request.value.dbCategories, ref.latitude, ref.longitude)
+                    is Request.Address -> repository.nearAddress(request.value)
+                    is Request.Area -> repository.inArea(request.area, ref.latitude, ref.longitude,
+                        (request.filter as? Request.Text)?.query, category?.dbCategories.orEmpty())
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -193,17 +249,38 @@ class SearchController internal constructor(
             }
             ensureActive()
             if (id != requestId) return@launch
-            if (places.isEmpty()) {
-                if (category == null) {
-                    resultsView.showMessage("לא נמצאו תוצאות", "כדאי לבדוק את הכתיב או לנסות חיפוש קצר יותר.")
-                } else {
-                    resultsView.showMessage("לא נמצאו מקומות בקרבת נקודת החיפוש", categoryLabel = categoryLabel)
+            when (request) {
+                is Request.Address -> {
+                    val label = request.value.label + " (מיקום משוער)"
+                    if (places.isEmpty()) resultsView.showMessage(label, "לא נמצאו עסקים ליד הכתובת.")
+                    else resultsView.showOnMap("עסקים ליד $label", places)
                 }
-            } else when (request) {
-                is Request.Text -> resultsView.showSearchResults(places, request.query, ::pickTextResult)
-                is Request.Category -> resultsView.showCategoryResults(request.value.label, places)
+                is Request.Area -> {
+                    val text = (request.filter as? Request.Text)?.query.orEmpty()
+                    if (places.isEmpty()) resultsView.showMessage("לא נמצאו תוצאות באזור המוצג", "אפשר להזיז את המפה ולחפש שוב.", categoryLabel)
+                    else resultsView.showOnMap(categoryLabel?.let { "$it באזור המוצג" } ?: "תוצאות באזור המוצג",
+                        places, categoryLabel, text)
+                }
+                is Request.Text -> when {
+                    addresses.isNotEmpty() -> resultsView.showAddressChoices(addresses, places, request.query,
+                        { pickAddress(it, request) }, ::pickTextResult)
+                    places.isEmpty() -> resultsView.showMessage("לא נמצאו תוצאות", "כדאי לבדוק את הכתיב או לנסות חיפוש קצר יותר.")
+                    else -> resultsView.showSearchResults(places, request.query, ::pickTextResult)
+                }
+                is Request.Category -> if (places.isEmpty()) {
+                    resultsView.showMessage("לא נמצאו מקומות בקרבת נקודת החיפוש", categoryLabel = categoryLabel)
+                } else resultsView.showCategoryResults(request.value.label, places)
             }
         }
+    }
+
+    private fun pickAddress(address: AddressCandidate, request: Request.Text) {
+        if (activeRequest != request) return
+        history?.record(request.query)
+        mapFilter = null
+        hideKeyboard()
+        onAddressSelected?.invoke(address)
+        runSearch(Request.Address(address))
     }
 
     private fun pickTextResult(place: Place) {
@@ -222,6 +299,8 @@ class SearchController internal constructor(
 
     private fun showHistory() {
         cancelSearch()
+        mapFilter = null
+        onMapMoved(false)
         resultsView.showHistory(history?.entries().orEmpty())
     }
 

@@ -14,6 +14,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import io.github.jcool_j.pocketil.data.Place
+import io.github.jcool_j.pocketil.data.VisibleMapArea
+import io.github.jcool_j.pocketil.data.VisibleMapArea.Point
 import io.github.jcool_j.pocketil.ui.CategoryChipsView
 import io.github.jcool_j.pocketil.ui.Fonts
 import io.github.jcool_j.pocketil.ui.ResultsListView
@@ -236,6 +238,74 @@ class SearchUiTest {
         capture("pocketil-search-history-rtl")
     }
 
+    @Test fun addressClickUsesExplicitPointAndDoesNotFrameNearbyBusinessResults() {
+        val address = AddressCandidate("יפו", "12A", "ירושלים", 31.8, 35.2)
+        source.addresses = { listOf(address) }
+        var centered: AddressCandidate? = null
+        controller.onAddressSelected = { centered = it }
+        input.setText("יפו 12A ירושלים")
+        input.onEditorAction(EditorInfo.IME_ACTION_SEARCH)
+        assertEquals(ResultsListView.Content.SEARCH, result.content)
+        assertTrue(result.keepCamera)
+        val row = list.getChildAt(1) as LinearLayout
+        assertTrue((row.getChildAt(1) as TextView).text.contains("משוער"))
+        assertNull(centered)
+        row.performClick()
+        assertEquals(address, centered)
+        assertEquals(address, source.nearAddressCalls.single())
+        assertEquals(ResultsListView.Content.ON_MAP, result.content)
+        assertTrue(result.keepCamera)
+        assertFalse(input.hasFocus())
+    }
+
+    @Test fun areaActionRetainsCategoryAndCancelsLateViewportResults() {
+        val bounds = VisibleMapArea(listOf(Point(31.81, 35.19), Point(31.81, 35.21), Point(31.79, 35.21), Point(31.79, 35.19)))
+        val center = LatLng(31.80, 35.20)
+        controller.selectCategory(coffee)
+        controller.leavePanelForMap()
+        controller.onMapMoved(true)
+        assertTrue(controller.canSearchArea)
+        controller.searchArea(bounds, center)
+        assertEquals(listOf(null to coffee.dbCategories), source.areaCalls)
+        assertEquals(ResultsListView.Content.ON_MAP, result.content)
+        assertTrue(result.keepCamera)
+        assertFalse(controller.canSearchArea)
+        val late = CompletableDeferred<List<Place>>()
+        source.areaResults = { withContext(NonCancellable) { late.await() } }
+        controller.leavePanelForMap()
+        controller.onMapMoved(true)
+        controller.searchArea(bounds, center)
+        controller.dismiss()
+        late.complete(listOf(sample))
+        assertEquals(ResultsListView.Content.NONE, result.content)
+        controller.onMapMoved(true)
+        controller.searchArea(bounds, center)
+        assertEquals(null to emptySet<String>(), source.areaCalls.last())
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun renderAddressAndAreaStatesOnDemand() {
+        val folder = System.getenv("POCKETIL_SEARCH_PREVIEWS")?.let(::File) ?: return
+        folder.mkdirs()
+        root.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        root.setBackgroundColor(Color.rgb(234, 242, 236))
+        scroll.setBackgroundColor(Color.WHITE)
+        fun capture(name: String) {
+            layout(root, 360, 720)
+            Bitmap.createBitmap(360, 720, Bitmap.Config.ARGB_8888).apply {
+                root.draw(Canvas(this))
+                File(folder, "$name.png").outputStream().use { compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+        }
+        val address = AddressCandidate("יפו", "12A", "ירושלים", 31.8, 35.2)
+        result.showAddressChoices(listOf(address, address.copy(city = "חיפה")), listOf(sample), "יפו 12A", {}, {})
+        capture("pocketil-address-results")
+        result.showOnMap("עסקים ליד יפו 12A, ירושלים (מיקום משוער)", listOf(sample))
+        capture("pocketil-address-nearby")
+        result.showOnMap("בתי קפה באזור המוצג", listOf(sample), categoryLabel = "בתי קפה")
+        capture("pocketil-visible-area-results")
+    }
+
     private fun layout(view: View, width: Int, height: Int) {
         repeat(3) {
             view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
@@ -252,6 +322,19 @@ class SearchUiTest {
         val textCalls = mutableListOf<Triple<String, Double, Double>>()
         val categoryCalls = mutableListOf<Triple<Set<String>, Double, Double>>()
         var categories: suspend () -> List<Place> = { listOf(sample) }
+        var addresses: suspend () -> List<AddressCandidate> = { emptyList() }
+        val nearAddressCalls = mutableListOf<AddressCandidate>()
+        val areaCalls = mutableListOf<Pair<String?, Set<String>>>()
+        var areaResults: suspend () -> List<Place> = { listOf(sample) }
+        override suspend fun addresses(query: String, lat: Double, lon: Double) = addresses()
+        override suspend fun nearAddress(address: AddressCandidate): List<Place> {
+            nearAddressCalls += address
+            return listOf(sample)
+        }
+        override suspend fun inArea(area: VisibleMapArea, lat: Double, lon: Double, query: String?, categories: Set<String>): List<Place> {
+            areaCalls += query to categories
+            return areaResults()
+        }
         override suspend fun search(query: String, lat: Double, lon: Double, limit: Int): List<Place> {
             textCalls.add(Triple(query, lat, lon))
             return listOf(sample)

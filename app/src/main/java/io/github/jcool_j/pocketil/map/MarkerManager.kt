@@ -2,6 +2,7 @@ package io.github.jcool_j.pocketil.map
 
 import io.github.jcool_j.pocketil.data.Place
 import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
@@ -58,6 +59,29 @@ class MarkerManager {
      * independent of the zoom-based nearby-business refresh, so a camera
      * move while results are up never wipes them. */
     private var lastResultFeatures: FeatureCollection = FeatureCollection.fromFeatures(emptyArray())
+
+    private var addressFeature: Feature? = null
+
+    internal fun showAddress(map: MapLibreMap, point: LatLng) = guard {
+        addressFeature = Feature.fromGeometry(Point.fromLngLat(point.longitude, point.latitude))
+        applyAddress(map.style)
+    }
+
+    internal fun clearAddress(map: MapLibreMap?) = guard {
+        addressFeature = null
+        (map?.style?.getSourceAs<GeoJsonSource>("address-point"))?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
+    }
+
+    private fun applyAddress(style: Style?) {
+        if (style == null) return
+        val address = addressFeature ?: return
+        val source = style.getSourceAs<GeoJsonSource>("address-point") ?: GeoJsonSource("address-point").also {
+            style.addSource(it)
+            style.addLayer(CircleLayer("address-point-marker", "address-point").withProperties(
+                circleRadius(9f), circleColor("#185ABC"), circleStrokeWidth(3f), circleStrokeColor("#FFFFFF")))
+        }
+        source.setGeoJson(FeatureCollection.fromFeature(address))
+    }
 
     /** Pins the given search/category results on the map. */
     fun showResults(map: MapLibreMap, places: List<Place>) = guard {
@@ -129,6 +153,7 @@ class MarkerManager {
         val style = map.style ?: return@guard
         ensureLayers(style)
         ensureResultLayers(style)
+        applyAddress(style)
         (style.getSourceAs<GeoJsonSource>(SRC_BUSINESSES))?.setGeoJson(lastFeatures)
         (style.getSourceAs<GeoJsonSource>(SRC_SELECTED))?.setGeoJson(
             selectedFeature?.let { FeatureCollection.fromFeature(it) }
