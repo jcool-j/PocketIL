@@ -112,6 +112,36 @@ internal class CompactTransitDaySource(
         result
     }
 
+    /** Use the selected ride's two exact stop positions. Never emit an
+     * entire vehicle shape for a passenger on a subset of that trip. */
+    fun rideGeometry(ride: TransitLeg.Ride, geometry: TransitGeometryIndex): List<TransitCoordinate>? {
+        val shape = geometry.load(ride.shape) ?: return null
+        val stops = open(file).use { db ->
+            val ids = db.prepare("""SELECT p.count,p.stops FROM trips t
+                JOIN patterns p ON t.pattern=p.id WHERE t.id=? AND t.shape=?""").use { q ->
+                q.bindLong(1,ride.trip.toLong()); q.bindLong(2,ride.shape.toLong())
+                if (!q.step()) return null
+                val count = q.getLong(0)
+                require(count in 2L..1024L && ride.fromIndex in 0 until ride.toIndex && ride.toIndex.toLong() < count)
+                val bytes = q.getBlob(1)
+                require(bytes.size.toLong() == count*4)
+                val indexed = ByteBuffer.wrap(bytes)
+                require(indexed.getInt(ride.fromIndex*4) == ride.from && indexed.getInt(ride.toIndex*4) == ride.to)
+                (ride.fromIndex..ride.toIndex).map { indexed.getInt(it*4) }
+            }
+            val positions = HashMap<Int,TransitCoordinate>()
+            for (unique in ids.distinct().chunked(128)) {
+                val binds = List(unique.size) { "?" }.joinToString(",")
+                db.prepare("SELECT id,lat,lon FROM stops WHERE id IN ($binds)").use { q ->
+                    unique.forEachIndexed { i,id -> q.bindLong(i+1,id.toLong()) }
+                    while (q.step()) positions[q.getLong(0).toInt()] = TransitCoordinate(q.getDouble(1),q.getDouble(2))
+                }
+            }
+            ids.map { positions[it] ?: return null }
+        }
+        return TransitRideClip.portion(shape,stops)
+    }
+
     /** Load fare metadata only once a path exists. The caller opens the fare
      * index lazily; do not touch it for an expired or empty route result. */
     fun pricesFor(found: TransitPlanResult.Found, fareFile: File): List<TransitFareLookup.PricedRide> {

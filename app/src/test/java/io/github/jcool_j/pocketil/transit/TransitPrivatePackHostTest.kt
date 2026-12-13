@@ -29,6 +29,23 @@ class TransitPrivatePackHostTest {
             assertNull(it.load(-1))
             assertTrue(checkNotNull(it.load(shaped.shapeId)).size >= 2)
         }
+        TransitGeometryIndex.open(pack.geometry).use { index ->
+            var accepted = 0
+            var omitted = 0
+            val sample = patterns.filter { it.stops.size >= 4 && it.trips.any { trip -> trip.shapeId >= 0 } }.take(100)
+            for (pattern in sample) {
+                val trip = pattern.trips.first { it.shapeId >= 0 }
+                val ride = TransitLeg.Ride(trip.id,trip.shapeId,1,3,pattern.stops[1],pattern.stops[3],trip.departures[1],trip.arrivals[3])
+                val path = source.rideGeometry(ride,index)
+                if (path == null) omitted++ else {
+                    assertTrue(path.size >= 2)
+                    accepted++
+                }
+            }
+            assertEquals(100, accepted+omitted)
+            assertTrue(accepted > 0)
+            println("PRIVATE_GEOMETRY sample=${sample.size} accepted=$accepted withheld=$omitted")
+        }
         CompactFareIndex.open(pack.fares).use { assertNull(it.publishedPrice(Int.MAX_VALUE,Int.MAX_VALUE,1,2)) }
         requireNotNull(TransitFootAccess.open(pack.foot)).use { foot ->
             val ids = source.transfers.indices.filter { source.transfers[it].isNotEmpty() }.take(200)
