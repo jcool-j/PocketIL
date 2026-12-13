@@ -1,0 +1,49 @@
+name: PocketIL public signed baseline diagnostic
+on:
+  push:
+    branches: [qa/pocketil-signed-baseline]
+    paths:
+      - '.github/workflows/signed-baseline-diagnostic.yml'
+      - 'ci/signed-baseline/**'
+permissions: {}
+concurrency:
+  group: signed-baseline-diagnostic
+  cancel-in-progress: false
+jobs:
+  baseline:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qa/pocketil-signed-baseline'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Fetch and verify public baseline APK
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 \
+            -o "$RUNNER_TEMP/baseline.apk" 'https://github.com/jcool-j/PocketIL/releases/download/app-latest/app-arm64-v8a-release.apk'
+          printf '%s  %s\n' 8802ee97c742d2886a95c434c1b89a659c5381d01999e31f7ce4874b7e6708cc "$RUNNER_TEMP/baseline.apk" | sha256sum --check
+      - name: Diagnose cold start of public signed ARM64 baseline
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: '35'
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: '480'
+          disable-linux-hw-accel: 'false'
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -accel on
+          script: bash ci/signed-baseline/cold-start.sh "$RUNNER_TEMP/baseline.apk" signed-baseline-evidence
+      - name: Upload diagnostics (no APK)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pocketil-public-baseline-diagnostic
+          path: signed-baseline-evidence/
+          if-no-files-found: warn
+          retention-days: 5
