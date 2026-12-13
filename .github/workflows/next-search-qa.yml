@@ -1,0 +1,69 @@
+name: PocketIL next search QA
+on:
+  push:
+    branches: [qa/pocketil-next-search]
+    paths:
+      - '.github/workflows/next-search-qa.yml'
+      - 'ci/next-search/**'
+permissions:
+  contents: read
+concurrency:
+  group: pocketil-next-search-qa
+  cancel-in-progress: false
+jobs:
+  emulator:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qa/pocketil-next-search'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          gradle-version: '8.10.2'
+          cache-disabled: true
+      - name: Build exact candidate debug APK (emulator ABI only)
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          mkdir next-search-evidence
+          git rev-parse HEAD^ | tee next-search-evidence/source-commit.txt
+          git diff --exit-code HEAD^ HEAD -- app build.gradle.kts settings.gradle.kts gradle.properties
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('app/build.gradle.kts')
+          s = p.read_text()
+          assert s.count('    defaultConfig {') == s.count('            isEnable = true') == 1
+          p.write_text(s.replace('    defaultConfig {', '    defaultConfig {\n        ndk { abiFilters += "x86_64" }')
+                        .replace('            isEnable = true', '            isEnable = false'))
+          PY
+          git diff -- app/build.gradle.kts > next-search-evidence/abi-only.diff
+          python3 ci/next-search/fixture.py app/src/test/resources/israel_directory_fixture.db "$RUNNER_TEMP/israel_directory.db"
+          python3 ci/next-search/pmtiles.py "$RUNNER_TEMP/israel_map.pmtiles"
+          gradle :app:assembleDebug --no-daemon
+      - name: Exercise offline address selection and real map pan
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: '35'
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: 'false'
+          emulator-boot-timeout: '480'
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -accel on
+          script: bash ci/next-search/run.sh
+      - name: Upload diagnostics only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pocketil-next-search-evidence
+          path: next-search-evidence/
+          retention-days: 5
+          if-no-files-found: warn
