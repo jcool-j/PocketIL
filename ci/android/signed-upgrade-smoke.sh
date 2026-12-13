@@ -7,6 +7,13 @@ out=${3:?evidence directory}
 expected_name=${4:?candidate versionName}
 expected_code=${5:?candidate versionCode}
 pkg=io.github.jcool_j.pocketil
+# Scope every command, including root and temporary grants, to the single CI emulator.
+mapfile -t targets < <(adb devices | awk 'NR>1 && NF>=2 {print $1, $2}')
+if [[ ${#targets[@]} != 1 || ! ${targets[0]:-} =~ ^(emulator-[0-9]+)\ device$ ]]; then
+    echo 'Expected exactly one online, local CI emulator' >&2; exit 1
+fi
+export ANDROID_SERIAL=${BASH_REMATCH[1]}
+[[ $(adb shell getprop ro.kernel.qemu | tr -d '\r') == 1 ]]
 mkdir -p "$out"
 exec > >(tee "$out/upgrade.txt") 2>&1
 [[ $(adb shell getprop ro.build.type | tr -d '\r') == userdebug ]]
@@ -29,17 +36,45 @@ check_version() {
     grep -E "^[[:space:]]*versionName=${name//./\\.}$" "$out/package-$code.txt"
     grep -E '^[[:space:]]*primaryCpuAbi=arm64-v8a$' "$out/package-$code.txt"
 }
+grant_test_location() {
+    adb shell pm grant "$pkg" android.permission.ACCESS_COARSE_LOCATION
+    adb shell pm grant "$pkg" android.permission.ACCESS_FINE_LOCATION
+}
 launch() {
-    local label=$1
+    local label=$1 ready=0 i
     adb logcat -c
-    adb shell am start -W -n "$pkg/.MainActivity" > "$out/launch-$label.txt"
-    grep -Fx 'Status: ok' "$out/launch-$label.txt"
-    sleep 5
-    [[ -n $(adb shell pidof "$pkg") ]]
-    adb logcat -d -s AndroidRuntime:E > "$out/crash-$label.txt"
-    if grep -Fq "Process: $pkg," "$out/crash-$label.txt"; then exit 1; fi
+    if ! adb shell am start -W -n "$pkg/.MainActivity" > "$out/launch-$label.txt" 2>&1; then
+        echo "$label: am start failed"
+    elif ! grep -Eq '^Status: ok[[:space:]]*$' "$out/launch-$label.txt"; then
+        echo "$label: am start did not report success"
+    else
+        # Require two consecutive observations of the resumed activity with a live process.
+        for ((i=0; i<15; i++)); do
+            if adb shell dumpsys activity activities > "$out/activities-$label.txt" 2>&1 &&
+                grep -Eq 'topResumedActivity=.*io\.github\.jcool_j\.pocketil/([.]MainActivity|io\.github\.jcool_j\.pocketil\.MainActivity)([[:space:]}]|$)' "$out/activities-$label.txt" &&
+                adb shell pidof "$pkg" > "$out/pid-$label.txt" 2>&1 &&
+                grep -Eq '^[0-9]+([[:space:]]+[0-9]+)*[[:space:]]*$' "$out/pid-$label.txt"; then
+                ready=$((ready+1))
+                if (( ready == 2 )); then break; fi
+            else
+                ready=0
+            fi
+            sleep 1
+        done
+    fi
+    # Capture fatal Java and native-launch evidence before evaluating readiness.
+    adb logcat -d -b crash -v brief > "$out/crash-$label.txt"
+    if (( ready != 2 )) || grep -Fq "$pkg" "$out/crash-$label.txt"; then
+        echo "$label: PocketIL failed foreground/process/crash checks" >&2
+        cat "$out/launch-$label.txt" >&2
+        grep -E 'topResumedActivity=' "$out/activities-$label.txt" >&2 || true
+        cat "$out/crash-$label.txt" >&2
+        return 1
+    fi
+    echo "$label: PocketIL MainActivity foreground, process alive, no package crash"
 }
 check_version 12 0.5.3
+grant_test_location
 launch old
 adb shell am force-stop "$pkg"
 base=/data/user/0/$pkg
@@ -55,6 +90,7 @@ adb exec-out cat "$base/files/saved_places.json" | cmp "$fixture" -
 adb install -r --abi arm64-v8a "$new" | grep -Fx 'Success'
 check_version "$expected_code" "$expected_name"
 adb exec-out cat "$base/files/saved_places.json" | cmp "$fixture" -
+grant_test_location
 launch upgraded
 adb exec-out cat "$base/files/saved_places.json" | cmp "$fixture" -
 echo 'SIGNED_UPGRADE_OK saved_places.json preserved byte-for-byte'
