@@ -1,0 +1,46 @@
+package io.github.jcool_j.pocketil.transit
+
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Intent
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+
+/** Trigger the non-exported debug-only screen from inside the app process. */
+class TransitProbeInstrumentation : Instrumentation() {
+    override fun onCreate(arguments: Bundle?) {
+        super.onCreate(arguments)
+        start()
+    }
+
+    override fun onStart() {
+        val result = Bundle()
+        try {
+            val activity = startActivitySync(Intent().setClassName(targetContext.packageName,
+                "io.github.jcool_j.pocketil.transit.TransitProbeActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            val deadline = SystemClock.elapsedRealtime() + 45_000
+            var summary = ""
+            while (SystemClock.elapsedRealtime() < deadline) {
+                runOnMainSync { summary = visibleText(activity.window.decorView) }
+                if ("Fare not verified" in summary || "probe failed" in summary) break
+                SystemClock.sleep(200)
+            }
+            check(listOf("00:01 → 00:05", "₪8.50", "Fare not verified", "Private test, not real service")
+                .all { it in summary }) { "Unexpected synthetic probe screen" }
+            result.putString("stream", "\nTRANSIT_PROBE_OK: overnight route, exact fare, estimated after expiry, private synthetic fixture\n")
+            finish(Activity.RESULT_OK, result)
+        } catch (e: Throwable) {
+            result.putString("stream", "\nTRANSIT_PROBE_FAILED: ${e::class.java.simpleName}: ${e.message}\n")
+            finish(Activity.RESULT_CANCELED, result)
+        }
+    }
+
+    private fun visibleText(view: View): String = when (view) {
+        is TextView -> view.text.toString()
+        is ViewGroup -> (0 until view.childCount).joinToString("\n") { visibleText(view.getChildAt(it)) }
+        else -> ""
+    }
+}

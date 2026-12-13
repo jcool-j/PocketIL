@@ -38,13 +38,29 @@ class CompactTransitDayTest {
         val access = listOf(TransitAccess(0, 0)); val end = listOf(TransitAccess(1, 0))
         assertEquals(0, opens)
         assertEquals(TransitPlanResult.ScheduleUnavailable,
-            planner.plan(clock.origin(last.plusDays(1)).toInstant(), 3600, access, end))
+            planner.plan(clock.origin(first.minusDays(1)).toInstant(), 3600, access, end))
         assertEquals(0, opens)
         assertTrue(source.patternsInWindow(first, 700, 1000) {}.isEmpty())
         val route = planner.plan(clock.origin(second).toInstant(), 3600, access, end) as TransitPlanResult.Found
         assertEquals(300, route.itinerary.arrival)
         val fare = copy("fares.synthetic.pifr")
-        assertEquals(TransitStandardFare(850, "ILS"), source.pricesFor(route.itinerary, fare).single().publishedStandardFare)
+        assertEquals(TransitStandardFare(850, "ILS"), source.pricesFor(route, fare).single().publishedStandardFare)
+        // Dec 14 (Monday) is explicitly removed and Dec 17 (Thursday)
+        // explicitly added; neither is re-used for a future estimate.
+        assertEquals(null, source.latestRegularDate(java.time.DayOfWeek.MONDAY))
+        assertEquals(null, source.latestRegularDate(java.time.DayOfWeek.THURSDAY))
+        val expiredSunday = first.plusWeeks(1)
+        val estimate = planner.plan(expiredSunday.atStartOfDay(clock.zone).plusHours(23).plusMinutes(55).toInstant(),
+            3600, access, end) as TransitPlanResult.Estimated
+        assertEquals(600, estimate.itinerary.arrival)
+        assertEquals(last, estimate.coverageEnd)
+        assertTrue(first in estimate.sourceDates)
+        assertEquals(TransitPlanResult.NoHistoricalPattern(last),
+            planner.plan(expiredSunday.plusDays(1).atStartOfDay(clock.zone).toInstant(), 3600, access, end))
+        assertEquals(TransitPlanResult.NoHistoricalPattern(last),
+            planner.plan(expiredSunday.minusDays(1).atStartOfDay(clock.zone).toInstant(), 3600, access, end))
+        assertTrue(planner.plan(expiredSunday.atStartOfDay(clock.zone).plusHours(12).toInstant(),
+            3600, access, end) is TransitPlanResult.NoEstimatedRoute)
         CompactFareIndex.open(fare).use {
             assertNull(it.publishedPrice(99, 1, 9_950_052, 1489))
             assertEquals(TransitStandardFare(850, "ILS"), it.publishedPrice(12, 1, 1489, 9_950_052))

@@ -13,6 +13,7 @@ android {
         applicationId = "io.github.jcool_j.pocketil"
         minSdk = 26
         targetSdk = 35
+        testInstrumentationRunner = "io.github.jcool_j.pocketil.transit.TransitProbeInstrumentation"
         versionCode = 14
         versionName = "0.7.0"
     }

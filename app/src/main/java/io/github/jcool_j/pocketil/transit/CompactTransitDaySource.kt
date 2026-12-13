@@ -19,6 +19,13 @@ internal class CompactTransitDaySource(
 ) : TransitDaySource {
     override val maxServiceSeconds = 259_199
 
+    override fun latestRegularDate(weekday: java.time.DayOfWeek): LocalDate? = open(file).use { db ->
+        db.prepare("SELECT day FROM regular_dates WHERE weekday=? AND day BETWEEN ? AND ? ORDER BY day DESC LIMIT 1").use { q ->
+            q.bindLong(1, weekday.value.toLong()); q.bindText(2, first.toString()); q.bindText(3, last.toString())
+            if (q.step()) LocalDate.parse(q.getText(0)) else null
+        }
+    }
+
     override fun patternsForActiveDate(date: LocalDate): List<TransitPattern> =
         patternsInWindow(date, 0, maxServiceSeconds + 1) {}
 
@@ -27,7 +34,7 @@ internal class CompactTransitDaySource(
         if (start >= end || end <= 0 || start > maxServiceSeconds) return emptyList()
         return open(file).use { db ->
             db.prepare("SELECT publication_eligible,version FROM status").use {
-                require(it.step() && it.getLong(0) == 0L && it.getLong(1) == 2L && !it.step())
+                require(it.step() && it.getLong(0) == 0L && it.getLong(1) == 3L && !it.step())
             }
             db.prepare("SELECT first,last FROM coverage").use {
                 require(it.step() && it.getText(0) == first.toString() && it.getText(1) == last.toString() && !it.step())
@@ -90,8 +97,8 @@ internal class CompactTransitDaySource(
 
     /** Load fare metadata only once a path exists. The caller opens the fare
      * index lazily; do not touch it for an expired or empty route result. */
-    fun pricesFor(itinerary: TransitItinerary, fareFile: File): List<TransitFareLookup.PricedRide> {
-        val rides = itinerary.legs.filterIsInstance<TransitLeg.Ride>()
+    fun pricesFor(found: TransitPlanResult.Found, fareFile: File): List<TransitFareLookup.PricedRide> {
+        val rides = found.itinerary.legs.filterIsInstance<TransitLeg.Ride>()
         if (rides.isEmpty()) return emptyList()
         return open(file).use { db ->
             CompactFareIndex.open(fareFile).use { fares ->

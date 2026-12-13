@@ -20,6 +20,7 @@ CREATE TABLE source(kind TEXT NOT NULL, sha256 TEXT NOT NULL, publication_eligib
 CREATE TABLE stops(id TEXT PRIMARY KEY, name TEXT, lat REAL, lon REAL, zone TEXT, parent TEXT, platform TEXT);
 CREATE TABLE routes(id TEXT PRIMARY KEY, agency TEXT, label TEXT, name TEXT, vehicle TEXT);
 CREATE TABLE trips(id TEXT PRIMARY KEY, route TEXT REFERENCES routes(id), service TEXT, shape TEXT, wheelchair TEXT, direction TEXT);
+CREATE TABLE regular_dates(day TEXT PRIMARY KEY);
 CREATE TABLE service_days(service TEXT, day TEXT, PRIMARY KEY(service,day));
 CREATE TABLE stop_times(trip TEXT REFERENCES trips(id), seq INTEGER, stop TEXT REFERENCES stops(id), arrival INTEGER,
     departure INTEGER, pickup INTEGER, dropoff INTEGER, PRIMARY KEY(trip,seq));
@@ -123,12 +124,14 @@ def stage(archive_path, target, kind):
                         value = start + timedelta(days=n)
                         if r[names[value.weekday()]] == '1':
                             db.execute('INSERT INTO service_days VALUES(?,?)',(r['service_id'],value.isoformat()))
+            db.execute('INSERT INTO regular_dates SELECT DISTINCT day FROM service_days')
             if 'calendar_dates' in idx:
                 db.execute('CREATE TEMP TABLE exceptions(service TEXT, day TEXT, PRIMARY KEY(service,day))')
                 for r in fetch('calendar_dates','service_id','date','exception_type'):
                     key = r['service_id'],date(r['date']).isoformat()
                     db.execute('INSERT OR IGNORE INTO known_services VALUES(?)',(key[0],))
                     db.execute('INSERT INTO exceptions VALUES(?,?)',key)
+                    db.execute('DELETE FROM regular_dates WHERE day=?',(key[1],))
                     if r['exception_type'] == '1':
                         db.execute('INSERT OR IGNORE INTO service_days VALUES(?,?)', key)
                     elif r['exception_type'] == '2':

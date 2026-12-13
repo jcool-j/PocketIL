@@ -32,8 +32,9 @@ def build(src, target):
             part=Path(tmp)/'private.sqlite'
             with closing(sqlite3.connect(part)) as db:
                 db.executescript('''CREATE TABLE status(publication_eligible INTEGER CHECK(publication_eligible=0), version INTEGER);
-                    INSERT INTO status VALUES(0,2);
+                    INSERT INTO status VALUES(0,3);
                     CREATE TABLE coverage(first TEXT,last TEXT);
+                    CREATE TABLE regular_dates(day TEXT PRIMARY KEY, weekday INTEGER);
                     CREATE TABLE date_service(day TEXT,service TEXT,PRIMARY KEY(day,service)) WITHOUT ROWID;
                     CREATE TABLE patterns(id INTEGER PRIMARY KEY, count INTEGER, stops BLOB, flags BLOB);
                     CREATE TABLE trips(id INTEGER PRIMARY KEY, source_id TEXT, service TEXT, route TEXT, shape INTEGER, pattern INTEGER, first_departure INTEGER, last_arrival INTEGER, times BLOB);
@@ -46,6 +47,7 @@ def build(src, target):
                 if None in summary or (date.fromisoformat(summary[1])-date.fromisoformat(summary[0])).days >= 100:
                     raise ValueError('unsupported coverage')
                 db.execute('INSERT INTO coverage VALUES(?,?)',summary)
+                db.executemany('INSERT INTO regular_dates VALUES(?,?)', ((d,date.fromisoformat(d).isoweekday()) for (d,) in inp.execute('SELECT day FROM regular_dates ORDER BY day')))
                 db.executemany('INSERT INTO date_service VALUES(?,?)',inp.execute('SELECT day,service FROM service_days ORDER BY day,service'))
                 db.executemany('INSERT INTO stops VALUES(?,?,?,?,?,?)',((stops[i],i,a,o,n,z) for i,a,o,n,z in inp.execute('SELECT id,lat,lon,name,zone FROM stops ORDER BY id')))
                 db.executemany('INSERT INTO routes VALUES(?,?,?)',inp.execute('SELECT id,agency,label FROM routes'))

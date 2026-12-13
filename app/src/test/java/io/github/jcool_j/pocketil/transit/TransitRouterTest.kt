@@ -131,7 +131,7 @@ class TransitRouterTest {
         assertEquals(600, (night as TransitPlanResult.Found).itinerary.arrival)
         assertEquals(listOf(date.plusDays(1), date), loaded)
         val expired = planner.plan(clock.origin(date.plusDays(2)).toInstant(), 3600, access, egress)
-        assertEquals(TransitPlanResult.ScheduleUnavailable, expired)
+        assertEquals(TransitPlanResult.NoHistoricalPattern(date.plusDays(1)), expired)
         assertEquals(2, loaded.size)
     }
 
