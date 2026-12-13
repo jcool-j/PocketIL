@@ -137,28 +137,7 @@ def stage(archive_path, target, kind):
                         raise ValueError('unknown calendar exception')
             if db.execute('SELECT 1 FROM trips t LEFT JOIN known_services k ON t.service=k.service WHERE k.service IS NULL LIMIT 1').fetchone():
                 raise ValueError('trip references unknown service')
-            db.execute('CREATE TEMP TABLE last_sequence(trip TEXT PRIMARY KEY, seq INTEGER)')
-            for r in fetch('stop_times','trip_id','stop_sequence','stop_id','arrival_time','departure_time'):
-                trip, seq = r['trip_id'],int(r['stop_sequence'])
-                if seq < 0:
-                    raise ValueError('negative stop sequence')
-                pickup, dropoff = int(r.get('pickup_type') or 0), int(r.get('drop_off_type') or 0)
-                if pickup not in range(4) or dropoff not in range(4):
-                    raise ValueError('unknown boarding/alighting convention')
-                previous = db.execute('SELECT seq FROM last_sequence WHERE trip=?',(trip,)).fetchone()
-                if previous and seq <= previous[0]:
-                    db.execute('INSERT OR IGNORE INTO quarantine VALUES(?,?)',(trip,'source order contradicts stop_sequence'))
-                db.execute('INSERT OR REPLACE INTO last_sequence VALUES(?,?)',(trip,seq))
-                a, dep = timestamp(r['arrival_time']),timestamp(r['departure_time'])
-                try:
-                    db.execute('INSERT INTO stop_times VALUES(?,?,?,?,?,?,?)',(trip,seq,r['stop_id'],a,dep,pickup,dropoff))
-                except sqlite3.IntegrityError as e:
-                    if 'UNIQUE constraint failed: stop_times' not in str(e):
-                        raise
-                    db.execute('INSERT OR IGNORE INTO quarantine VALUES(?,?)',(trip,'duplicate stop sequence'))
-            db.execute('''INSERT OR IGNORE INTO quarantine SELECT DISTINCT trip,'nonmonotonic times' FROM
-                (SELECT trip,arrival,departure,lag(departure) OVER (PARTITION BY trip ORDER BY seq) AS prior FROM stop_times)
-                WHERE arrival>departure OR arrival<prior''')
+            read_stop_times(fetch('stop_times','trip_id','stop_sequence','stop_id','arrival_time','departure_time'),db)
             read_shapes(z, idx, db)
             read_fares(z, idx, db, kind)
             db.commit()
@@ -167,6 +146,40 @@ def stage(archive_path, target, kind):
         # Atomic no-overwrite publication to local staging filename.
         import os
         os.link(temp, target)
+
+
+def read_stop_times(rows, db):
+    # Streaming in trip groups avoids random SQLite reads for every stop.
+    # Interleaved groups fail closed: the private importer has not validated
+    # arbitrary source order and never silently sorts an anomalous trip.
+    from itertools import groupby
+    known = {x for (x,) in db.execute('SELECT id FROM trips')}
+    stops = {x for (x,) in db.execute('SELECT id FROM stops')}
+    seen, batch = set(), []
+    for trip, group in groupby(rows, lambda r:r['trip_id']):
+        if trip in seen or trip not in known:
+            raise ValueError('interleaved or unknown stop-time trip')
+        seen.add(trip)
+        prior_seq, prior_dep, reason = -1, -1, None
+        for r in group:
+            seq = int(r['stop_sequence'])
+            stop = r['stop_id']
+            pickup, dropoff = int(r.get('pickup_type') or 0), int(r.get('drop_off_type') or 0)
+            if stop not in stops or seq < 0 or pickup not in range(4) or dropoff not in range(4):
+                raise ValueError('invalid stop, sequence or boarding/alighting flag')
+            a, dep = timestamp(r['arrival_time']),timestamp(r['departure_time'])
+            if seq <= prior_seq:
+                reason = 'source order contradicts stop_sequence'
+            if not reason and (a > dep or a < prior_dep):
+                reason = 'nonmonotonic times'
+            prior_seq, prior_dep = seq, dep
+            batch.append((trip,seq,stop,a,dep,pickup,dropoff))
+            if len(batch) >= 8192:
+                db.executemany('INSERT OR IGNORE INTO stop_times VALUES(?,?,?,?,?,?,?)',batch)
+                batch.clear()
+        if reason:
+            db.execute('INSERT INTO quarantine VALUES(?,?)',(trip,reason))
+    db.executemany('INSERT OR IGNORE INTO stop_times VALUES(?,?,?,?,?,?,?)',batch)
 
 
 def read_shapes(z, idx, db):
@@ -191,7 +204,7 @@ def read_fares(z, idx, db, kind):
         if kind == 'replacement' and not operator:
             raise ValueError('operator-aware format requires an operator on every price')
         price = r['price']
-        if not re.fullmatch(r'[0-9]{1,8}(\.[0-9]{1,2})?',price) or r['currency_type'] != 'ILS':
+        if not re.fullmatch(r'[0-9]{1,8}(\.[0-9]{1,2}0*)?',price) or r['currency_type'] != 'ILS':
             raise ValueError('invalid or unsupported fare amount/currency')
         db.execute('INSERT INTO fares VALUES(?,?,?,?,?)',(r['fare_id'],operator,int(Decimal(price)*100),r['currency_type'],json.dumps(r,sort_keys=True,ensure_ascii=False)))
     # Missing price references are preserved as unresolved, never dropped here.
