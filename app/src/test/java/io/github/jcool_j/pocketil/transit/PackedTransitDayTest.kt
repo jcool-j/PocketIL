@@ -47,6 +47,29 @@ class PackedTransitDayTest {
         assertEquals(1000, (result as TransitPlanResult.Found).itinerary.arrival)
     }
 
+    @Test fun stagedReplacementFixtureRoutesOvernightTripThroughAppReader() {
+        val name = "day-${day.toEpochDay()}.bin"
+        val firstFile = File(tmp.root, name)
+        requireNotNull(javaClass.getResourceAsStream("/staged-transit/$name")).use { stream ->
+            firstFile.outputStream().use { stream.copyTo(it) }
+        }
+        val second = day.plusDays(1)
+        val secondFile = File(tmp.root, "day-${second.toEpochDay()}.bin")
+        DataOutputStream(secondFile.outputStream()).use { w ->
+            intArrayOf(PackedTransitDaySource.MAGIC, PackedTransitDaySource.SCHEMA,
+                second.toEpochDay().toInt(), 0).forEach(w::writeInt)
+        }
+        val source = PackedTransitDaySource(tmp.root, day, second, 90_000, 2,
+            Array<List<TransitWalkEdge>>(2) { emptyList() },
+            TransitDayManifest(day, second, mapOf(day to digest(firstFile), second to digest(secondFile))))
+        val clock = TransitQueryClock(day, second)
+        val ride = TransitPlanner(source).plan(clock.origin(second).toInstant(), 3600,
+            listOf(TransitAccess(0, 0)), listOf(TransitAccess(1, 0))) as TransitPlanResult.Found
+        assertEquals(300, ride.itinerary.arrival)
+        assertEquals(0, ride.itinerary.legs.filterIsInstance<TransitLeg.Ride>().single().shape)
+        assertEquals(1, source.patternsForActiveDate(day).single().trips.size)
+    }
+
     @Test fun rejectWrongDayTruncationHugeCountsInvalidTimesAndFlags() {
         fun reject(write: () -> Unit) {
             write()
