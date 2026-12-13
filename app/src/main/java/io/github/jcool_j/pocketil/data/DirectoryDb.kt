@@ -7,6 +7,9 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.driver.bundled.SQLITE_OPEN_FULLMUTEX
 import androidx.sqlite.driver.bundled.SQLITE_OPEN_READONLY
 import java.io.File
+import java.util.PriorityQueue
+import io.github.jcool_j.pocketil.search.AddressSearch
+import io.github.jcool_j.pocketil.search.AddressCandidate
 import kotlin.math.*
 
 /** One row from israel_directory.db. */
@@ -30,11 +33,16 @@ data class Place(
  * stock Android and MIUI ship SQLite without the FTS5 and R-Tree modules,
  * which crashed every query on 0.3.0-0.4.0. The LIKE/bbox fallbacks stay as
  * a safety net if the bundled native library somehow fails to load. */
-class DirectoryDb(context: Context) {
+class DirectoryDb internal constructor(
+    private val dbFile: File,
+    private val connect: (File) -> SQLiteConnection,
+) {
+    constructor(context: Context) : this(File(context.filesDir, "israel_directory.db"), { file ->
+        BundledSQLiteDriver().open(file.path, SQLITE_OPEN_READONLY or SQLITE_OPEN_FULLMUTEX)
+    })
 
-    private val dbFile: File = File(context.filesDir, "israel_directory.db")
     private var db: SQLiteConnection? = null
-    private val driver = BundledSQLiteDriver()
+    private var houseNumberAvailable = false
 
     /** Device-SQLite capabilities. FTS5 and R-Tree are OPTIONAL SQLite modules:
      * many devices (incl. MIUI builds) ship SQLite without one or both, and
@@ -57,7 +65,7 @@ class DirectoryDb(context: Context) {
         if (db == null && dbFile.exists()) {
             try {
                 // FULLMUTEX: queries arrive from pooled Dispatchers.IO threads.
-                val d = driver.open(dbFile.path, SQLITE_OPEN_READONLY or SQLITE_OPEN_FULLMUTEX)
+                val d = connect(dbFile)
                 fts5Available = try {
                     query(d, "SELECT rowid FROM places_fts WHERE places_fts MATCH '\"a\"' LIMIT 1") {}
                     true
@@ -66,6 +74,10 @@ class DirectoryDb(context: Context) {
                     query(d, "SELECT id FROM places_rtree LIMIT 1") {}
                     true
                 } catch (_: Exception) { false }
+                houseNumberAvailable = try {
+                    d.prepare("SELECT house_number FROM places LIMIT 0").use { it.getColumnCount() == 1 }
+                } catch (_: Exception) { false }
+                openError = null
                 db = d
             } catch (e: Exception) {
                 openError = e.toString()
@@ -158,6 +170,102 @@ class DirectoryDb(context: Context) {
             else -> 2
         }
         return out.sortedWith(compareBy({ tier(it) }, { it.distanceMeters })).take(limit)
+    }
+
+    /** Uses address fields only, never names or phone numbers as coordinates. */
+    internal fun addresses(raw: String, lat: Double, lon: Double): List<AddressCandidate> {
+        val d = db ?: return emptyList()
+        val parsed = AddressSearch.parse(raw) ?: return emptyList()
+        val out = mutableListOf<AddressSearch.Row>()
+        val terms = parsed.terms
+        val joinedTable = if (fts5Available) "places_fts JOIN places p ON p.id = places_fts.rowid" else "places p"
+        val filters = mutableListOf("length(trim(p.street)) > 0")
+        val args = mutableListOf<String>()
+        if (fts5Available) {
+            filters += "places_fts MATCH ?"
+            args += "{street city} : (" + terms.joinToString(" ") { "\"$it\"*" } + ")"
+        } else {
+            for (term in terms) {
+                filters += "(lower(p.street) LIKE ? OR lower(p.city) LIKE ?)"
+                args += "%$term%"
+                args += "%$term%"
+            }
+        }
+        val houseColumn = if (houseNumberAvailable) "p.house_number" else "NULL"
+        parsed.number?.let { house ->
+            // Structured values are exact; freeform Overture candidates are
+            // screened again in Kotlin before they can become an address row.
+            filters += "(lower(trim($houseColumn)) = ? OR (length(trim(coalesce($houseColumn,''))) = 0 AND lower(p.street) LIKE ?))"
+            args += house
+            args += "%$house%"
+        }
+        args += lat.toString()
+        args += lon.toString()
+        query(d, """SELECT p.street, $houseColumn, p.city, p.lat, p.lon
+            FROM $joinedTable WHERE ${filters.joinToString(" AND ")}
+            ORDER BY abs(p.lat - CAST(? AS REAL)) + abs(p.lon - CAST(? AS REAL)), p.id LIMIT 1000""", args) {
+            fun text(col: Int) = if (it.isNull(col)) null else it.getText(col)
+            val pointLat = it.getDouble(3)
+            val pointLon = it.getDouble(4)
+            if (pointLat in -90.0..90.0 && pointLon in -180.0..180.0) {
+                out += AddressSearch.Row(it.getText(0), text(1), text(2), pointLat, pointLon)
+            }
+        }
+        return AddressSearch.rank(parsed, out, lat, lon, limit = 4)
+    }
+
+    /** Filter at the data layer before ranking or capping. R-Tree gives a
+     * coarse box; map rotation/tilt is enforced by the footprint test. */
+    internal fun searchVisible(area: VisibleMapArea, lat: Double, lon: Double, text: String?,
+                               categories: Set<String>, limit: Int, checkActive: () -> Unit = {}): List<Place> {
+        val d = db ?: return emptyList()
+        if (!area.searchable || limit <= 0) return emptyList()
+        val terms = text?.let(AddressSearch::tokens)?.take(12).orEmpty()
+        if (!text.isNullOrBlank() && terms.isEmpty()) return emptyList()
+        val fts = fts5Available && terms.isNotEmpty()
+        val table = if (fts) "places_fts JOIN places p ON p.id = places_fts.rowid" else "places p"
+        val from = if (rtreeAvailable) "$table JOIN places_rtree r ON p.id = r.id" else table
+        val filters = mutableListOf(if (rtreeAvailable) {
+            "r.max_lat >= CAST(? AS REAL) AND r.min_lat <= CAST(? AS REAL) AND r.max_lon >= CAST(? AS REAL) AND r.min_lon <= CAST(? AS REAL)"
+        } else "p.lat BETWEEN CAST(? AS REAL) AND CAST(? AS REAL) AND p.lon BETWEEN CAST(? AS REAL) AND CAST(? AS REAL)")
+        val args = mutableListOf(area.south.toString(), area.north.toString(), area.west.toString(), area.east.toString())
+        if (fts) {
+            filters += "places_fts MATCH ?"
+            args += terms.joinToString(" ") { "\"$it\"*" }
+        } else for (word in terms) {
+            filters += "(lower(p.name) LIKE ? OR lower(p.category) LIKE ? OR lower(p.city) LIKE ? OR lower(p.street) LIKE ? OR p.phone LIKE ?)"
+            repeat(5) { args += "%$word%" }
+        }
+        if (categories.isNotEmpty()) {
+            filters += categories.joinToString(",", "p.category IN (", ")") { "?" }
+            args.addAll(categories)
+        }
+        val normalized = terms.joinToString(" ")
+        data class Ranked(val place: Place, val tier: Int)
+        val order = compareBy<Ranked>({ it.tier }, { it.place.distanceMeters }, { it.place.id })
+        val nearest = PriorityQueue(limit, order.reversed())
+        var seen = 0
+        query(d, """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon
+            FROM $from WHERE ${filters.joinToString(" AND ")}""", args) { st ->
+            if (seen++ % 64 == 0) checkActive()
+            if (area.contains(st.getDouble(7), st.getDouble(8))) {
+                val place = readPlace(st, lat, lon)
+                val name = if (normalized.isEmpty()) "" else AddressSearch.tokens(place.name).joinToString(" ")
+                val tier = when {
+                    name == normalized -> 0
+                    name.startsWith(normalized) -> 1
+                    name.contains(normalized) -> 2
+                    else -> 3
+                }
+                val candidate = Ranked(place, tier)
+                if (nearest.size < limit) nearest.add(candidate)
+                else if (order.compare(candidate, nearest.peek()) < 0) {
+                    nearest.poll()
+                    nearest.add(candidate)
+                }
+            }
+        }
+        return nearest.sortedWith(order).map { it.place }
     }
 
     /** Places within radiusMeters of (lat, lon), nearest first, via the R-Tree index.

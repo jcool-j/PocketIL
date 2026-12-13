@@ -2,6 +2,8 @@ package io.github.jcool_j.pocketil.search
 
 import io.github.jcool_j.pocketil.data.DirectoryDb
 import io.github.jcool_j.pocketil.data.Place
+import io.github.jcool_j.pocketil.data.VisibleMapArea
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -11,6 +13,9 @@ internal interface SearchSource {
     val openError: String?
     suspend fun search(query: String, lat: Double, lon: Double, limit: Int = 20): List<Place>
     suspend fun byCategory(categories: Set<String>, lat: Double, lon: Double, limit: Int = 30): List<Place>
+    suspend fun addresses(query: String, lat: Double, lon: Double): List<AddressCandidate> = emptyList()
+    suspend fun nearAddress(address: AddressCandidate): List<Place> = emptyList()
+    suspend fun inArea(area: VisibleMapArea, lat: Double, lon: Double, query: String?, categories: Set<String>): List<Place> = emptyList()
 }
 
 /**
@@ -19,7 +24,7 @@ internal interface SearchSource {
  * the suggestions list shows the best text matches first and then the
  * nearest ones. Wraps [DirectoryDb] without changing it.
  */
-class SearchRepository(private val directory: DirectoryDb) : SearchSource {
+internal class SearchRepository(private val directory: DirectoryDb) : SearchSource {
 
     override val isReady: Boolean get() = directory.isReady
     override val isOpen: Boolean get() = directory.isOpen
@@ -51,6 +56,23 @@ class SearchRepository(private val directory: DirectoryDb) : SearchSource {
         withContext(Dispatchers.IO) {
             directory.nearbyCategories(categories, lat, lon, limit = limit)
         }
+
+    override suspend fun addresses(query: String, lat: Double, lon: Double) =
+        withContext(Dispatchers.IO) { directory.addresses(query, lat, lon) }
+
+    override suspend fun nearAddress(address: AddressCandidate) = withContext(Dispatchers.IO) {
+        directory.nearby(address.lat, address.lon, radiusMeters = 500.0, limit = 30)
+    }
+
+    override suspend fun inArea(area: VisibleMapArea, lat: Double, lon: Double, query: String?,
+                                categories: Set<String>): List<Place> = withContext(Dispatchers.IO) {
+        for (variant in query?.let(QueryVariants::variants) ?: listOf(null)) {
+            ensureActive()
+            val found = directory.searchVisible(area, lat, lon, variant, categories, limit = 30, checkActive = { ensureActive() })
+            if (found.isNotEmpty()) return@withContext found
+        }
+        emptyList()
+    }
 
     private companion object {
         const val POOL_SIZE = 100

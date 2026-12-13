@@ -102,6 +102,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var mapController: MapController
     private lateinit var resultsView: ResultsListView
     private lateinit var searchController: SearchController
+    private lateinit var searchAreaButton: TextView
+    private var resultFrameId = 0L
     private lateinit var placeCard: PlaceBottomSheet
     private lateinit var dataManager: DataManager
     private lateinit var routingManager: RoutingManager
@@ -221,6 +223,20 @@ class MainActivity : ComponentActivity() {
         chips.onMore = { showMoreCategories() }
         chips.setCategories(defaultCategories())
         topContainer.addView(chips.view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            topMargin = dp(8)
+        })
+        searchAreaButton = pillButton(fonts, "חפש באזור הזה", R.drawable.ic_refresh_24, false) {
+            mapController.visibleArea(searchAreaInsets())?.let { (area, center) ->
+                mapController.clearAddressPoint()
+                searchController.searchArea(area, center)
+            }
+        }.apply {
+            visibility = View.GONE
+            isFocusable = true
+            elevation = dp(3).toFloat()
+        }
+        topContainer.addView(searchAreaButton, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
             topMargin = dp(8)
         })
         root.addView(topContainer, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
@@ -405,7 +421,19 @@ class MainActivity : ComponentActivity() {
             updateMapChrome()
         }
         mapController.onMapTapStarted = {
-            if (resultsView.content != ResultsListView.Content.NONE || searchBox.hasFocus()) searchController.dismiss()
+            if (resultsView.content != ResultsListView.Content.NONE || searchBox.hasFocus()) searchController.leavePanelForMap()
+            mapController.clearAddressPoint()
+        }
+        mapController.onViewportMoving = { searchController.onMapMoved(false) }
+        mapController.onViewportChangedByGesture = {
+            searchController.onMapMoved(searchAreaAvailable())
+        }
+        searchController.onAreaActionVisibility = ::updateSearchAreaButton
+        searchController.onAddressSelected = { address ->
+            placeCard.hide()
+            val point = LatLng(address.lat, address.lon)
+            mapController.showAddressPoint(point)
+            mapController.centerOn(point, if (address.number == null) 15.0 else 16.0, animate = true)
         }
         mapController.onPlaceSelected = { placeCard.showPlace(it) }
         mapController.onPointSelected = { point -> placeCard.showPoint(point) }
@@ -422,13 +450,15 @@ class MainActivity : ComponentActivity() {
         }
         resultsView.onPlacesShown = { places ->
             mapController.showResultPins(places)
-            frameResultsOnMap(places)
+            if (!resultsView.keepCamera) frameResultsOnMap(places)
         }
         resultsView.onVisibilityChanged = { visible ->
+            resultFrameId++
+            if (!searchController.showingAddress) mapController.clearAddressPoint()
+            mapController.clearResultPins()
             if (visible) screenState.enter(ScreenState.Layer.RESULTS)
             else {
                 screenState.exit(ScreenState.Layer.RESULTS)
-                mapController.clearResultPins()
             }
             val categoryVisible = resultsView.categoryLabel != null
             if (!categoryVisible) chips.clearSelection()
@@ -593,6 +623,7 @@ class MainActivity : ComponentActivity() {
         }
         downloadPromptCard.visibility = if (offlineDataMissing && screenState.top == ScreenState.Layer.MAP &&
             !isImeVisible && !layersSheet.isShowing && !routePanel.isShowing && !navActive()) View.VISIBLE else View.GONE
+        updateSearchAreaButton()
         updateFabOffset()
         updateMapChrome()
     }
@@ -849,6 +880,24 @@ class MainActivity : ComponentActivity() {
         displayedRoute = null
     }
 
+    private fun searchAreaInsets(): android.graphics.Rect = mapBaseInsets().apply {
+        // The floating action sits below the chips and above a small portion
+        // of the map. It does not make that entire horizontal strip invisible.
+        val lastBar = if (chips.view.visibility == View.VISIBLE) chips.view else searchBox.parent as View
+        top += topChrome.top + lastBar.bottom
+        if (bottomBar.view.visibility == View.VISIBLE) bottom += bottomBar.view.height
+    }
+
+    private fun searchAreaAvailable(): Boolean =
+        ::searchController.isInitialized && screenState.top == ScreenState.Layer.MAP && !isImeVisible &&
+            !layersSheet.isShowing && !moreSheet.isShowing && !routePanel.isShowing && !navActive() &&
+            mapController.visibleArea(searchAreaInsets()) != null
+
+    private fun updateSearchAreaButton() {
+        if (!::searchAreaButton.isInitialized || !::searchController.isInitialized) return
+        searchAreaButton.visibility = if (searchController.canSearchArea && searchAreaAvailable()) View.VISIBLE else View.GONE
+    }
+
     private fun mapBaseInsets(): android.graphics.Rect {
         if (!::chromeRoot.isInitialized || !::mapView.isInitialized) return android.graphics.Rect()
         return android.graphics.Rect(chromeRoot.left.coerceAtLeast(0), chromeRoot.top.coerceAtLeast(0),
@@ -888,8 +937,9 @@ class MainActivity : ComponentActivity() {
     /** Frames search/category results under the floating results list, the
      * same way routes are framed above the route sheet. */
     private fun frameResultsOnMap(places: List<io.github.jcool_j.pocketil.data.Place>) {
+        val frameId = resultFrameId
         chromeRoot.doOnPreDraw {
-            if (isFinishing || isDestroyed) return@doOnPreDraw
+            if (frameId != resultFrameId || isFinishing || isDestroyed) return@doOnPreDraw
             val edge = mapBaseInsets()
             val side = dp(32)
             val top = edge.top + if (resultsScroll.visibility == View.VISIBLE)
