@@ -20,6 +20,7 @@ internal interface TransitDaySource {
 
 internal sealed interface TransitPlanResult {
     data object ScheduleUnavailable : TransitPlanResult
+    data object NoWalkableStops : TransitPlanResult
     /** Bounded search, not a claim that no service exists that day. */
     data object NoRouteInWindow : TransitPlanResult
     data class NoHistoricalPattern(val coverageEnd: LocalDate) : TransitPlanResult

@@ -23,6 +23,7 @@ internal data class TransitRoutePresentation(val header: String, val warning: St
                     "תוקף הנתונים הסתיים ב־${result.coverageEnd}. המידע עשוי להיות שגוי או לא מעודכן.", emptyList())
                 TransitPlanResult.NoRouteInWindow -> return TransitRoutePresentation("לא נמצא מסלול בחלון החיפוש", null, emptyList())
                 TransitPlanResult.ScheduleUnavailable -> return TransitRoutePresentation("נתוני תחבורה אינם זמינים לתאריך הזה", null, emptyList())
+                TransitPlanResult.NoWalkableStops -> return TransitRoutePresentation("לא נמצאה תחנה נגישה בהליכה", null, emptyList())
             }
             val published = if (result is TransitPlanResult.Found) fare(result).map { it.publishedStandardFare }.iterator() else null
             val warning = if (result is TransitPlanResult.Estimated)

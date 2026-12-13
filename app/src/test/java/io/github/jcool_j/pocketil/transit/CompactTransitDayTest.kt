@@ -68,6 +68,40 @@ class CompactTransitDayTest {
         }
     }
 
+    @Test fun coordinateQueryUsesSeparateWalkingGraphBeforeRouting() {
+        val hub = tmp.newFolder()
+        val graph = File(hub, "foot").apply { mkdir() }
+        java.util.zip.ZipInputStream(requireNotNull(javaClass.getResourceAsStream("/staged-transit/foot-barrier.synthetic.zip"))).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (entry.name == "properties.txt") continue
+                require(entry.name.matches(Regex("[a-zA-Z0-9_]+")))
+                File(graph, entry.name).outputStream().use { zip.copyTo(it) }
+            }
+        }
+        val db = File(hub, "synthetic.sqlite")
+        requireNotNull(javaClass.getResourceAsStream("/staged-transit/coordinate.synthetic.sqlite")).use { input ->
+            db.outputStream().use { input.copyTo(it) }
+        }
+        val first = LocalDate.of(2026, 12, 13)
+        val last = first.plusDays(4)
+        val source = CompactTransitDaySource(db, first, last, 2, Array<List<TransitWalkEdge>>(2) { emptyList() }, ::androidDb)
+        val clock = TransitQueryClock(first,last)
+        val origin = TransitCoordinate(32.08, 34.782)
+        val destination = TransitCoordinate(32.08, 34.784)
+        requireNotNull(TransitFootAccess.open(graph)).use { foot ->
+            val query = CoordinateTransitPlanner(source,foot)
+            val moment = clock.origin(first.plusDays(1)).minusMinutes(10).toInstant()
+            val found = query.plan(moment,3600,origin,destination) as TransitPlanResult.Found
+            assertTrue(found.itinerary.legs.filterIsInstance<TransitLeg.Access>().single().seconds > 0)
+            assertTrue(found.itinerary.legs.filterIsInstance<TransitLeg.Egress>().single().seconds > 0)
+            assertEquals(listOf(0), foot.access(origin,source.nearbyStops(origin)).map { it.stop })
+            assertEquals(listOf(1), foot.egress(destination,source.nearbyStops(destination)).map { it.stop })
+            assertEquals(TransitPlanResult.NoWalkableStops,
+                query.plan(moment,3600,origin,TransitCoordinate(33.0,35.0)))
+        }
+    }
+
     private fun androidDb(file: File): SQLiteConnection {
         val db = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY)
         return object : SQLiteConnection {
@@ -78,11 +112,12 @@ class CompactTransitDayTest {
                     val index = values?.getOrNull(0) as? Int ?: 0
                     when (method.name) {
                         "close" -> row?.close()
-                        "bindText", "bindLong" -> args[index] = values[1].toString()
+                        "bindText", "bindLong", "bindDouble" -> args[index] = values[1].toString()
                         "step" -> (row ?: db.rawQuery(sql, args.values.toTypedArray()).also { row = it }).moveToNext()
                         "getLong" -> row!!.getLong(index)
                         "getText" -> row!!.getString(index)
                         "getBlob" -> row!!.getBlob(index)
+                        "getDouble" -> row!!.getDouble(index)
                         "isNull" -> row!!.isNull(index)
                         else -> error("Unexpected statement call ${method.name}")
                     }
