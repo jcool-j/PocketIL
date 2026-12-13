@@ -16,6 +16,30 @@ export ANDROID_SERIAL=${BASH_REMATCH[1]}
 [[ $(adb shell getprop ro.kernel.qemu | tr -d '\r') == 1 ]]
 mkdir -p "$out"
 exec > >(tee "$out/upgrade.txt") 2>&1
+collect() {
+    local rc=$?
+    trap - EXIT
+    timeout 12 adb logcat -d -b main -b system -b events -b crash -v threadtime > "$out/logcat.txt" 2>&1 || true
+    timeout 12 adb shell dumpsys activity exit-info "$pkg" > "$out/exit-info.txt" 2>&1 || true
+    local f=/data/user/0/$pkg/files/last_crash.txt
+    if timeout 10 adb shell test -f "$f"; then
+        timeout 10 adb exec-out cat "$f" > "$out/app-crash.txt" 2>&1 || true
+    fi
+    timeout 12 adb shell dumpsys dropbox --print data_app_crash > "$out/dropbox-java.txt" 2>&1 || true
+    timeout 12 adb shell dumpsys dropbox --print data_app_native_crash > "$out/dropbox-native.txt" 2>&1 || true
+    if (( rc != 0 )); then
+        timeout 12 adb exec-out screencap -p > "$out/failure-screen.png" || rm -f "$out/failure-screen.png"
+    fi
+    exit "$rc"
+}
+trap collect EXIT
+{
+    adb shell getprop sys.boot_completed
+    adb shell getprop ro.build.type
+    adb shell getprop ro.product.cpu.abilist64
+    adb shell getprop ro.dalvik.vm.native.bridge
+} > "$out/boot.txt"
+
 [[ $(adb shell getprop ro.build.type | tr -d '\r') == userdebug ]]
 abis=$(adb shell getprop ro.product.cpu.abilist64 | tr -d '\r')
 [[ ,$abis, == *,arm64-v8a,* ]]
@@ -42,29 +66,30 @@ grant_test_location() {
 }
 launch() {
     local label=$1 ready=0 i
-    adb logcat -c
+    adb logcat -b all -c
     if ! adb shell am start -W -n "$pkg/.MainActivity" > "$out/launch-$label.txt" 2>&1; then
         echo "$label: am start failed"
     elif ! grep -Eq '^Status: ok[[:space:]]*$' "$out/launch-$label.txt"; then
         echo "$label: am start did not report success"
     else
-        # Require two consecutive observations of the resumed activity with a live process.
-        for ((i=0; i<15; i++)); do
+        # Observe the resumed activity and live process across the same window as baseline QA.
+        for ((i=0; i<20; i++)); do
             if adb shell dumpsys activity activities > "$out/activities-$label.txt" 2>&1 &&
                 grep -Eq 'topResumedActivity=.*io\.github\.jcool_j\.pocketil/([.]MainActivity|io\.github\.jcool_j\.pocketil\.MainActivity)([[:space:]}]|$)' "$out/activities-$label.txt" &&
                 adb shell pidof "$pkg" > "$out/pid-$label.txt" 2>&1 &&
                 grep -Eq '^[0-9]+([[:space:]]+[0-9]+)*[[:space:]]*$' "$out/pid-$label.txt"; then
                 ready=$((ready+1))
-                if (( ready == 2 )); then break; fi
+
             else
                 ready=0
             fi
+            printf '%s ready=%s pid=%s\n' "$i" "$ready" "$(cat "$out/pid-$label.txt" 2>/dev/null || true)" >> "$out/readiness-$label.txt"
             sleep 1
         done
     fi
     # Capture fatal Java and native-launch evidence before evaluating readiness.
     adb logcat -d -b crash -v brief > "$out/crash-$label.txt"
-    if (( ready != 2 )) || grep -Fq "$pkg" "$out/crash-$label.txt"; then
+    if (( ready < 5 )) || grep -Fq "$pkg" "$out/crash-$label.txt"; then
         echo "$label: PocketIL failed foreground/process/crash checks" >&2
         cat "$out/launch-$label.txt" >&2
         grep -E 'topResumedActivity=' "$out/activities-$label.txt" >&2 || true
