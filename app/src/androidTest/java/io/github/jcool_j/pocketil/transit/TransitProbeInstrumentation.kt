@@ -28,8 +28,13 @@ class TransitProbeInstrumentation : Instrumentation() {
                 if ("התעריף לא מאומת" in summary || "probe failed" in summary) break
                 SystemClock.sleep(200)
             }
-            check(listOf("בערך 00:01 עד 00:05", "תוקף הנתונים הסתיים ב־2026-12-17", "התעריף לא מאומת", "יעד סינתטי לבדיקה")
+            check(listOf("בערך 00:01 עד 00:05", "תוקף הנתונים הסתיים ב־2026-12-17", "התעריף לא מאומת", "יעד סינתטי לבדיקה", "הליכה לתחנת", "הליכה מהתחנה ליעד")
                 .all { it in summary }) { "Unexpected synthetic probe screen" }
+            val image = checkNotNull(uiAutomation.takeScreenshot()) { "No emulator screenshot" }
+            java.io.File(targetContext.filesDir, "synthetic-transit-result.png").outputStream().use {
+                check(image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+            }
+            image.recycle()
             result.putString("stream", "\nTRANSIT_PROBE_OK: overnight route, exact fare, estimated after expiry, private synthetic fixture\n")
             finish(Activity.RESULT_OK, result)
         } catch (e: Throwable) {
