@@ -1,0 +1,69 @@
+name: PocketIL synthetic transit emulator
+on:
+  push:
+    branches: [qa/pocketil-transit-synthetic]
+    paths:
+      - '.github/workflows/transit-synthetic-qa.yml'
+permissions:
+  contents: read
+jobs:
+  emulator:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qa/pocketil-transit-synthetic'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          gradle-version: '8.10.2'
+          cache-disabled: true
+      - name: Build pinned synthetic probe for x86_64
+        run: |
+          set -euo pipefail
+          mkdir transit-proof
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          git rev-parse HEAD^ | tee transit-proof/source.txt
+          git diff --exit-code HEAD^ HEAD -- app build.gradle.kts settings.gradle.kts gradle.properties
+          python3 - <<'PY'
+          import pathlib
+          p=pathlib.Path('app/build.gradle.kts')
+          s=p.read_text()
+          assert s.count('    defaultConfig {') == s.count('            isEnable = true') == 1
+          p.write_text(s.replace('    defaultConfig {', '    defaultConfig {\n        ndk { abiFilters += "x86_64" }')
+                        .replace('            isEnable = true', '            isEnable = false'))
+          PY
+          git diff -- app/build.gradle.kts > transit-proof/abi-only.diff
+          gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
+      - name: Boot Android and run synthetic coordinates, fare and expiry test
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: '35'
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: 'false'
+          emulator-boot-timeout: '300'
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -accel on
+          script: bash ci/transit-synthetic-qa.sh
+      - name: Upload only source pin and synthetic pass evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: synthetic-transit-probe
+          path: |
+            transit-proof/source.txt
+            transit-proof/abi-only.diff
+            transit-proof/network.txt
+            transit-proof/result.txt
+            transit-proof/probe-log.txt
+            transit-proof/result.png
+          retention-days: 3
+          if-no-files-found: warn
