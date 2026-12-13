@@ -13,6 +13,19 @@ internal object CiSearchQa {
     private const val QUERY = "קפה"
     private val main = Handler(Looper.getMainLooper())
 
+    fun verifyDirectory(db: io.github.jcool_j.pocketil.data.DirectoryDb) {
+        try {
+            check(db.isOpen && db.hasFts5 && db.hasRtree) { "native DB or indexes unavailable" }
+            val hits = db.search(QUERY, 32.0809, 34.7806)
+            val nearby = db.nearby(32.0809, 34.7806, radiusMeters = 1_000.0)
+            val categories = db.nearbyCategories(setOf("restaurant"), 32.0809, 34.7806, limit = 10)
+            check(hits.isNotEmpty() && nearby.isNotEmpty() && categories.isNotEmpty()) { "fixture query empty" }
+            Log.i(TAG, "SEARCH_NATIVE_DB_OK fts5=${db.hasFts5} rtree=${db.hasRtree} text=${hits.size} nearby=${nearby.size} category=${categories.size}")
+        } catch (t: Throwable) {
+            Log.e(TAG, "SEARCH_QA_FAILED native directory verification", t)
+        }
+    }
+
     fun start(searchBox: EditText, dataReady: () -> Boolean, resultsVisible: () -> Boolean) {
         awaitData(searchBox, dataReady, resultsVisible, 0)
     }

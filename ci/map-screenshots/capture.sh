@@ -114,6 +114,7 @@ if [[ $ready != true ]]; then
 fi
 grep -Fq 'MAP_FRAME_READY scene=search' "$search_log"
 grep -Fq 'SEARCH_RESULTS_VISIBLE' "$search_log"
+grep -Fq 'SEARCH_NATIVE_DB_OK fts5=true rtree=true' "$search_log"
 timeout 15 adb exec-out screencap -p > "$out/map-search.png"
 "$RUNNER_TEMP/map-qa-python/bin/python" "$qa/verify_png.py" "$out/map-search.png" search
 

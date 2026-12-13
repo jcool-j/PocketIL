@@ -29,6 +29,7 @@ replace(activity, "\n        mapController.setup()", """
             io.github.jcool_j.pocketil.map.CiNavQa.start(this, mapController, guidanceView)
         }
         if (ciScene == "search") mapController.ciOnReady = {
+            io.github.jcool_j.pocketil.map.CiSearchQa.verifyDirectory(directory)
             io.github.jcool_j.pocketil.map.CiSearchQa.start(searchBox,
                 { directory.isReady },
                 { resultsScroll.visibility == android.view.View.VISIBLE })
