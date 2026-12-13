@@ -64,6 +64,50 @@ class TransitRouterTest {
         assertEquals(7200, clock.elapsedSeconds(clock.origin(march.plusDays(1)), march, 90_000))
     }
 
+    @Test fun agreesWithIndependentEventSearchOnRandomSyntheticNetworks() {
+        val random = kotlin.random.Random(0x4A511)
+        val cases = 600
+        repeat(cases) { example ->
+            val patterns = List(5) { p ->
+                val stops = IntArray(random.nextInt(2, 6)) { random.nextInt(6) }
+                TransitPattern(stops, List(4) { t ->
+                    var clock = random.nextInt(40, 220)
+                    val times = IntArray(stops.size) { clock.also { clock += random.nextInt(1, 45) } }
+                    trip(4 * p + t, times, stops.indices.filter { random.nextBoolean() }.toSet(),
+                        stops.indices.filter { random.nextBoolean() }.toSet())
+                })
+            }
+            val links = Array<List<TransitWalkEdge>>(6) { from ->
+                (0..5).filter { it != from && random.nextInt(6) == 0 }.map { TransitWalkEdge(it, random.nextInt(1, 35)) }
+            }
+            val start = random.nextInt(20, 150)
+            val dest = random.nextInt(1, 6)
+            val egress = random.nextInt(20)
+            val oracle = java.util.PriorityQueue(compareBy<Triple<Int, Int, Int>> { it.first })
+            oracle.add(Triple(start, 0, 0))
+            val visited = mutableSetOf<Triple<Int, Int, Int>>()
+            var expected: Int? = null
+            while (oracle.isNotEmpty()) {
+                val item = oracle.remove()
+                if (!visited.add(item)) continue
+                val (time, stop, n) = item
+                if (n > 0 && stop == dest && time + egress < 280) expected = minOf(expected ?: Int.MAX_VALUE, time + egress)
+                if (n == 3) continue
+                val ready = if (n == 0) listOf(stop to time) else listOf(stop to time + 12) + links[stop].map { it.to to time + it.seconds }
+                for ((from, earliest) in ready) for (p in patterns) for (t in p.trips) {
+                    for (i in p.stops.indices) if (p.stops[i] == from && t.canBoard[i] && t.departures[i] >= earliest) {
+                        for (j in i + 1 until p.stops.size) if (t.canAlight[j] && t.arrivals[j] < 280) {
+                            oracle.add(Triple(t.arrivals[j], p.stops[j], n + 1))
+                        }
+                    }
+                }
+            }
+            val actual = TransitRouter(6, patterns, links).route(start, 280, listOf(TransitAccess(0, 0)),
+                listOf(TransitAccess(dest, egress)), maxBoardings = 3, sameStopTransferSeconds = 12)
+            assertEquals("scenario $example", expected, actual?.arrival)
+        }
+    }
+
     @Test fun fareNeverGuessesMissingOrAmbiguousRules() {
         val a = TransitStandardFare(800, "ILS")
         val b = TransitStandardFare(1400, "ILS")
