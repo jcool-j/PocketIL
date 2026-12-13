@@ -1,0 +1,1 @@
+{"fixture":"synthetic","date":"2026-12-13","max_service_seconds":100000,"stop_count":2,"patterns":[{"stops":[0,1],"trips":[{"id":472,"shape":80,"times":[[800,801,1],[1000,1001,2]]}]}]}

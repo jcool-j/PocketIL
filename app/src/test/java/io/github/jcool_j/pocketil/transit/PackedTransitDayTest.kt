@@ -29,7 +29,10 @@ class PackedTransitDayTest {
 
     @Test fun readSelectedDayAndRouteItsSyntheticTrip() {
         val source = source()
-        payload()
+        val name = "day-${day.toEpochDay()}.bin"
+        requireNotNull(javaClass.getResourceAsStream("/$name")).use { stream ->
+            File(tmp.root, name).outputStream().use { stream.copyTo(it) }
+        }
         val trip = source.patternsForActiveDate(day).single().trips.single()
         assertEquals(472, trip.id)
         assertEquals(80, trip.shapeId)
