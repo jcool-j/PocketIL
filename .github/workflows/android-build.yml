@@ -127,6 +127,57 @@ jobs:
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           bash ci/android/verify-release-signing.sh "$APKSIGNER" app/build/outputs/apk/release
 
+      - name: Remove temporary signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/pocketil-release.keystore"
+
+      - name: Select the one-time 0.5.3 upgrade check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if grep -Eq '^[[:space:]]*versionName = "0\.6\.0"$' app/build.gradle.kts; then
+            notes=$(gh release view app-latest -R "$GITHUB_REPOSITORY" --json body --jq .body)
+            case "$notes" in
+              'versionName=0.5.3 '*) echo POCKETIL_CHECK_053_UPGRADE=true >> "$GITHUB_ENV" ;;
+              'versionName=0.6.0 '*) echo '0.6.0 already published' ;;
+              *) echo 'Unexpected upgrade baseline: review before publish' >&2; exit 1 ;;
+            esac
+          fi
+
+      - name: Prepare signed ARM64 upgrade smoke
+        if: ${{ env.POCKETIL_CHECK_053_UPGRADE == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p signed-upgrade-evidence
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          gh release download app-latest -R "$GITHUB_REPOSITORY" --pattern app-arm64-v8a-release.apk -O "$RUNNER_TEMP/pocketil-old.apk"
+          echo '8802ee97c742d2886a95c434c1b89a659c5381d01999e31f7ce4874b7e6708cc  '"$RUNNER_TEMP/pocketil-old.apk" | sha256sum --check
+
+      - name: Verify signed 0.5.3 to 0.6.0 in-place upgrade
+        if: ${{ env.POCKETIL_CHECK_053_UPGRADE == 'true' }}
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: '35'
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: '480'
+          disable-linux-hw-accel: 'false'
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -accel on
+          script: bash ci/android/signed-upgrade-smoke.sh "$RUNNER_TEMP/pocketil-old.apk" app/build/outputs/apk/release/app-arm64-v8a-release.apk signed-upgrade-evidence 0.6.0 13
+
+      - name: Upload signed-upgrade evidence only
+        if: ${{ always() && env.POCKETIL_CHECK_053_UPGRADE == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: pocketil-signed-upgrade-evidence
+          path: signed-upgrade-evidence/
+          if-no-files-found: warn
+
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
