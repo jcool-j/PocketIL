@@ -7,6 +7,9 @@ PocketIL uses three data files for offline maps, business search, and driving di
 
 ## הורדה | Download
 
+[האתר הרשמי: הורדת PocketIL, חבילת הנתונים ומדריך התקנה לאנדרואיד](https://pocketil.pages.dev/).  
+[Official website: download PocketIL, get the offline data pack, and see Android installation instructions](https://pocketil.pages.dev/).
+
 הקישורים תמיד מובילים לגרסה העדכנית ביותר (מהדורת `app-latest`).
 The links below always point to the latest release (`app-latest`).
 
