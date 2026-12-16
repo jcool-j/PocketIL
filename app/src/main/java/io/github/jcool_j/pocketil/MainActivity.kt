@@ -798,8 +798,19 @@ class MainActivity : ComponentActivity() {
     private fun updateFabOffset() {
         val barUp = bottomBar.view.visibility == View.VISIBLE
         val cardVisible = placeCard.card.visibility == View.VISIBLE
+        val sideCard = cardVisible && placeCardOnSide()
+        // A single row keeps both buttons below the search chrome on short
+        // landscape screens, on the opposite side from the card.
+        val orientation = if (sideCard) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        if (fabColumn.orientation != orientation) {
+            fabColumn.orientation = orientation
+            val params = myLocationFab.layoutParams as LinearLayout.LayoutParams
+            params.topMargin = if (sideCard) 0 else dp(12)
+            params.marginStart = if (sideCard) dp(12) else 0
+            myLocationFab.layoutParams = params
+        }
         var target = if (barUp) -bottomBar.view.height.toFloat() else 0f
-        if (cardVisible && placeCardOnSide()) {
+        if (sideCard) {
             // On rotation, don't animate from the old portrait offset, which
             // may now be entirely above the shorter window.
             fabColumn.animate().cancel()
