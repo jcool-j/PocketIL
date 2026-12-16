@@ -7,7 +7,9 @@ import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ProgressBar
 import android.widget.TextView
+import io.github.jcool_j.pocketil.data.AppUpdateState
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Test
@@ -55,6 +57,37 @@ class SettingsHistoryTest {
             val out = File("build/outputs/ui-screenshots/settings-history-row.png")
             out.parentFile!!.mkdirs()
             out.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        }
+    }
+
+    @Test fun appUpdateProgressChangesInPlaceAndCannotBeStartedTwice() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val context = controller.get()
+            var updates = 0
+            var state = AppUpdateState()
+            val panel = SettingsPanel(context, Fonts(context.assets), ScreenState(), { "מוכן" },
+                {}, {}, {}, onCheckAppUpdate = { updates++ }, appUpdateState = { state })
+            val view = panel.buildView()
+            context.setContentView(view)
+            panel.open()
+            fun children(v: View): List<View> = listOf(v) + if (v is ViewGroup)
+                (0 until v.childCount).flatMap { children(v.getChildAt(it)) } else emptyList()
+            val update = children(view).filterIsInstance<TextView>().single { it.text == "עדכון אפליקציה" }
+            val row = generateSequence(update as View) { it.parent as? View }.first { it.isClickable }
+            val bar = children(view).filterIsInstance<ProgressBar>().single()
+            assertEquals(View.GONE, bar.visibility)
+            row.performClick()
+            assertEquals(1, updates)
+            state = AppUpdateState("מוריד עדכון", "51%", busy = true, progress = 51)
+            panel.refreshMain()
+            assertFalse(row.isEnabled)
+            assertEquals(View.VISIBLE, bar.visibility)
+            assertEquals(51, bar.progress)
+            state = AppUpdateState("התקנת העדכון", waiting = true)
+            panel.refreshMain()
+            assertTrue(row.isEnabled)
+            assertEquals("התקנת העדכון", update.text.toString())
+            assertEquals(View.GONE, bar.visibility)
         }
     }
 }

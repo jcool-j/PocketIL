@@ -21,6 +21,7 @@ import android.widget.Toast
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import io.github.jcool_j.pocketil.R
+import io.github.jcool_j.pocketil.data.AppUpdateState
 import java.text.NumberFormat
 
 /** Settings and offline data. Data work remains owned by the host. */
@@ -35,7 +36,7 @@ class SettingsPanel(
     private val onCheckDataUpdate: () -> Unit = {},
     private val dataUpdateText: () -> String? = { null },
     private val onCheckAppUpdate: () -> Unit = {},
-    private val appUpdateText: () -> String? = { null },
+    private val appUpdateState: () -> AppUpdateState = { AppUpdateState() },
     private val onShareCrashLog: (() -> Unit)? = null,
     private val onClearSearchHistory: (() -> Unit)? = null,
     private val hasCrashLog: () -> Boolean = { false },
@@ -50,6 +51,7 @@ class SettingsPanel(
     private var mainScrollY = 0
     private var statusView: TextView? = null
     private var updateRow: UpdateRow? = null
+    private var appUpdateRow: AppUpdateRow? = null
     private var transferView: TransferView? = null
     private var transferError: String? = null
     private var download: OfflineDownload? = null
@@ -147,7 +149,7 @@ class SettingsPanel(
     /** Existing update-check callback; update the visible row without stealing scroll or focus. */
     fun refreshMain() {
         when (page) {
-            Page.MAIN -> updateRow?.show(appUpdateText())
+            Page.MAIN -> appUpdateRow?.show(appUpdateState())
             Page.OFFLINE -> updateRow?.show(dataUpdateText())
             else -> Unit
         }
@@ -161,6 +163,7 @@ class SettingsPanel(
         content.removeAllViews()
         statusView = null
         updateRow = null
+        appUpdateRow = null
         transferView = null
         when (next) {
             Page.MAIN -> showMain()
@@ -198,8 +201,21 @@ class SettingsPanel(
             "מצב ההתקנה, הורדה, ייבוא ועדכון נתונים", subpage = true) { show(Page.OFFLINE) })
 
         val app = settingsGroup("אפליקציה")
-        updateRow = updateCheck("בדיקת עדכון אפליקציה", "גרסה מותקנת: ${versionName()}",
-            appUpdateText(), onCheckAppUpdate, parent = app)
+        val fallback = "גרסה מותקנת: ${versionName()}"
+        val update = createRow(R.drawable.ic_refresh_24, "עדכון אפליקציה", fallback,
+            Palette.textPrimary, false, onCheckAppUpdate)
+        update.subtitle.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        app.addView(update.row)
+        val progress = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            contentDescription = "התקדמות הורדת העדכון"
+            progressTintList = ColorStateList.valueOf(Palette.googleBlue)
+        }
+        app.addView(progress, LinearLayout.LayoutParams(MATCH_PARENT, context.dp(12)).apply {
+            setMargins(context.dp(16), 0, context.dp(16), context.dp(10))
+        })
+        appUpdateRow = AppUpdateRow(update.row, update.title, update.subtitle, progress, fallback)
+            .also { it.show(appUpdateState()) }
 
         if (onClearSearchHistory != null) {
             settingsGroup("פרטיות").addView(settingsRow(R.drawable.ic_delete_24, "ניקוי היסטוריית חיפוש",
@@ -396,12 +412,28 @@ class SettingsPanel(
             row.isEnabled = state != OfflineUpdateState.CHECKING
             title.text = when {
                 state == OfflineUpdateState.ERROR -> "בדיקת עדכון מחדש"
-                value?.startsWith("יש גרסה חדשה") == true -> "פתיחת דף הגרסה החדשה"
                 else -> baseTitle
             }
             subtitle.text = value ?: fallback
             subtitle.setTextColor(if (state == OfflineUpdateState.ERROR) Palette.destructive
                 else Palette.textSecondary)
+        }
+    }
+
+    private class AppUpdateRow(
+        private val row: View, private val title: TextView, private val subtitle: TextView,
+        private val bar: ProgressBar, private val fallback: String,
+    ) {
+        fun show(state: AppUpdateState) {
+            row.isEnabled = !state.busy
+            title.text = state.title
+            subtitle.text = state.message ?: fallback
+            // Announce state changes, not every single percentage tick.
+            subtitle.accessibilityLiveRegion = if (state.progress == null)
+                View.ACCESSIBILITY_LIVE_REGION_POLITE else View.ACCESSIBILITY_LIVE_REGION_NONE
+            subtitle.setTextColor(if (state.error) Palette.destructive else Palette.textSecondary)
+            bar.visibility = if (state.progress == null) View.GONE else View.VISIBLE
+            bar.progress = state.progress ?: 0
         }
     }
 

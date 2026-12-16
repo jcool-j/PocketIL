@@ -64,7 +64,9 @@ def main():
     repo, sha, folder = sys.argv[1:]
     if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo) or not re.fullmatch(r'[0-9a-f]{40}', sha):
         raise ValueError('Invalid repository or source SHA')
-    version, = re.findall(r'versionName\s*=\s*"([0-9.]+)"', Path('app/build.gradle.kts').read_text())
+    gradle = Path('app/build.gradle.kts').read_text()
+    version, = re.findall(r'versionName\s*=\s*"([0-9.]+)"', gradle)
+    code, = re.findall(r'versionCode\s*=\s*([0-9]+)', gradle)
     base = f'repos/{repo}/releases'
     prefix = 'not-for-install-' + os.environ['GITHUB_RUN_ID'] + '-' + os.environ['GITHUB_RUN_ATTEMPT'] + '-'
 
@@ -164,7 +166,7 @@ def main():
 
             verify_main()
             promote(moves, rename, verify, move_tag,
-                    lambda: write_notes(f'versionName={version} (build {sha[:7]}). '
+                    lambda: write_notes(f'versionName={version} (build {sha[:7]}). versionCode={code} '
                                         'להתקנה בחרו באחד משלושת קובצי release.apk החתומים. '
                                         'קובצי debug ו-unsigned שנותרו כאן הם מגרסאות קודמות. '
                                         'נתוני האופליין מופצים בגרסאות data-*.'),

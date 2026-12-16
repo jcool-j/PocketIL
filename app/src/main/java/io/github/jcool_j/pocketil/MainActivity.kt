@@ -24,6 +24,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
+import io.github.jcool_j.pocketil.data.AppUpdater
 import io.github.jcool_j.pocketil.data.DataManager
 import io.github.jcool_j.pocketil.data.DirectoryDb
 import io.github.jcool_j.pocketil.data.SavedStore
@@ -131,8 +132,10 @@ class MainActivity : ComponentActivity() {
     // Update-check results shown as the settings row subtitles (inform only;
     // downloads start only from the user's own tap).
     private var dataUpdateStatus: String? = null
-    private var appUpdateStatus: String? = null
-    private var appUpdateUrl: String? = null
+    private lateinit var appUpdater: AppUpdater
+    private val appInstallPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (::appUpdater.isInitialized) appUpdater.onPermissionResult()
+    }
 
     /** Force Hebrew + RTL as the app's language, whatever the device locale is. */
     override fun attachBaseContext(newBase: Context) {
@@ -315,6 +318,10 @@ class MainActivity : ComponentActivity() {
             setMargins(dp(12), 0, dp(12), dp(82))
         })
 
+        appUpdater = AppUpdater(this, appInstallPermission::launch) {
+            settings.refreshMain()
+            updateBadges()
+        }
         // ---- Settings panel (full screen, own "tab" for data downloads)
         settings = SettingsPanel(this, fonts, screenState,
             statusText = { dataManager.statusText() },
@@ -330,8 +337,8 @@ class MainActivity : ComponentActivity() {
                 }
             },
             dataUpdateText = { dataUpdateStatus },
-            onCheckAppUpdate = { checkAppUpdate(silent = false) },
-            appUpdateText = { appUpdateStatus },
+            onCheckAppUpdate = { appUpdater.check(silent = false) },
+            appUpdateState = { appUpdater.state },
             onDelete = { dataManager.delete() },
             onClearSearchHistory = { searchController.clearHistory() },
             onShareCrashLog = {
@@ -1100,47 +1107,18 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() { super.onStop(); mapView.onStop() }
-    override fun onDestroy() { super.onDestroy(); directory.close(); mapView.onDestroy() }
-    override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
-
-    /** App update CHECK from the GitHub repo - informs only. When a newer
-     * version exists, tapping the row again opens the release page.
-     * [silent] (the automatic on-open check) never shows failure text. */
-    private fun checkAppUpdate(silent: Boolean = false) {
-        val pending = appUpdateUrl
-        if (pending != null && !silent) {
-            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(pending)))
-            return
-        }
-        if (!silent) {
-            appUpdateStatus = "בודק..."
-            settings.refreshMain()
-        }
-        lifecycleScope.launch {
-            val latest = io.github.jcool_j.pocketil.data.DataDownloader.latestAppRelease()
-            val current = try {
-                packageManager.getPackageInfo(packageName, 0).versionName ?: ""
-            } catch (_: Exception) { "" }
-            val msg = when {
-                latest == null -> if (silent) null else "בדיקת העדכון נכשלה - בדקו חיבור לאינטרנט"
-                latest.versionName == null ->
-                    if (silent) null else "גרסה מותקנת $current - לא נמצא מידע על גרסה חדשה"
-                isNewerVersion(latest.versionName, current) -> {
-                    appUpdateUrl = latest.url
-                    "יש גרסה חדשה: ${latest.versionName} (מותקנת $current) - לחצו להורדה"
-                }
-                else -> if (silent) null else "האפליקציה מעודכנת ($current)"
-            }
-            if (msg != null) appUpdateStatus = msg
-            settings.refreshMain()
-            updateBadges()
-        }
+    override fun onDestroy() {
+        if (::appUpdater.isInitialized) appUpdater.close()
+        super.onDestroy()
+        directory.close()
+        mapView.onDestroy()
     }
+    override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
 
     /** Red dot on the settings tab while any update is waiting. */
     private fun updateBadges() {
         val waiting = dataUpdateStatus?.startsWith("יש עדכון") == true ||
-            appUpdateStatus?.startsWith("יש גרסה חדשה") == true
+            appUpdater.state.waiting
         bottomBar.setBadge(BottomNavBar.Tab.SETTINGS, waiting)
     }
 
@@ -1152,7 +1130,10 @@ class MainActivity : ComponentActivity() {
         if (!::dataManager.isInitialized || !::bottomBar.isInitialized || !::settings.isInitialized) return
         val prefs = getSharedPreferences("update_checks", MODE_PRIVATE)
         val now = System.currentTimeMillis()
-        if (now - prefs.getLong("last_auto_check", 0L) < 24L * 60 * 60 * 1000) return
+        if (now - prefs.getLong("last_auto_check", 0L) < 24L * 60 * 60 * 1000) {
+            appUpdater.check(silent = true, checkNetwork = false)
+            return
+        }
         prefs.edit().putLong("last_auto_check", now).apply()
         dataManager.checkDataUpdate { msg ->
             if (msg.startsWith("יש עדכון")) {
@@ -1161,17 +1142,6 @@ class MainActivity : ComponentActivity() {
                 updateBadges()
             }
         }
-        checkAppUpdate(silent = true)
-    }
-
-    /** Semver compare: true when [latest] is strictly newer than [current]. */
-    private fun isNewerVersion(latest: String, current: String): Boolean {
-        fun parts(v: String) = v.split(".").map { it.toIntOrNull() ?: 0 }
-        val a = parts(latest); val b = parts(current)
-        for (i in 0 until maxOf(a.size, b.size)) {
-            val x = a.getOrElse(i) { 0 }; val y = b.getOrElse(i) { 0 }
-            if (x != y) return x > y
-        }
-        return false
+        appUpdater.check(silent = true)
     }
 }
