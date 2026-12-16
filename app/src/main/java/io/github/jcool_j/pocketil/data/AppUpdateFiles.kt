@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import android.util.AtomicFile
 import androidx.core.content.pm.PackageInfoCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -80,10 +81,11 @@ internal object AppUpdateFiles {
 
     suspend fun download(context: Context, release: Release, asset: Asset, progress: suspend (Int) -> Unit): File =
         withContext(Dispatchers.IO) {
-            val directory = File(context.cacheDir, "app-update")
+            val directory = staging(context)
             if (!directory.isDirectory && !directory.mkdirs()) throw IOException("Update cache unavailable")
             val tmp = File(directory, "update.part.apk")
             val ready = File(directory, "pocketil-update.apk")
+            val marker = AtomicFile(File(directory, "verified.json"))
             val conn = open(asset.url)
             try {
                 if (conn.responseCode != 200 || conn.url.protocol != "https") throw IOException("APK download failed")
@@ -97,14 +99,56 @@ internal object AppUpdateFiles {
                         }
                     }
                 }
-                validateApk(context, tmp, release)
+                val code = validateApk(context, tmp, release.name, release.code)
+                marker.delete()
                 if (!tmp.renameTo(ready)) throw IOException("Could not stage update")
+                val handle = marker.startWrite()
+                try {
+                    handle.write(JSONObject().put("name", release.name).put("code", code)
+                        .put("size", asset.size).put("digest", asset.digest).toString().toByteArray(Charsets.UTF_8))
+                    marker.finishWrite(handle)
+                } catch (e: IOException) {
+                    marker.failWrite(handle)
+                    ready.delete()
+                    throw e
+                }
                 ready
             } finally {
                 tmp.delete()
                 conn.disconnect()
             }
         }
+
+    /** Recover only a complete staged download, and revalidate it before reuse. */
+    suspend fun recover(context: Context): File? = withContext(Dispatchers.IO) {
+        val directory = staging(context)
+        val ready = File(directory, "pocketil-update.apk")
+        val marker = AtomicFile(File(directory, "verified.json"))
+        if (!ready.isFile && !marker.baseFile.isFile) return@withContext null
+        try {
+            val meta = JSONObject(marker.readFully().toString(Charsets.UTF_8))
+            val size = meta.getLong("size")
+            val digest = meta.getString("digest")
+            if (size !in 1L..MAX_APK_BYTES || ready.length() != size ||
+                !sha256.matches("sha256:$digest")) throw IOException("Invalid staged download")
+            ready.inputStream().use { input ->
+                copyVerified(input, object : OutputStream() {
+                    override fun write(b: Int) = Unit
+                    override fun write(b: ByteArray, off: Int, len: Int) = Unit
+                }, Asset("", size, digest)) { ensureActive() }
+            }
+            validateApk(context, ready, meta.getString("name"), meta.getLong("code"))
+            ready
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            marker.delete()
+            ready.delete()
+            null
+        }
+    }
+
+    private fun staging(context: Context) = File(context.cacheDir, "app-update")
 
     internal suspend fun copyVerified(input: InputStream, output: OutputStream, asset: Asset,
                                       progress: suspend (Int) -> Unit) {
@@ -130,7 +174,7 @@ internal object AppUpdateFiles {
     }
 
     @Suppress("DEPRECATION")
-    private fun validateApk(context: Context, file: File, release: Release) {
+    private fun validateApk(context: Context, file: File, name: String, expectedCode: Long?): Long {
         val pm = context.packageManager
         val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES
             else PackageManager.GET_SIGNATURES
@@ -138,12 +182,13 @@ internal object AppUpdateFiles {
         val apk = pm.getPackageArchiveInfo(file.absolutePath, flags) ?: throw IOException("Invalid APK")
         val code = PackageInfoCompat.getLongVersionCode(apk)
         if (apk.packageName != installed.packageName || code <= PackageInfoCompat.getLongVersionCode(installed) ||
-            (release.code != null && code != release.code) || apk.versionName != release.name)
+            (expectedCode != null && code != expectedCode) || apk.versionName != name)
             throw IOException("APK package/version mismatch")
         fun signers(info: PackageInfo) = if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners
             else info.signatures
         val expected = signers(installed)?.toSet().orEmpty()
         if (expected.isEmpty() || signers(apk)?.toSet() != expected) throw IOException("APK signature mismatch")
+        return code
     }
 
     private fun open(url: String) = (URL(url).openConnection() as HttpURLConnection).apply {

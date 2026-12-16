@@ -71,10 +71,48 @@ jobs:
           name: pocketil-debug-apks
           path: app/build/outputs/apk/debug/*.apk
 
+  updater-smoke:
+    # Exercise the real installer using isolated debug-signed APKs, never production secrets.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Build matching debug APKs
+        run: bash ci/android/build-updater-fixtures.sh "$RUNNER_TEMP/updater-fixtures"
+      - name: Enable hardware acceleration on the CI runner
+        run: |
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+      - name: Exercise Android's installer after recovery
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: '35'
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: '360'
+          disable-linux-hw-accel: 'false'
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -accel on
+          script: bash ci/android/updater-installer-smoke.sh "$RUNNER_TEMP/updater-fixtures" updater-evidence
+      - name: Upload installer test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: updater-installer-evidence
+          path: updater-evidence/
+          if-no-files-found: ignore
+
   release:
     # Keep write permissions and the release signing environment out of UI branches and PRs.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: build
+    needs: [build, updater-smoke]
     concurrency:
       group: pocketil-app-latest-publication
       cancel-in-progress: false
@@ -132,34 +170,34 @@ jobs:
           echo POCKETIL_KEYSTORE= >> "$GITHUB_ENV"
           gradle --stop
 
-      - name: Select the one-time 0.6.0 upgrade check
+      - name: Prepare signed ARM64 upgrade smoke
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          if grep -Eq '^[[:space:]]*versionName = "0\.7\.0"$' app/build.gradle.kts; then
-            notes=$(gh release view app-latest -R "$GITHUB_REPOSITORY" --json body --jq .body)
-            case "$notes" in
-              'versionName=0.6.0 '*) echo POCKETIL_CHECK_060_UPGRADE=true >> "$GITHUB_ENV" ;;
-              'versionName=0.7.0 '*) echo '0.7.0 already published' ;;
-              *) echo 'Unexpected upgrade baseline: review before publish' >&2; exit 1 ;;
-            esac
-          fi
-
-      - name: Prepare signed ARM64 upgrade smoke
-        if: ${{ env.POCKETIL_CHECK_060_UPGRADE == 'true' }}
         run: |
           set -euo pipefail
           mkdir -p signed-upgrade-evidence
           test -c /dev/kvm
           sudo chmod a+rw /dev/kvm
           test ! -e "$RUNNER_TEMP/pocketil-release.keystore"
+          asset=app-arm64-v8a-release.apk
+          metadata=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/app-latest")
+          digest=$(jq -er --arg name "$asset" '.assets[] | select(.name == $name and .state == "uploaded") | .digest' <<< "$metadata")
+          [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 \
-            -o "$RUNNER_TEMP/pocketil-old.apk" "https://github.com/$GITHUB_REPOSITORY/releases/download/app-latest/app-arm64-v8a-release.apk"
-          echo '8967b556d4bcbbfacd34c6b02338fd086f1c6b0b70f805a87477319841080a7f  '"$RUNNER_TEMP/pocketil-old.apk" | sha256sum --check
+            -o "$RUNNER_TEMP/pocketil-old.apk" "https://github.com/$GITHUB_REPOSITORY/releases/download/app-latest/$asset"
+          printf '%s  %s\n' "${digest#sha256:}" "$RUNNER_TEMP/pocketil-old.apk" | sha256sum --check
+          aapt=$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -1)
+          for row in "OLD:$RUNNER_TEMP/pocketil-old.apk" "NEW:app/build/outputs/apk/release/$asset"; do
+            prefix=${row%%:*}
+            info=$("$aapt" dump badging "${row#*:}" | sed -n '/^package:/p')
+            [[ $info == *"name='io.github.jcool_j.pocketil'"* ]]
+            code=$(sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" <<< "$info")
+            version=$(sed -n "s/.*versionName='\([0-9.]*\)'.*/\1/p" <<< "$info")
+            [[ $code =~ ^[0-9]+$ && $version =~ ^[0-9]+(\.[0-9]+)+$ ]]
+            printf 'POCKETIL_%s_CODE=%s\nPOCKETIL_%s_VERSION=%s\n' "$prefix" "$code" "$prefix" "$version" >> "$GITHUB_ENV"
+          done
 
-      - name: Verify signed 0.6.0 to 0.7.0 in-place upgrade
-        if: ${{ env.POCKETIL_CHECK_060_UPGRADE == 'true' }}
+      - name: Verify signed in-place upgrade before publishing
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: '35'
@@ -169,13 +207,13 @@ jobs:
           emulator-boot-timeout: '480'
           disable-linux-hw-accel: 'false'
           emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -accel on
-          script: bash ci/android/signed-upgrade-smoke.sh "$RUNNER_TEMP/pocketil-old.apk" app/build/outputs/apk/release/app-arm64-v8a-release.apk signed-upgrade-evidence 0.7.0 14
+          script: bash ci/android/signed-upgrade-smoke.sh "$RUNNER_TEMP/pocketil-old.apk" app/build/outputs/apk/release/app-arm64-v8a-release.apk signed-upgrade-evidence "$POCKETIL_NEW_VERSION" "$POCKETIL_NEW_CODE" "$POCKETIL_OLD_VERSION" "$POCKETIL_OLD_CODE"
 
       - name: Upload signed-upgrade evidence only
-        if: ${{ always() && env.POCKETIL_CHECK_060_UPGRADE == 'true' }}
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: pocketil-signed-upgrade-evidence
+          name: signed-upgrade-evidence
           path: signed-upgrade-evidence/
           if-no-files-found: warn
 

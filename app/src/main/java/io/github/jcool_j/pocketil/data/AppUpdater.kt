@@ -38,16 +38,11 @@ internal class AppUpdater(
     private var work: Job? = null
     private var downloadAfterCheck = false
     private var permissionPending = false
-    private var candidate: AppUpdateFiles.Release? = null
     private var ready: File? = null
     private var universalDialog: AlertDialog? = null
 
-    fun check(silent: Boolean) {
-        if (universalDialog?.isShowing == true) return
-        if (!silent && ready?.isFile == true) {
-            if (!permissionPending) install()
-            return
-        }
+    fun check(silent: Boolean, checkNetwork: Boolean = true) {
+        if (universalDialog?.isShowing == true || permissionPending) return
         if (work?.isActive == true) {
             if (!silent && !state.busy) {
                 downloadAfterCheck = true
@@ -55,48 +50,51 @@ internal class AppUpdater(
             }
             return
         }
-        if (silent && (candidate != null || ready != null)) return
         downloadAfterCheck = !silent
         if (!silent) checking()
         work = activity.lifecycleScope.launch {
             try {
-                val selected = candidate?.takeIf { downloadAfterCheck } ?: AppUpdateFiles.latest()
-                val installed = activity.packageManager.getPackageInfo(activity.packageName, 0)
-                val name = installed.versionName.orEmpty()
-                val code = PackageInfoCompat.getLongVersionCode(installed)
-                if (selected == null) {
-                    if (downloadAfterCheck) error("לא נמצא מידע על העדכון. נסו שוב.")
+                ready = AppUpdateFiles.recover(activity)
+                if (ready != null) {
+                    if (downloadAfterCheck) activity.lifecycle.withResumed { install() }
+                    else ready("העדכון כבר הורד. לחצו להתקנה.")
                     return@launch
                 }
-                if (!selected.newerThan(code, name)) {
-                    if (downloadAfterCheck) show(AppUpdateState(message = "האפליקציה מעודכנת ($name)"))
-                    return@launch
-                }
-                val asset = selected.asset
-                if (asset == null) {
-                    if (selected.universal == null) {
-                        if (downloadAfterCheck) error("לא נמצא קובץ עדכון שתואם למכשיר.")
-                    } else {
-                        candidate = selected
-                        show(AppUpdateState("אפשרויות עדכון", "אין APK ייעודי תואם. זמינה גרסה אוניברסלית.",
-                            waiting = true))
-                        if (downloadAfterCheck) activity.lifecycle.withResumed { offerUniversal(selected) }
-                    }
-                    return@launch
-                }
-                if (!downloadAfterCheck) {
-                    candidate = selected
-                    show(AppUpdateState("הורדת גרסה ${selected.name}", "עדכון זמין. לחצו להורדה ולהתקנה.", waiting = true))
-                    return@launch
-                }
-                transfer(selected, asset)
+                if (checkNetwork || downloadAfterCheck) resolveFresh(confirmed = null)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                if (downloadAfterCheck) error(if (state.progress != null)
-                    "לא ניתן להוריד או לאמת את העדכון. נסו שוב." else
-                    "בדיקת העדכון נכשלה. בדקו את החיבור ונסו שוב.")
+                if (downloadAfterCheck) error("בדיקת העדכון נכשלה. בדקו את החיבור ונסו שוב.")
             }
+        }
+    }
+
+    private suspend fun resolveFresh(confirmed: AppUpdateFiles.Asset?) {
+        val selected = AppUpdateFiles.latest()
+        val installed = activity.packageManager.getPackageInfo(activity.packageName, 0)
+        val name = installed.versionName.orEmpty()
+        val code = PackageInfoCompat.getLongVersionCode(installed)
+        if (selected == null) {
+            if (downloadAfterCheck) error("לא נמצא מידע על העדכון. נסו שוב.")
+            return
+        }
+        if (!selected.newerThan(code, name)) {
+            if (downloadAfterCheck) show(AppUpdateState(message = "האפליקציה מעודכנת ($name)"))
+            return
+        }
+        val exact = selected.asset
+        val universal = selected.universal
+        when {
+            exact != null && downloadAfterCheck -> transfer(selected, exact)
+            exact != null -> show(AppUpdateState("הורדת גרסה ${selected.name}",
+                "עדכון זמין. לחצו להורדה ולהתקנה.", waiting = true))
+            universal != null && universal == confirmed -> transfer(selected, universal)
+            universal != null -> {
+                show(AppUpdateState("אפשרויות עדכון", "אין APK ייעודי תואם. זמינה גרסה אוניברסלית.",
+                    waiting = true))
+                if (downloadAfterCheck) activity.lifecycle.withResumed { offerUniversal(selected) }
+            }
+            downloadAfterCheck -> error("לא נמצא קובץ עדכון שתואם למכשיר.")
         }
     }
 
@@ -109,7 +107,17 @@ internal class AppUpdater(
             .setMessage("לא נמצא APK ייעודי שתואם למכשיר. הקובץ האוניברסלי גדול יותר (כ־$size מ״ב).")
             .setNegativeButton("לא עכשיו", null)
             .setPositiveButton("הורדה") { _, _ ->
-                work = activity.lifecycleScope.launch { transfer(release, asset) }
+                checking()
+                work = activity.lifecycleScope.launch {
+                    try {
+                        // The rolling release may have changed while the dialog was open.
+                        resolveFresh(confirmed = asset)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        error("בדיקת העדכון נכשלה. בדקו את החיבור ונסו שוב.")
+                    }
+                }
             }
             .create()
         universalDialog = dialog
@@ -119,7 +127,6 @@ internal class AppUpdater(
     }
 
     private suspend fun transfer(release: AppUpdateFiles.Release, asset: AppUpdateFiles.Asset) {
-        candidate = null
         downloading(0)
         try {
             val file = AppUpdateFiles.download(activity, release, asset) { pct ->
@@ -139,13 +146,18 @@ internal class AppUpdater(
     }
 
     fun onPermissionResult() {
-        if (!permissionPending) return
+        work?.cancel()
         permissionPending = false
-        if (activity.packageManager.canRequestPackageInstalls()) {
-            if (ready?.isFile == true) install()
-            else error("קובץ העדכון כבר לא זמין. הורידו אותו שוב.")
-        } else {
-            ready("כדי להתקין, יש לאפשר ל־PocketIL להתקין אפליקציות. לחצו כדי לנסות שוב.")
+        checking()
+        work = activity.lifecycleScope.launch {
+            ready = AppUpdateFiles.recover(activity)
+            if (ready == null) {
+                error("קובץ העדכון כבר לא זמין. הורידו אותו שוב.")
+            } else if (activity.packageManager.canRequestPackageInstalls()) {
+                activity.lifecycle.withResumed { install() }
+            } else {
+                ready("כדי להתקין, יש לאפשר ל־PocketIL להתקין אפליקציות. לחצו כדי לנסות שוב.")
+            }
         }
     }
 

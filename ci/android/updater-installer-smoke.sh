@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# Drive only the real Android UI on this ephemeral CI emulator.
+set -euo pipefail
+in=${1:?fixtures directory}; out=${2:?evidence directory}
+pkg=io.github.jcool_j.pocketil
+mapfile -t targets < <(adb devices | awk 'NR>1 && NF>=2 {print $1, $2}')
+[[ ${#targets[@]} == 1 && ${targets[0]} =~ ^(emulator-[0-9]+)\ device$ ]]
+export ANDROID_SERIAL=${BASH_REMATCH[1]}
+[[ $(adb shell getprop ro.kernel.qemu | tr -d '\r') == 1 ]]
+mkdir -p "$out"
+exec > >(tee "$out/installer.txt") 2>&1
+collect() {
+    rc=$?
+    trap - EXIT
+    timeout 12 adb logcat -d -b crash -v brief > "$out/crash-log.txt" 2>&1 || true
+    timeout 12 adb shell dumpsys activity activities > "$out/activities.txt" 2>&1 || true
+    if (( rc != 0 )); then timeout 10 adb exec-out screencap -p > "$out/failure.png" || true; fi
+    exit "$rc"
+}
+trap collect EXIT
+next_code=$(jq -re .code "$in/next.json")
+adb install "$in/old.apk" | grep -Fx Success
+adb shell pm grant "$pkg" android.permission.ACCESS_COARSE_LOCATION
+adb shell pm grant "$pkg" android.permission.ACCESS_FINE_LOCATION
+adb shell wm size 720x1280
+adb shell wm density 320
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+adb shell "run-as $pkg mkdir -p cache/app-update shared_prefs"
+write_file() { adb shell -T "run-as $pkg sh -c 'cat > $2'" < "$1"; }
+write_file "$in/next.apk" cache/app-update/pocketil-update.apk
+write_file "$in/next.json" cache/app-update/verified.json
+# Keep this test completely off the release network.
+printf '<map><long name="last_auto_check" value="%s" /></map>\n' "$(date +%s)000" > "$out/no-network-prefs.xml"
+write_file "$out/no-network-prefs.xml" shared_prefs/update_checks.xml
+current_code() {
+    adb shell dumpsys package "$pkg" | sed -n "s/^[[:space:]]*versionCode=\([0-9]*\).*/\1/p" | head -1
+}
+old_code=$(current_code)
+[[ $old_code =~ ^[0-9]+$ && $next_code -eq $((old_code+1)) ]]
+node() {
+    local label=$1 action=${2:-find} point i
+    for ((i=0; i<8; i++)); do
+        if timeout 12 adb shell uiautomator dump /sdcard/pocketil-window.xml >/dev/null &&
+            timeout 5 adb pull /sdcard/pocketil-window.xml "$out/window.xml" >/dev/null; then
+            point=$(python3 - "$out/window.xml" "$label" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+path, choices = sys.argv[1:]
+options = {s.casefold() for s in choices.split('|')}
+nodes = list(ET.parse(path).iter('node'))
+for attr in ('text', 'content-desc', 'resource-id'):
+    for n in nodes:
+        if n.get(attr, '').casefold() not in options or n.get('enabled') != 'true':
+            continue
+        x0, y0, x1, y1 = map(int, re.findall(r'\d+', n.get('bounds', '')))
+        if x1 > x0 and y1 > y0:
+            print((x0+x1)//2, (y0+y1)//2)
+            sys.exit()
+PY
+)
+            if [[ -n "$point" ]]; then
+                echo "Android UI: $label"
+                if [[ $action == tap ]]; then
+                    read -r x y <<< "$point"
+                    adb shell input tap "$x" "$y"
+                fi
+                return
+            fi
+        fi
+        sleep 1
+    done
+    echo "Could not find Android UI: $label" >&2
+    return 1
+}
+open_update() {
+    adb shell am start -W -n "$pkg/.MainActivity"
+    node 'הגדרות' tap
+    node 'התקנת העדכון' tap
+}
+# The staged files were written while the app process was not running. A cold
+# launch must recover and validate them, not fetch the current public release.
+adb shell am force-stop "$pkg"
+open_update
+node 'Allow from this source|android:id/switch_widget|com.android.settings:id/switch_widget'
+adb shell input keyevent KEYCODE_BACK
+node 'התקנת העדכון'
+[[ $(current_code) == "$old_code" ]]
+adb shell am force-stop "$pkg"
+open_update
+node 'Allow from this source|android:id/switch_widget|com.android.settings:id/switch_widget' tap
+adb shell input keyevent KEYCODE_BACK
+node 'Cancel|לא עכשיו|ביטול' tap
+[[ $(current_code) == "$old_code" ]]
+adb shell am force-stop "$pkg"
+open_update
+node 'Install|Update|התקנה|עדכון' tap
+for ((i=0;i<24;i++)); do
+    [[ $(current_code) == "$next_code" ]] && break
+    sleep 1
+done
+[[ $(current_code) == "$next_code" ]]
+echo "INSTALLER_SMOKE_OK staged update restored, permission denial and installer cancel preserved the existing version, and Android installed versionCode $next_code"

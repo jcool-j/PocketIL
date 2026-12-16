@@ -6,6 +6,8 @@ new=${2:?new arm64 APK}
 out=${3:?evidence directory}
 expected_name=${4:?candidate versionName}
 expected_code=${5:?candidate versionCode}
+old_name=${6:?baseline versionName}
+old_code=${7:?baseline versionCode}
 pkg=io.github.jcool_j.pocketil
 # Scope every command, including root and temporary grants, to the single CI emulator.
 mapfile -t targets < <(adb devices | awk 'NR>1 && NF>=2 {print $1, $2}')
@@ -98,7 +100,7 @@ launch() {
     fi
     echo "$label: PocketIL MainActivity foreground, process alive, no package crash"
 }
-check_version 13 0.6.0
+check_version "$old_code" "$old_name"
 grant_test_location
 launch old
 adb shell am force-stop "$pkg"
@@ -107,17 +109,31 @@ uidgid=$(adb shell stat -c '%u:%g' "$base" | tr -d '\r')
 [[ $uidgid =~ ^[0-9]+:[0-9]+$ ]]
 fixture="$out/saved-fixture.json"
 printf '%s\n' '[{"id":990001,"name":"PocketIL QA saved fixture","lat":32.08,"lon":34.78}]' > "$fixture"
-adb shell "mkdir -p '$base/files' && chown '$uidgid' '$base/files' && chmod 700 '$base/files' && restorecon '$base/files'"
-adb push "$fixture" "$base/files/saved_places.json"
-adb shell "chown '$uidgid' '$base/files/saved_places.json' && chmod 600 '$base/files/saved_places.json' && restorecon '$base/files/saved_places.json'"
-adb exec-out cat "$base/files/saved_places.json" | cmp "$fixture" -
+offline_fixture=app/src/test/resources/israel_directory_fixture.db
+prefs_fixture="$out/preferences-fixture.xml"
+printf '%s\n' '<map><boolean name="markersEnabled" value="false" /></map>' > "$prefs_fixture"
+adb shell "mkdir -p '$base/files' '$base/shared_prefs' && chown '$uidgid' '$base/files' '$base/shared_prefs' && chmod 700 '$base/files' '$base/shared_prefs' && restorecon '$base/files' '$base/shared_prefs'"
+seed() {
+    local fixture=$1 target=$2
+    adb push "$fixture" "$base/$target"
+    adb shell "chown '$uidgid' '$base/$target' && chmod 600 '$base/$target' && restorecon '$base/$target'"
+}
+verify_data() {
+    adb exec-out cat "$base/files/saved_places.json" | cmp "$fixture" -
+    adb exec-out cat "$base/files/israel_directory.db" | cmp "$offline_fixture" -
+    adb exec-out cat "$base/shared_prefs/upgrade_smoke.xml" | cmp "$prefs_fixture" -
+}
+seed "$fixture" files/saved_places.json
+seed "$offline_fixture" files/israel_directory.db
+seed "$prefs_fixture" shared_prefs/upgrade_smoke.xml
+verify_data
 # No uninstall and no data reset between these two installs.
 adb install -r --abi arm64-v8a "$new" | grep -Fx 'Success'
 check_version "$expected_code" "$expected_name"
-adb exec-out cat "$base/files/saved_places.json" | cmp "$fixture" -
+verify_data
 grant_test_location
 launch upgraded
-adb exec-out cat "$base/files/saved_places.json" | cmp "$fixture" -
-echo 'SIGNED_UPGRADE_OK saved_places.json preserved byte-for-byte'
+verify_data
+echo 'SIGNED_UPGRADE_OK saved places, offline database and preferences preserved'
 # Leave a screenshot as evidence; no signing secrets are anywhere on the guest.
 adb exec-out screencap -p > "$out/signed-upgrade.png"

@@ -1130,7 +1130,10 @@ class MainActivity : ComponentActivity() {
         if (!::dataManager.isInitialized || !::bottomBar.isInitialized || !::settings.isInitialized) return
         val prefs = getSharedPreferences("update_checks", MODE_PRIVATE)
         val now = System.currentTimeMillis()
-        if (now - prefs.getLong("last_auto_check", 0L) < 24L * 60 * 60 * 1000) return
+        if (now - prefs.getLong("last_auto_check", 0L) < 24L * 60 * 60 * 1000) {
+            appUpdater.check(silent = true, checkNetwork = false)
+            return
+        }
         prefs.edit().putLong("last_auto_check", now).apply()
         dataManager.checkDataUpdate { msg ->
             if (msg.startsWith("יש עדכון")) {
