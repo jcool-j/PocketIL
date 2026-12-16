@@ -276,7 +276,7 @@ class MainActivity : ComponentActivity() {
         }
 
         // ---- Floating map buttons, end side: layers above my-location.
-        // The column rides above the place sheet via updateFabOffset().
+        // The column rides above the portrait sheet; in landscape it stays on the map side.
         fabColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val layersFab = mapControlButton(R.drawable.ic_layers_24, "שכבות מפה", ::showLayersDialog)
         fabColumn.addView(layersFab, LinearLayout.LayoutParams(dp(52), dp(52)))
@@ -420,8 +420,6 @@ class MainActivity : ComponentActivity() {
             screenState.enter(ScreenState.Layer.PLACE)
             updateChrome()
         }
-        // Stage 3: the map buttons ride above the sheet, following it while
-        // dragging (layout changes), settling on each state, back on dismiss.
         placeCard.onStateChanged = { updateFabOffset() }
         placeCard.onDismissed = {
             screenState.exit(ScreenState.Layer.PLACE)
@@ -431,10 +429,7 @@ class MainActivity : ComponentActivity() {
             updateFabOffset()
             updateMapChrome()
         }
-        mapController.onMapTapStarted = {
-            if (resultsView.content != ResultsListView.Content.NONE || searchBox.hasFocus()) searchController.leavePanelForMap()
-            mapController.clearAddressPoint()
-        }
+        mapController.onEmptyMapTap = searchController::dismissForEmptyMapTap
         mapController.onViewportMoving = { searchController.onMapMoved(false) }
         mapController.onViewportChangedByGesture = {
             searchController.onMapMoved(searchAreaAvailable())
@@ -797,16 +792,23 @@ class MainActivity : ComponentActivity() {
 
     private var markersEnabled = true
 
-    /** Keeps the floating buttons clear of the bottom bar and the place
-     * sheet: above the bar on the map tab, riding 8dp over the sheet's top
-     * edge (tracking drags live), back to base when the sheet is gone. */
+    private fun placeCardOnSide(): Boolean = mapView.width > mapView.height
+
+    /** Keep controls above bottom overlays, never above a side panel. */
     private fun updateFabOffset() {
         val barUp = bottomBar.view.visibility == View.VISIBLE
-        val cardH = if (placeCard.card.visibility == View.VISIBLE) placeCard.card.height else 0
+        val cardVisible = placeCard.card.visibility == View.VISIBLE
         var target = if (barUp) -bottomBar.view.height.toFloat() else 0f
-        if (cardH > 0) target -= (cardH + dp(8)).toFloat()
-        else if (::resultsView.isInitialized) target -= bottomResultsOcclusion().toFloat()
-        fabColumn.animate().translationY(target).setDuration(120).start()
+        if (cardVisible && placeCardOnSide()) {
+            // On rotation, don't animate from the old portrait offset, which
+            // may now be entirely above the shorter window.
+            fabColumn.animate().cancel()
+            fabColumn.translationY = target
+        } else {
+            if (cardVisible) target -= (placeCard.card.height + dp(8)).toFloat()
+            else if (::resultsView.isInitialized) target -= bottomResultsOcclusion().toFloat()
+            fabColumn.animate().translationY(target).setDuration(120).start()
+        }
     }
 
     // ---- In-app routing (nav/) -----------------------------------------------
@@ -967,13 +969,25 @@ class MainActivity : ComponentActivity() {
         if (!::mapController.isInitialized || !::topChrome.isInitialized || !::bottomBar.isInitialized ||
             !::resultsView.isInitialized) return
         val edge = mapBaseInsets()
-        var bottom = if (bottomBar.view.visibility == View.VISIBLE) bottomBar.view.height else 0
-        bottom = maxOf(bottom, bottomResultsOcclusion())
-        if (placeCard.card.visibility == View.VISIBLE) bottom = maxOf(bottom, placeCard.card.height)
-        if (downloadPromptCard.visibility == View.VISIBLE) bottom += downloadPromptCard.height + dp(12)
-        if (navActive()) bottom = maxOf(bottom, guidanceView.bottomOcclusion)
         val top = maxOf(if (topChrome.visibility == View.VISIBLE) topChrome.bottom else 0,
             topResultsOcclusion())
+        val side = placeCardOnSide()
+        if (placeCard.layoutInHost(chromeRoot.width, top, side)) updateFabOffset()
+        var bottom = if (bottomBar.view.visibility == View.VISIBLE) bottomBar.view.height else 0
+        bottom = maxOf(bottom, bottomResultsOcclusion())
+        if (placeCard.card.visibility == View.VISIBLE) {
+            if (side) {
+                // MapLibre's compass/credit should also stay out of the side panel.
+                val params = placeCard.card.layoutParams as FrameLayout.LayoutParams
+                val occupied = params.width.coerceAtLeast(0) + params.leftMargin
+                if (chromeRoot.layoutDirection == View.LAYOUT_DIRECTION_RTL) edge.right += occupied
+                else edge.left += occupied
+            } else {
+                bottom = maxOf(bottom, placeCard.card.height)
+            }
+        }
+        if (downloadPromptCard.visibility == View.VISIBLE) bottom += downloadPromptCard.height + dp(12)
+        if (navActive()) bottom = maxOf(bottom, guidanceView.bottomOcclusion)
         mapController.setChromeInsets(edge.left + dp(8), edge.top + top + dp(8),
             edge.right + dp(8), edge.bottom + bottom + dp(8))
     }

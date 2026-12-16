@@ -262,8 +262,10 @@ class SearchUiTest {
         val bounds = VisibleMapArea(listOf(Point(31.81, 35.19), Point(31.81, 35.21), Point(31.79, 35.21), Point(31.79, 35.19)))
         val center = LatLng(31.80, 35.20)
         controller.selectCategory(coffee)
-        controller.leavePanelForMap()
+        controller.onMapMoved(false)
         controller.onMapMoved(true)
+        assertEquals(ResultsListView.Content.CATEGORY, result.content)
+        assertEquals(coffee.label, result.categoryLabel)
         assertTrue(controller.canSearchArea)
         controller.searchArea(bounds, center)
         assertEquals(listOf(null to coffee.dbCategories), source.areaCalls)
@@ -272,7 +274,7 @@ class SearchUiTest {
         assertFalse(controller.canSearchArea)
         val late = CompletableDeferred<List<Place>>()
         source.areaResults = { withContext(NonCancellable) { late.await() } }
-        controller.leavePanelForMap()
+        controller.onMapMoved(false)
         controller.onMapMoved(true)
         controller.searchArea(bounds, center)
         controller.dismiss()
@@ -281,6 +283,18 @@ class SearchUiTest {
         controller.onMapMoved(true)
         controller.searchArea(bounds, center)
         assertEquals(null to emptySet<String>(), source.areaCalls.last())
+    }
+
+    @Test fun onlyTheEmptyMapTapDismissesResults() {
+        controller.selectCategory(coffee)
+        controller.onMapMoved(false)
+        assertEquals(ResultsListView.Content.CATEGORY, result.content)
+        controller.onMapMoved(true)
+        assertEquals(ResultsListView.Content.CATEGORY, result.content)
+        assertTrue(controller.canSearchArea)
+        assertTrue(controller.dismissForEmptyMapTap())
+        assertEquals(ResultsListView.Content.NONE, result.content)
+        assertFalse(controller.dismissForEmptyMapTap())
     }
 
     @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)

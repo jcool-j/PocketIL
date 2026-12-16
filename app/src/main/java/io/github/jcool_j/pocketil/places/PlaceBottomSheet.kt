@@ -161,6 +161,28 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         return card
     }
 
+    /** In a wide window the card sits at START (right in Hebrew), below the
+     * search chrome. Keep at least half the width for browsing and controls. */
+    internal fun layoutInHost(hostWidth: Int, topChromeBottom: Int, side: Boolean): Boolean {
+        val params = card.layoutParams as? FrameLayout.LayoutParams ?: return false
+        val margin = context.dp(12)
+        val width = if (side) {
+            minOf(context.dp(360), maxOf(context.dp(224), hostWidth * 2 / 5),
+                (hostWidth / 2 - margin).coerceAtLeast(1))
+        } else MATCH_PARENT
+        val gravity = if (side) Gravity.TOP or Gravity.START else Gravity.BOTTOM
+        val top = if (side) topChromeBottom + context.dp(8) else 0
+        val bottom = if (side) margin else context.dp(24)
+        if (params.width == width && params.gravity == gravity && params.topMargin == top &&
+            params.bottomMargin == bottom) return false
+        params.width = width
+        params.gravity = gravity
+        params.setMargins(margin, top, margin, bottom)
+        card.layoutParams = params
+        sheet.onPlacementChanged()
+        return true
+    }
+
     fun showPlace(p: Place) {
         val ref = try { refPoint?.invoke() } catch (_: Exception) { null }
         val meters = ref?.let {
@@ -443,10 +465,17 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
             refreshAnchors()
         }
 
+        fun onPlacementChanged() {
+            if (visibility == View.VISIBLE && !closing) invalidateAnchorsAfterResize()
+        }
+
         private fun invalidateAnchorsAfterResize() {
             resetGesture()
             stopAnimation()
-            // The parent lays us out using the previous fixed height on its first resized pass.
+            // Don't reuse the old panel's fixed height or its drag targets.
+            peek = 0
+            full = 0
+            expanded = 0
             assignHeight(WRAP_CONTENT)
             refreshAnchors()
         }
@@ -465,8 +494,9 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
             val margins = layoutParams as? MarginLayoutParams
             val room = host.height - host.paddingTop - host.paddingBottom -
                 (margins?.topMargin ?: 0) - (margins?.bottomMargin ?: 0)
-            val width = host.width - host.paddingLeft - host.paddingRight -
+            val availableWidth = host.width - host.paddingLeft - host.paddingRight -
                 (margins?.leftMargin ?: 0) - (margins?.rightMargin ?: 0)
+            val width = margins?.width?.takeIf { it > 0 }?.coerceAtMost(availableWidth) ?: availableWidth
             if (room <= 0 || width <= 0) return false
             val was = state
             val scrollY = scroll.scrollY

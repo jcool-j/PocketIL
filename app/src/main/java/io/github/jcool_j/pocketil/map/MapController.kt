@@ -43,11 +43,9 @@ class MapController(
     /** A bare map point was tapped (no place within 60 m). */
     var onPointSelected: ((LatLng) -> Unit)? = null
 
-    /** Fires the instant a finger touches the map, before any tap resolution
-     * or DB work. Chrome uses it to cancel an active search immediately.
-     * Also fires for pans (any touch down), which is what Google Maps does:
-     * interacting with the map dismisses the search UI. */
-    var onMapTapStarted: (() -> Unit)? = null
+    /** Returns true when a confirmed tap on empty map space dismissed search.
+     * In that case, don't open a dropped-point card for the same tap. */
+    var onEmptyMapTap: (() -> Boolean)? = null
 
     /** Businesses around a tapped point, for the results list. */
     var onAreaResults: ((String, List<Place>) -> Unit)? = null
@@ -142,9 +140,8 @@ class MapController(
                 true
             }
 
-            // View.setOnTouchListener runs before MapView.onTouchEvent and
-            // returning false keeps every gesture intact; ACTION_DOWN gives
-            // chrome a tap-down signal ahead of the click listener's DB work.
+            // Leave single taps and multi-touch gestures with MapLibre. This
+            // listener intercepts only the custom street-level double tap.
             // A double-tap at street-level zoom returns to the full area; the
             // whole second-tap sequence is consumed so MapLibre does not also
             // zoom in. Other zoom levels keep the default double-tap zoom.
@@ -163,10 +160,7 @@ class MapController(
                     }
                 })
             mapView.setOnTouchListener { _, event ->
-                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                    swallow = false
-                    onMapTapStarted?.invoke()
-                }
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) swallow = false
                 try { doubleTap.onTouchEvent(event) } catch (_: Exception) {}
                 val consume = swallow
                 if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) swallow = false
@@ -332,8 +326,12 @@ class MapController(
 
     /** Tap on the map: show the point's info and the businesses around it. */
     private fun onTap(point: LatLng) {
-        if (!directory.isReady) return
         tapJob?.cancel()
+        clearAddressPoint()
+        if (!directory.isReady) {
+            onEmptyMapTap?.invoke()
+            return
+        }
         tapJob = scope.launch {
             val nearest = try {
                 withContext(Dispatchers.IO) {
@@ -350,6 +348,7 @@ class MapController(
                 onPlaceSelected?.invoke(nearest)
                 return@launch
             }
+            if (onEmptyMapTap?.invoke() == true) return@launch
             map?.let { markerManager.clearSelection(it) }
             onPointSelected?.invoke(point)
             val around = try {
