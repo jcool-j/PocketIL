@@ -111,7 +111,7 @@ fixture="$out/saved-fixture.json"
 printf '%s\n' '[{"id":990001,"name":"PocketIL QA saved fixture","lat":32.08,"lon":34.78}]' > "$fixture"
 offline_fixture=app/src/test/resources/israel_directory_fixture.db
 prefs_fixture="$out/preferences-fixture.xml"
-printf '%s\n' '<map><boolean name="markersEnabled" value="false" /></map>' > "$prefs_fixture"
+printf '%s\n' '<map><string name="entries">PocketIL QA recent search</string></map>' > "$prefs_fixture"
 adb shell "mkdir -p '$base/files' '$base/shared_prefs' && chown '$uidgid' '$base/files' '$base/shared_prefs' && chmod 700 '$base/files' '$base/shared_prefs' && restorecon '$base/files' '$base/shared_prefs'"
 seed() {
     local fixture=$1 target=$2
@@ -121,11 +121,11 @@ seed() {
 verify_data() {
     adb exec-out cat "$base/files/saved_places.json" | cmp "$fixture" -
     adb exec-out cat "$base/files/israel_directory.db" | cmp "$offline_fixture" -
-    adb exec-out cat "$base/shared_prefs/upgrade_smoke.xml" | cmp "$prefs_fixture" -
+    adb exec-out cat "$base/shared_prefs/search_history.xml" | cmp "$prefs_fixture" -
 }
 seed "$fixture" files/saved_places.json
 seed "$offline_fixture" files/israel_directory.db
-seed "$prefs_fixture" shared_prefs/upgrade_smoke.xml
+seed "$prefs_fixture" shared_prefs/search_history.xml
 verify_data
 # No uninstall and no data reset between these two installs.
 adb install -r --abi arm64-v8a "$new" | grep -Fx 'Success'

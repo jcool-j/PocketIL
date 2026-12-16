@@ -74,6 +74,15 @@ PY
 }
 open_update() {
     adb shell am start -W -n "$pkg/.MainActivity"
+    # The focused search field can show the keyboard after a cold launch,
+    # temporarily hiding the bottom navigation.
+    for ((attempt=0; attempt<4; attempt++)); do
+        if adb shell dumpsys input_method | grep -E 'mInputShown=true|mShowRequested=true|mWindowVisible=true' >/dev/null; then
+            adb shell input keyevent KEYCODE_BACK
+            break
+        fi
+        sleep .5
+    done
     node 'הגדרות' tap
     node 'התקנת העדכון' tap
 }
