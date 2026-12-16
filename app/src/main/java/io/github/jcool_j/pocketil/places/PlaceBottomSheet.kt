@@ -415,6 +415,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         private var peek = 0
         private var full = 0
         private var expanded = 0
+        private var desiredHeight = WRAP_CONTENT
         private var animator: ValueAnimator? = null
         private var tracker: VelocityTracker? = null
         private var downX = 0f
@@ -549,15 +550,25 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
             }
         }
 
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            // Keep the outer LayoutParams WRAP_CONTENT: a fixed height makes
+            // FrameLayout ignore its available space on the first resize pass.
+            val cappedHeightSpec = if (desiredHeight < 0) heightMeasureSpec else {
+                val height = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED)
+                    desiredHeight else minOf(desiredHeight, MeasureSpec.getSize(heightMeasureSpec))
+                MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY)
+            }
+            super.onMeasure(widthMeasureSpec, cappedHeightSpec)
+        }
+
         private fun assignHeight(value: Int) {
-            val lp = layoutParams ?: return
-            if (lp.height != value) {
-                lp.height = value
-                layoutParams = lp
+            if (desiredHeight != value) {
+                desiredHeight = value
+                requestLayout()
             }
         }
 
-        private fun currentHeight() = layoutParams?.height?.takeIf { it >= 0 } ?: height
+        private fun currentHeight() = desiredHeight.takeIf { it >= 0 } ?: height
 
         private fun stopAnimation() {
             animator?.apply { removeAllListeners(); removeAllUpdateListeners(); cancel() }

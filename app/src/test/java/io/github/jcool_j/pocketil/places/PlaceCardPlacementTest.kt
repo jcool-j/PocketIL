@@ -32,7 +32,9 @@ class PlaceCardPlacementTest {
             })
             val place = Place(1, "בית קפה אלמה", "cafe", "ירושלים",
                 "רחוב יפו 10", "02-500-0000", null, 31.8, 35.2, 400.0)
-            ctx.setContentView(host)
+            ctx.setContentView(FrameLayout(ctx).apply {
+                addView(host, FrameLayout.LayoutParams(270, 480))
+            })
             panel.showPlace(place)
             layout(host, 270, 480)
             assertEquals(246, panel.card.width)
@@ -47,7 +49,7 @@ class PlaceCardPlacementTest {
             assertEquals(place, panel.shownBusiness)
             assertEquals(PlaceBottomSheet.State.FULL, panel.state)
             assertTrue(panel.card.top >= searchBottom + 8)
-            assertTrue(panel.card.bottom <= 270 - 12)
+            assertTrue("card bottom: ${panel.card.bottom}", panel.card.bottom <= 270 - 12)
             assertTrue(panel.card.left >= 240) // At least half the map stays usable.
             assertEquals(468, panel.card.right)
             val scroll = panel.card.getChildAt(0) as ScrollView
@@ -63,6 +65,7 @@ class PlaceCardPlacementTest {
     }
 
     private fun layout(host: View, width: Int, height: Int) {
+        host.layoutParams = FrameLayout.LayoutParams(width, height)
         repeat(4) {
             shadowOf(Looper.getMainLooper()).idle()
             host.forceLayout()
