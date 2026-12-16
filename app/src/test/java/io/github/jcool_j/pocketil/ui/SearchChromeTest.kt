@@ -7,7 +7,6 @@ import android.graphics.Color
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import io.github.jcool_j.pocketil.R
 import io.github.jcool_j.pocketil.data.Place
@@ -54,7 +53,7 @@ class SearchChromeTest {
             val row = chips.view.getChildAt(0) as LinearLayout
             val firstChip = row.getChildAt(0) as TextView
             val list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
-            val scroll = ScrollView(c).apply {
+            val scroll = ResultsViewport(c).apply {
                 addView(list)
                 background = c.rounded(Color.WHITE, 16f)
             }
@@ -85,6 +84,42 @@ class SearchChromeTest {
             }
             results.showSearchResults(listOf(place), query = "קפה בגין")
             render(host, 360, 640, "search-match")
+        }
+    }
+
+    @Test fun dockedResultsLeaveMapVisibleAndKeepRowsUsable() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val c = controller.get()
+            val list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+            val scroll = ResultsViewport(c).apply { addView(list) }
+            val host = FrameLayout(c).apply {
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                addView(scroll, FrameLayout.LayoutParams(-1, -2, android.view.Gravity.BOTTOM).apply {
+                    setMargins(12, 100, 12, 8)
+                })
+            }
+            val results = ResultsListView(scroll, list, Fonts(c.assets))
+            val place = Place(1, "בית קפה", "cafe", "תל אביב", "דרך בגין", null, null, 32.0, 34.0, 300.0)
+            val places = (1..20).map { place.copy(id = it.toLong()) }
+            var selected: Place? = null
+            results.showSearchResults(places) { selected = it }
+            assertFalse(results.content.docksToMap(passive = false))
+            assertTrue(list.getChildAt(0).isClickable)
+            results.setDocked(results.content.docksToMap(passive = true))
+            assertEquals("20 תוצאות", (list.getChildAt(0) as TextView).text)
+            for ((w, h) in listOf(360 to 640, 640 to 360)) {
+                render(host, w, h, "map-results-sheet")
+                assertEquals(h - 8, scroll.bottom)
+                assertTrue(scroll.top > 100)
+                assertTrue(scroll.height <= h * 2 / 5)
+                assertTrue(scroll.canScrollVertically(1))
+            }
+            list.getChildAt(1).performClick()
+            assertEquals(place, selected)
+            results.showHistory(listOf("חיפוש קודם"))
+            assertFalse(results.content.docksToMap(passive = true))
+            results.setDocked(false)
+            assertFalse(results.isDocked)
         }
     }
 

@@ -10,7 +10,6 @@ import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import io.github.jcool_j.pocketil.data.Place
@@ -19,6 +18,7 @@ import io.github.jcool_j.pocketil.data.VisibleMapArea.Point
 import io.github.jcool_j.pocketil.ui.CategoryChipsView
 import io.github.jcool_j.pocketil.ui.Fonts
 import io.github.jcool_j.pocketil.ui.ResultsListView
+import io.github.jcool_j.pocketil.ui.ResultsViewport
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,7 +47,7 @@ import java.io.File
 class SearchUiTest {
     private val ctx get() = ApplicationProvider.getApplicationContext<Application>()
     private lateinit var list: LinearLayout
-    private lateinit var scroll: ScrollView
+    private lateinit var scroll: ResultsViewport
     private lateinit var root: FrameLayout
     private lateinit var result: ResultsListView
     private lateinit var input: EditText
@@ -65,7 +65,7 @@ class SearchUiTest {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         root = FrameLayout(ctx).apply { isFocusableInTouchMode = true; requestFocus() }
         list = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        scroll = ScrollView(ctx).apply { visibility = View.GONE; addView(list) }
+        scroll = ResultsViewport(ctx).apply { visibility = View.GONE; addView(list) }
         root.addView(scroll, FrameLayout.LayoutParams(-1, -2).apply { topMargin = 120 })
         result = ResultsListView(scroll, list, Fonts(ctx.assets))
         input = EditText(ctx).apply { setSingleLine() }

@@ -143,13 +143,11 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
             PlaceDetails(p).phone?.let(::dial)
         }
         shareButton = action("שיתוף", R.drawable.ic_share_24, false, "שיתוף המקום", ::share)
-        actions.addView(actionRow(routeButton, external))
-        actions.addView(actionRow(callButton, saveButton), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+        actions.addView(actionRow(routeButton, callButton))
+        actions.addView(actionRow(saveButton, shareButton), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             topMargin = context.dp(8)
         })
-        actions.addView(actionRow(shareButton, View(context).apply {
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+        actions.addView(external, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             topMargin = context.dp(8)
         })
         body.addView(actions)
@@ -236,9 +234,9 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         routeButton.visibility = if (route) View.VISIBLE else View.GONE
         callButton.visibility = if (call) View.VISIBLE else View.GONE
         saveButton.visibility = if (save) View.VISIBLE else View.GONE
-        updateActionGap(routeButton, route)
-        updateActionGap(callButton, call && save)
-        (saveButton.parent as View).visibility = if (call || save) View.VISIBLE else View.GONE
+        updateActionGap(routeButton, call)
+        updateActionGap(saveButton, true)
+        (routeButton.parent as View).visibility = if (route || call) View.VISIBLE else View.GONE
     }
 
     fun hide() = dismiss(animate = false)

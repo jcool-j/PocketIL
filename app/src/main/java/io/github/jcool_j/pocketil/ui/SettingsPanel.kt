@@ -178,29 +178,44 @@ class SettingsPanel(
         content.addView(context.sectionHeader(fonts, label).apply { ViewCompat.setAccessibilityHeading(this, true) })
     }
 
+    private fun settingsGroup(label: String): LinearLayout {
+        heading(label)
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = context.rounded(Palette.menuSurface, 20f)
+            clipToOutline = true
+            content.addView(this, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                marginStart = context.dp(12)
+                marginEnd = context.dp(12)
+                bottomMargin = context.dp(4)
+            })
+        }
+    }
+
     private fun showMain() {
-        heading("אחסון ושימוש ללא אינטרנט")
-        content.addView(settingsRow(R.drawable.ic_download_24, "נתוני אופליין",
-            "מצב ההתקנה, עדכון, הורדה וייבוא", subpage = true) { show(Page.OFFLINE) })
-        content.addView(context.divider())
-        heading("אפליקציה")
+        val offline = settingsGroup("שימוש ללא אינטרנט")
+        offline.addView(settingsRow(R.drawable.ic_download_24, "מפות ונתוני אופליין",
+            "מצב ההתקנה, הורדה, ייבוא ועדכון נתונים", subpage = true) { show(Page.OFFLINE) })
+
+        val app = settingsGroup("אפליקציה")
+        updateRow = updateCheck("בדיקת עדכון אפליקציה", "גרסה מותקנת: ${versionName()}",
+            appUpdateText(), onCheckAppUpdate, parent = app)
+
         if (onClearSearchHistory != null) {
-            content.addView(settingsRow(R.drawable.ic_delete_24, "ניקוי היסטוריית חיפוש",
+            settingsGroup("פרטיות").addView(settingsRow(R.drawable.ic_delete_24, "ניקוי היסטוריית חיפוש",
                 "מחיקת החיפושים האחרונים מהמכשיר") {
                 onClearSearchHistory.invoke()
                 Toast.makeText(context, "היסטוריית החיפוש נוקתה", Toast.LENGTH_SHORT).show()
             })
         }
-        updateRow = updateCheck("בדיקת עדכון אפליקציה", "גרסה מותקנת: ${versionName()}",
-            appUpdateText(), onCheckAppUpdate)
-        content.addView(context.divider())
-        heading("מידע ותמיכה")
-        content.addView(settingsRow(R.drawable.ic_info_24, "אודות PocketIL",
+
+        val support = settingsGroup("מידע ותמיכה")
+        support.addView(settingsRow(R.drawable.ic_info_24, "אודות PocketIL",
             "פרטי גרסה, רישיונות וקרדיטים", subpage = true) { show(Page.ABOUT) })
-        content.addView(settingsRow(R.drawable.ic_settings_24, "אבחון מסד הנתונים",
-            "גרסת SQLite, מדדי חיפוש ובדיקת שאילתה", subpage = true) { show(Page.DIAGNOSTICS) })
+        support.addView(settingsRow(R.drawable.ic_settings_24, "אבחון מסד הנתונים",
+            "פרטים טכניים ובדיקת חיפוש", subpage = true) { show(Page.DIAGNOSTICS) })
         if (hasCrashLog() && onShareCrashLog != null) {
-            content.addView(settingsRow(R.drawable.ic_share_24, "שיתוף דוח קריסה",
+            support.addView(settingsRow(R.drawable.ic_share_24, "שיתוף דוח קריסה",
                 "שיתוף הדוח מהקריסה האחרונה", onTap = onShareCrashLog))
         }
     }
@@ -366,10 +381,11 @@ class SettingsPanel(
 
     private data class Row(val row: View, val title: TextView, val subtitle: TextView)
 
-    private fun updateCheck(title: String, fallback: String, value: String?, onTap: () -> Unit): UpdateRow {
+    private fun updateCheck(title: String, fallback: String, value: String?, onTap: () -> Unit,
+                            parent: LinearLayout = content): UpdateRow {
         val views = createRow(R.drawable.ic_refresh_24, title, fallback, Palette.textPrimary, false, onTap)
         views.subtitle.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        content.addView(views.row)
+        parent.addView(views.row)
         return UpdateRow(views.row, views.title, title, views.subtitle, fallback).also { it.show(value) }
     }
 
