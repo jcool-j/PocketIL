@@ -1,9 +1,11 @@
 package io.github.jcool_j.pocketil.data
 
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
@@ -38,8 +40,10 @@ internal class AppUpdater(
     private var permissionPending = false
     private var candidate: AppUpdateFiles.Release? = null
     private var ready: File? = null
+    private var universalDialog: AlertDialog? = null
 
     fun check(silent: Boolean) {
+        if (universalDialog?.isShowing == true) return
         if (!silent && ready?.isFile == true) {
             if (!permissionPending) install()
             return
@@ -70,7 +74,14 @@ internal class AppUpdater(
                 }
                 val asset = selected.asset
                 if (asset == null) {
-                    if (downloadAfterCheck) error("לא נמצא קובץ עדכון שתואם למכשיר.")
+                    if (selected.universal == null) {
+                        if (downloadAfterCheck) error("לא נמצא קובץ עדכון שתואם למכשיר.")
+                    } else {
+                        candidate = selected
+                        show(AppUpdateState("אפשרויות עדכון", "אין APK ייעודי תואם. זמינה גרסה אוניברסלית.",
+                            waiting = true))
+                        if (downloadAfterCheck) activity.lifecycle.withResumed { offerUniversal(selected) }
+                    }
                     return@launch
                 }
                 if (!downloadAfterCheck) {
@@ -78,14 +89,7 @@ internal class AppUpdater(
                     show(AppUpdateState("הורדת גרסה ${selected.name}", "עדכון זמין. לחצו להורדה ולהתקנה.", waiting = true))
                     return@launch
                 }
-                candidate = null
-                downloading(0)
-                val file = AppUpdateFiles.download(activity, selected, asset) { pct ->
-                    withContext(Dispatchers.Main) { downloading(pct) }
-                }
-                ready = file
-                ready("ההורדה הושלמה. אפשר להמשיך להתקנה.")
-                activity.lifecycle.withResumed { install() }
+                transfer(selected, asset)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -94,6 +98,44 @@ internal class AppUpdater(
                     "בדיקת העדכון נכשלה. בדקו את החיבור ונסו שוב.")
             }
         }
+    }
+
+    private fun offerUniversal(release: AppUpdateFiles.Release) {
+        val asset = release.universal ?: return
+        if (universalDialog?.isShowing == true) return
+        val size = (asset.size + 524_288L) / 1_048_576L
+        val dialog = AlertDialog.Builder(activity)
+            .setTitle("להוריד את הגרסה האוניברסלית?")
+            .setMessage("לא נמצא APK ייעודי שתואם למכשיר. הקובץ האוניברסלי גדול יותר (כ־$size מ״ב).")
+            .setNegativeButton("לא עכשיו", null)
+            .setPositiveButton("הורדה") { _, _ ->
+                work = activity.lifecycleScope.launch { transfer(release, asset) }
+            }
+            .create()
+        universalDialog = dialog
+        dialog.setOnDismissListener { universalDialog = null }
+        dialog.show()
+        dialog.window?.decorView?.layoutDirection = View.LAYOUT_DIRECTION_RTL
+    }
+
+    private suspend fun transfer(release: AppUpdateFiles.Release, asset: AppUpdateFiles.Asset) {
+        candidate = null
+        downloading(0)
+        try {
+            val file = AppUpdateFiles.download(activity, release, asset) { pct ->
+                withContext(Dispatchers.Main) { downloading(pct) }
+            }
+            ready = file
+            activity.lifecycle.withResumed { install() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            error("לא ניתן להוריד או לאמת את העדכון. נסו שוב.")
+        }
+    }
+
+    fun close() {
+        universalDialog?.dismiss()
     }
 
     fun onPermissionResult() {

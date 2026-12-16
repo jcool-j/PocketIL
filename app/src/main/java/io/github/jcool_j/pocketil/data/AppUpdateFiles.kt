@@ -26,7 +26,7 @@ internal object AppUpdateFiles {
     private val sha256 = Regex("sha256:([a-f0-9]{64})")
 
     data class Asset(val url: String, val size: Long, val digest: String)
-    data class Release(val name: String, val code: Long?, val asset: Asset?) {
+    data class Release(val name: String, val code: Long?, val asset: Asset?, val universal: Asset?) {
         fun newerThan(installedCode: Long, installedName: String): Boolean =
             code?.let { it > installedCode } ?: newerName(name, installedName)
     }
@@ -37,9 +37,7 @@ internal object AppUpdateFiles {
         val name = Regex("""\bversionName=([0-9]+(?:\.[0-9]+)*)""").find(body)?.groupValues?.get(1) ?: return null
         val code = Regex("""\bversionCode=([0-9]+)\b""").find(body)?.groupValues?.get(1)?.toLongOrNull()
         val assets = json.optJSONArray("assets")
-        val candidates = abis.filter { it in perAbi }
-        for (abi in candidates) {
-            val filename = "app-$abi-release.apk"
+        fun verifiedAsset(filename: String): Asset? {
             val expectedUrl = "https://github.com/$REPO/releases/download/$TAG/$filename"
             for (i in 0 until (assets?.length() ?: 0)) {
                 val file = assets?.optJSONObject(i) ?: continue
@@ -47,10 +45,15 @@ internal object AppUpdateFiles {
                     file.optString("browser_download_url") != expectedUrl) continue
                 val size = file.optLong("size")
                 val digest = sha256.matchEntire(file.optString("digest"))?.groupValues?.get(1) ?: continue
-                if (size in 1L..MAX_APK_BYTES) return Release(name, code, Asset(expectedUrl, size, digest))
+                if (size in 1L..MAX_APK_BYTES) return Asset(expectedUrl, size, digest)
             }
+            return null
         }
-        return Release(name, code, null)
+        val exact = abis.filter { it in perAbi }
+            .firstNotNullOfOrNull { verifiedAsset("app-$it-release.apk") }
+        // Never hand universal to the automatic selection path.
+        val universal = if (exact == null) verifiedAsset("app-universal-release.apk") else null
+        return Release(name, code, exact, universal)
     }
 
     private fun newerName(latest: String, current: String): Boolean {

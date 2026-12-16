@@ -25,7 +25,10 @@ class AppUpdateFilesTest {
         assertTrue(apk("arm64-v8a", "armeabi-v7a")!!.endsWith("app-arm64-v8a-release.apk"))
         assertTrue(apk("armeabi-v7a", "arm64-v8a")!!.endsWith("app-armeabi-v7a-release.apk"))
         assertNull(apk("x86_64", "x86"))
-        assertNull(AppUpdateFiles.parseRelease(release(asset("universal")), listOf("arm64-v8a"))?.asset)
+        assertNull(AppUpdateFiles.parseRelease(files, listOf("arm64-v8a"))?.universal)
+        val fallback = AppUpdateFiles.parseRelease(release(asset("universal")), listOf("arm64-v8a"))!!
+        assertNull(fallback.asset) // Can't slip into the automatic download path.
+        assertTrue(fallback.universal!!.url.endsWith("app-universal-release.apk"))
     }
 
     @Test fun skipsWrongOriginAndUnverifiedAssets() {

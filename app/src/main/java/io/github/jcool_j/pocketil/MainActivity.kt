@@ -1107,7 +1107,12 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() { super.onStop(); mapView.onStop() }
-    override fun onDestroy() { super.onDestroy(); directory.close(); mapView.onDestroy() }
+    override fun onDestroy() {
+        if (::appUpdater.isInitialized) appUpdater.close()
+        super.onDestroy()
+        directory.close()
+        mapView.onDestroy()
+    }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
 
     /** Red dot on the settings tab while any update is waiting. */
