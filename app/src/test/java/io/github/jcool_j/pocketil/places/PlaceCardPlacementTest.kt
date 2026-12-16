@@ -16,9 +16,11 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33], qualifiers = "he-rIL-ldrtl-mdpi")
+@Config(sdk = [33], qualifiers = "iw-rIL-ldrtl-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PlaceCardPlacementTest {
     @Test fun openCardRedocksBelowSearchOnRotationAndBack() {
         Robolectric.buildActivity(Activity::class.java).setup().use { activity ->
@@ -62,11 +64,11 @@ class PlaceCardPlacementTest {
 
     private fun layout(host: View, width: Int, height: Int) {
         repeat(4) {
+            shadowOf(Looper.getMainLooper()).idle()
             host.forceLayout()
             host.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
             host.layout(0, 0, width, height)
-            shadowOf(Looper.getMainLooper()).idle()
         }
     }
 }
