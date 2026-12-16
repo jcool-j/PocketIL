@@ -19,6 +19,7 @@ object Palette {
     val textPrimary = Color.rgb(32, 33, 36)
     val textSecondary = Color.rgb(95, 99, 104)
     val hairline = Color.rgb(218, 220, 224)
+    val menuSurface = Color.rgb(246, 248, 252)
     val activeBlueBg = Color.rgb(232, 240, 254)
     val destructive = Color.rgb(217, 48, 37)
 }
@@ -82,7 +83,7 @@ fun Context.listRow(fonts: Fonts, iconRes: Int?, title: String, subtitle: String
     }
     val texts = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        if (iconRes != null) setPadding(dp(20), 0, 0, 0)
+        if (iconRes != null) setPaddingRelative(dp(16), 0, 0, 0)
     }
     texts.addView(TextView(this).apply {
         text = title

@@ -1,12 +1,11 @@
 package io.github.jcool_j.pocketil.ui
 
+import android.content.Context
 import android.os.Build
 import android.graphics.Typeface
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.StyleSpan
-import android.os.Handler
-import android.os.Looper
 import android.text.BidiFormatter
 import android.text.TextUtils
 import android.view.Gravity
@@ -24,13 +23,69 @@ import io.github.jcool_j.pocketil.data.Place
 import io.github.jcool_j.pocketil.search.AddressCandidate
 import java.util.Locale
 
-/** The RTL panel below the search bar and category chips. */
+/** Constrains the sheet during measurement, before pins are framed on the map. */
+class ResultsViewport(context: Context) : ScrollView(context) {
+    var docked = false
+        private set
+    private var preserveMapCenter = false
+
+    fun setMode(docked: Boolean, preserveMapCenter: Boolean) {
+        if (this.docked == docked && this.preserveMapCenter == preserveMapCenter) return
+        this.docked = docked
+        this.preserveMapCenter = preserveMapCenter
+        requestLayout()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        if (MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.AT_MOST) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            return
+        }
+        val available = MeasureSpec.getSize(heightMeasureSpec)
+        val params = layoutParams as? android.view.ViewGroup.MarginLayoutParams
+        val top = params?.topMargin ?: 0
+        val bottom = params?.bottomMargin ?: 0
+        val windowHeight = available + top + bottom
+        val maxHeight = when {
+            docked && preserveMapCenter -> windowHeight / 2 - bottom - context.dp(16)
+            docked -> minOf(windowHeight * 2 / 5, available - context.dp(64))
+            preserveMapCenter -> windowHeight / 2 - top - context.dp(16)
+            else -> windowHeight / 2
+        }.coerceIn(minOf(context.dp(84), available), available)
+        super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST))
+    }
+}
+
+/** Suggestions below the search bar, or a results sheet docked over the map. */
 class ResultsListView(
-    private val scroll: ScrollView,
+    private val scroll: ResultsViewport,
     private val list: LinearLayout,
     private val fonts: Fonts,
 ) {
-    enum class Content { NONE, SEARCH, CATEGORY, GENERIC, HISTORY, LOADING, MESSAGE, ON_MAP }
+    enum class Content {
+        NONE, SEARCH, CATEGORY, GENERIC, HISTORY, LOADING, MESSAGE, ON_MAP;
+
+        fun docksToMap(passive: Boolean): Boolean =
+            passive && (this == SEARCH || this == CATEGORY || this == ON_MAP)
+    }
+
+    val isDocked get() = scroll.docked
+    private var resultHeading: View? = null
+
+    fun setDocked(value: Boolean) {
+        if (isDocked != value) {
+            scroll.background = ctx.rounded(android.graphics.Color.WHITE, if (value) 24f else 16f)
+            scroll.elevation = ctx.dp(if (value) 6 else 2).toFloat()
+        }
+        scroll.setMode(value, content == Content.ON_MAP)
+        syncResultHeading()
+    }
+
+    private fun syncResultHeading() {
+        val heading = resultHeading ?: return
+        if (isDocked && heading.parent == null) list.addView(heading, 0)
+        if (!isDocked && heading.parent === list) list.removeView(heading)
+    }
 
     var content: Content = Content.NONE
         private set
@@ -53,27 +108,10 @@ class ResultsListView(
 
     private val ctx get() = list.context
     private val bidi = BidiFormatter.getInstance(true)
-    private val resizeHandler = Handler(Looper.getMainLooper())
-    private var resizePending = false
-    private val resizeListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-        // Do not change layout params during layout itself. Coalesce callbacks
-        // from the root, scroll container and content into one size check.
-        if (!resizePending) {
-            resizePending = true
-            resizeHandler.post {
-                resizePending = false
-                capHeight()
-            }
-        }
-    }
-
     init {
         scroll.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        scroll.clipToOutline = true
         list.layoutDirection = View.LAYOUT_DIRECTION_RTL
-        scroll.addOnLayoutChangeListener(resizeListener)
-        list.addOnLayoutChangeListener(resizeListener)
-        // MainActivity has already added the panel to its parent when creating this wrapper.
-        (scroll.parent as? View)?.addOnLayoutChangeListener(resizeListener)
     }
 
     fun show(header: String?, places: List<Place>) =
@@ -177,6 +215,7 @@ class ResultsListView(
         content = Content.NONE
         keepCamera = false
         categoryLabel = null
+        resultHeading = null
         list.removeAllViews()
         scroll.visibility = View.GONE
         if (wasVisible) onVisibilityChanged?.invoke(false)
@@ -189,7 +228,12 @@ class ResultsListView(
         if (places.isEmpty()) { hide(); return }
         begin(tag, categoryLabel)
         keepCamera = tag == Content.ON_MAP
-        header?.let { list.addView(headerView(it)) }
+        if (header != null) {
+            list.addView(headerView(header))
+        } else if (tag == Content.SEARCH) {
+            resultHeading = headerView(if (places.size == 1) "תוצאה אחת" else "${places.size} תוצאות")
+            syncResultHeading()
+        }
         val emphasize = matchHighlighter(query)
         places.forEachIndexed { i, place ->
             if (i > 0) list.addView(rowDivider())
@@ -295,6 +339,7 @@ class ResultsListView(
         content = tag
         keepCamera = false
         categoryLabel = category
+        resultHeading = null
         list.removeAllViews()
         scroll.scrollTo(0, 0)
     }
@@ -306,22 +351,6 @@ class ResultsListView(
 
     private fun distanceText(meters: Double): String = if (meters < 1000) "${meters.toInt()} מ׳"
         else String.format(Locale.forLanguageTag("he-IL"), "%.1f ק״מ", meters / 1000)
-
-    private fun capHeight() {
-        if (scroll.visibility != View.VISIBLE) return
-        val parent = scroll.parent as? View ?: return
-        val top = (scroll.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.topMargin ?: 0
-        val available = (parent.height - top).coerceAtLeast(0)
-        // Leave the center of the map visible when the result has a fixed
-        // camera target or must keep the exact viewport from the user's tap.
-        val room = if (content == Content.ON_MAP) (parent.height / 2 - top - ctx.dp(16))
-            .coerceAtLeast(ctx.dp(84)) else parent.height / 2
-        val cap = minOf(room, available)
-        if (cap <= 0) return
-        val height = if (list.height > cap) cap else WRAP_CONTENT
-        if (scroll.layoutParams.height != height) scroll.layoutParams = scroll.layoutParams.apply { this.height = height }
-    }
-
 
     private fun markerRes(category: String?): Int =
         when (io.github.jcool_j.pocketil.map.MarkerManager.iconFor(category)) {

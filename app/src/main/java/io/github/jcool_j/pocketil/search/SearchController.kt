@@ -61,11 +61,13 @@ class SearchController internal constructor(
     internal val showingAddress get() = activeRequest is Request.Address
     internal val canSearchArea get() = moved && repository.isOpen && searchBox?.hasFocus() != true
 
-    /** A pan hides results immediately but retains the last business filter. */
-    internal fun leavePanelForMap() {
+    /** A confirmed tap on empty map space dismisses search, not a pan or pinch. */
+    internal fun dismissForEmptyMapTap(): Boolean {
+        if (resultsView.content == ResultsListView.Content.NONE && searchBox?.hasFocus() != true) return false
         cancelSearch()
         hideKeyboard()
         resultsView.hide()
+        return true
     }
 
     internal fun onMapMoved(searchable: Boolean) {

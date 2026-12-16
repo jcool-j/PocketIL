@@ -10,7 +10,6 @@ import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import io.github.jcool_j.pocketil.data.Place
@@ -19,6 +18,7 @@ import io.github.jcool_j.pocketil.data.VisibleMapArea.Point
 import io.github.jcool_j.pocketil.ui.CategoryChipsView
 import io.github.jcool_j.pocketil.ui.Fonts
 import io.github.jcool_j.pocketil.ui.ResultsListView
+import io.github.jcool_j.pocketil.ui.ResultsViewport
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,7 +47,7 @@ import java.io.File
 class SearchUiTest {
     private val ctx get() = ApplicationProvider.getApplicationContext<Application>()
     private lateinit var list: LinearLayout
-    private lateinit var scroll: ScrollView
+    private lateinit var scroll: ResultsViewport
     private lateinit var root: FrameLayout
     private lateinit var result: ResultsListView
     private lateinit var input: EditText
@@ -65,7 +65,7 @@ class SearchUiTest {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         root = FrameLayout(ctx).apply { isFocusableInTouchMode = true; requestFocus() }
         list = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        scroll = ScrollView(ctx).apply { visibility = View.GONE; addView(list) }
+        scroll = ResultsViewport(ctx).apply { visibility = View.GONE; addView(list) }
         root.addView(scroll, FrameLayout.LayoutParams(-1, -2).apply { topMargin = 120 })
         result = ResultsListView(scroll, list, Fonts(ctx.assets))
         input = EditText(ctx).apply { setSingleLine() }
@@ -262,8 +262,10 @@ class SearchUiTest {
         val bounds = VisibleMapArea(listOf(Point(31.81, 35.19), Point(31.81, 35.21), Point(31.79, 35.21), Point(31.79, 35.19)))
         val center = LatLng(31.80, 35.20)
         controller.selectCategory(coffee)
-        controller.leavePanelForMap()
+        controller.onMapMoved(false)
         controller.onMapMoved(true)
+        assertEquals(ResultsListView.Content.CATEGORY, result.content)
+        assertEquals(coffee.label, result.categoryLabel)
         assertTrue(controller.canSearchArea)
         controller.searchArea(bounds, center)
         assertEquals(listOf(null to coffee.dbCategories), source.areaCalls)
@@ -272,7 +274,7 @@ class SearchUiTest {
         assertFalse(controller.canSearchArea)
         val late = CompletableDeferred<List<Place>>()
         source.areaResults = { withContext(NonCancellable) { late.await() } }
-        controller.leavePanelForMap()
+        controller.onMapMoved(false)
         controller.onMapMoved(true)
         controller.searchArea(bounds, center)
         controller.dismiss()
@@ -281,6 +283,18 @@ class SearchUiTest {
         controller.onMapMoved(true)
         controller.searchArea(bounds, center)
         assertEquals(null to emptySet<String>(), source.areaCalls.last())
+    }
+
+    @Test fun onlyTheEmptyMapTapDismissesResults() {
+        controller.selectCategory(coffee)
+        controller.onMapMoved(false)
+        assertEquals(ResultsListView.Content.CATEGORY, result.content)
+        controller.onMapMoved(true)
+        assertEquals(ResultsListView.Content.CATEGORY, result.content)
+        assertTrue(controller.canSearchArea)
+        assertTrue(controller.dismissForEmptyMapTap())
+        assertEquals(ResultsListView.Content.NONE, result.content)
+        assertFalse(controller.dismissForEmptyMapTap())
     }
 
     @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)

@@ -143,13 +143,11 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
             PlaceDetails(p).phone?.let(::dial)
         }
         shareButton = action("שיתוף", R.drawable.ic_share_24, false, "שיתוף המקום", ::share)
-        actions.addView(actionRow(routeButton, external))
-        actions.addView(actionRow(callButton, saveButton), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+        actions.addView(actionRow(routeButton, callButton))
+        actions.addView(actionRow(saveButton, shareButton), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             topMargin = context.dp(8)
         })
-        actions.addView(actionRow(shareButton, View(context).apply {
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+        actions.addView(external, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             topMargin = context.dp(8)
         })
         body.addView(actions)
@@ -161,6 +159,28 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         body.addView(details)
         sheet.visibility = View.GONE
         return card
+    }
+
+    /** In a wide window the card sits at START (right in Hebrew), below the
+     * search chrome. Keep at least half the width for browsing and controls. */
+    internal fun layoutInHost(hostWidth: Int, topChromeBottom: Int, side: Boolean): Boolean {
+        val params = card.layoutParams as? FrameLayout.LayoutParams ?: return false
+        val margin = context.dp(12)
+        val width = if (side) {
+            minOf(context.dp(360), maxOf(context.dp(224), hostWidth * 2 / 5),
+                (hostWidth / 2 - margin).coerceAtLeast(1))
+        } else MATCH_PARENT
+        val gravity = if (side) Gravity.TOP or Gravity.START else Gravity.BOTTOM
+        val top = if (side) topChromeBottom + context.dp(8) else 0
+        val bottom = if (side) margin else context.dp(24)
+        if (params.width == width && params.gravity == gravity && params.topMargin == top &&
+            params.bottomMargin == bottom) return false
+        params.width = width
+        params.gravity = gravity
+        params.setMargins(margin, top, margin, bottom)
+        card.layoutParams = params
+        sheet.onPlacementChanged()
+        return true
     }
 
     fun showPlace(p: Place) {
@@ -236,9 +256,9 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         routeButton.visibility = if (route) View.VISIBLE else View.GONE
         callButton.visibility = if (call) View.VISIBLE else View.GONE
         saveButton.visibility = if (save) View.VISIBLE else View.GONE
-        updateActionGap(routeButton, route)
-        updateActionGap(callButton, call && save)
-        (saveButton.parent as View).visibility = if (call || save) View.VISIBLE else View.GONE
+        updateActionGap(routeButton, call)
+        updateActionGap(saveButton, true)
+        (routeButton.parent as View).visibility = if (route || call) View.VISIBLE else View.GONE
     }
 
     fun hide() = dismiss(animate = false)
@@ -395,6 +415,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         private var peek = 0
         private var full = 0
         private var expanded = 0
+        private var desiredHeight = WRAP_CONTENT
         private var animator: ValueAnimator? = null
         private var tracker: VelocityTracker? = null
         private var downX = 0f
@@ -445,10 +466,17 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
             refreshAnchors()
         }
 
+        fun onPlacementChanged() {
+            if (visibility == View.VISIBLE && !closing) invalidateAnchorsAfterResize()
+        }
+
         private fun invalidateAnchorsAfterResize() {
             resetGesture()
             stopAnimation()
-            // The parent lays us out using the previous fixed height on its first resized pass.
+            // Don't reuse the old panel's fixed height or its drag targets.
+            peek = 0
+            full = 0
+            expanded = 0
             assignHeight(WRAP_CONTENT)
             refreshAnchors()
         }
@@ -467,8 +495,9 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
             val margins = layoutParams as? MarginLayoutParams
             val room = host.height - host.paddingTop - host.paddingBottom -
                 (margins?.topMargin ?: 0) - (margins?.bottomMargin ?: 0)
-            val width = host.width - host.paddingLeft - host.paddingRight -
+            val availableWidth = host.width - host.paddingLeft - host.paddingRight -
                 (margins?.leftMargin ?: 0) - (margins?.rightMargin ?: 0)
+            val width = margins?.width?.takeIf { it > 0 }?.coerceAtMost(availableWidth) ?: availableWidth
             if (room <= 0 || width <= 0) return false
             val was = state
             val scrollY = scroll.scrollY
@@ -521,15 +550,25 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
             }
         }
 
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            // Keep the outer LayoutParams WRAP_CONTENT: a fixed height makes
+            // FrameLayout ignore its available space on the first resize pass.
+            val cappedHeightSpec = if (desiredHeight < 0) heightMeasureSpec else {
+                val height = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED)
+                    desiredHeight else minOf(desiredHeight, MeasureSpec.getSize(heightMeasureSpec))
+                MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY)
+            }
+            super.onMeasure(widthMeasureSpec, cappedHeightSpec)
+        }
+
         private fun assignHeight(value: Int) {
-            val lp = layoutParams ?: return
-            if (lp.height != value) {
-                lp.height = value
-                layoutParams = lp
+            if (desiredHeight != value) {
+                desiredHeight = value
+                requestLayout()
             }
         }
 
-        private fun currentHeight() = layoutParams?.height?.takeIf { it >= 0 } ?: height
+        private fun currentHeight() = desiredHeight.takeIf { it >= 0 } ?: height
 
         private fun stopAnimation() {
             animator?.apply { removeAllListeners(); removeAllUpdateListeners(); cancel() }
