@@ -24,6 +24,9 @@ jobs:
       - name: Verify PR sources and build debug instrumentation
         run: |
           git diff --exit-code ed69b8c7cf50ca5623a6e8032b2a4880b60a0042 HEAD -- app build.gradle.kts gradle.properties settings.gradle.kts
+          git apply --check qa/ime.patch
+          git apply qa/ime.patch
+          git diff --stat
           python3 app/src/test/fixtures/verify_fixture.py
           cp qa/MarkerTest.kt app/src/androidTest/java/io/github/jcool_j/pocketil/
           gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon

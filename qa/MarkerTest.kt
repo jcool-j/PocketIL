@@ -88,7 +88,7 @@ class MarkerTest {
         await("style") { map.style != null }
         SystemClock.sleep(1100)
         driver.runOnMainSync {
-            map.moveCamera(CameraUpdateFactory.newLatLngZoom(pin, 17.5))
+            map.easeCamera(CameraUpdateFactory.newLatLngZoom(pin, 17.5), 400)
         }
         SystemClock.sleep(900)
         var rendered = false
@@ -98,29 +98,37 @@ class MarkerTest {
                 val p = map.projection.toScreenLocation(pin)
                 val center = map.projection.fromScreenLocation(
                     PointF(p.x, p.y + mapView.height * (.5f - fraction)))
-                map.moveCamera(CameraUpdateFactory.newLatLng(center))
+                map.easeCamera(CameraUpdateFactory.newLatLng(center), 300)
             }
             SystemClock.sleep(850)
             val end = SystemClock.uptimeMillis() + 4000
             await("pin check") {
                 location = map.projection.toScreenLocation(pin)
                 val r = android.graphics.RectF(location.x-18, location.y-18, location.x+18, location.y+18)
-                val features = map.queryRenderedFeatures(r, "biz-points")
+                val features = map.queryRenderedFeatures(r, "biz-points", "biz-selected")
                 rendered = features.any { it.getNumberProperty("place_id")?.toLong() == 2L }
                 rendered || SystemClock.uptimeMillis() >= end
             }
-            note("pin=$location, rendered=$rendered")
+            driver.runOnMainSync {
+                note("pin=$location, rendered=$rendered, category=${map.queryRenderedFeatures(location, "biz-points").size}, selected=${map.queryRenderedFeatures(location, "biz-selected").size}")
+            }
         }
         position(.34f)
         if (!rendered) {
-            // Isolate basemap loading from actual business layers if necessary.
-            note("Retrying the layer lookup on a local background")
-            var loaded = false
+            note("No category icon at startup. Select the fixture through a real map tap, then verify its red business marker.")
+            val oldLocation = location
+            capture("initial")
+            touch(mapView, point = location)
+            await("initial selection") { close() != null }
+            SystemClock.sleep(1400)
             driver.runOnMainSync {
-                val style = """{"version":8,"sources":{},"glyphs":"asset://glyphs/{fontstack}/{range}.pbf","layers":[{"id":"base","type":"background","paint":{"background-color":"#f6f5f1"}}]}"""
-                map.setStyle(Style.Builder().fromJson(style)) { loaded = true }
+                val newLocation = map.projection.toScreenLocation(pin)
+                note("initial selection $oldLocation -> $newLocation, zoom=${map.cameraPosition.zoom}")
+                verify(abs(newLocation.y-oldLocation.y) < 2 && abs(map.cameraPosition.zoom-17.5)<.001, "initial selection stable")
             }
-            await("fixture style") { loaded }
+            touch(checkNotNull(close()))
+            await("close initial card") { close() == null }
+            SystemClock.sleep(600)
             position(.35f)
         }
         fun tapAndMeasure(label: String, covered: Boolean) {
