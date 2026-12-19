@@ -31,3 +31,12 @@ meta = d / 'next.json'
 meta.write_text(json.dumps({**json.loads(meta.read_text()), 'size': len(apk),
                            'digest': hashlib.sha256(apk).hexdigest()}))
 PY
+
+# Reuse the installer emulator for the map flow on PRs only.
+if [[ ${GITHUB_EVENT_NAME:-} == pull_request ]]; then
+    gradle :app:assembleDebugAndroidTest --no-daemon
+    tests=app/build/outputs/apk/androidTest/debug
+    apk="$tests/app-debug-androidTest.apk"
+    if [[ ! -f "$apk" ]]; then apk="$tests/app-universal-debug-androidTest.apk"; fi
+    cp "$apk" "$out/map-test.apk"
+fi

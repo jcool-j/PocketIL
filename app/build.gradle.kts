@@ -11,6 +11,7 @@ android {
 
     defaultConfig {
         applicationId = "io.github.jcool_j.pocketil"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26
         targetSdk = 35
         versionCode = 15
@@ -64,6 +65,7 @@ android {
 }
 
 dependencies {
+    androidTestImplementation("androidx.test:runner:1.6.2")
     // On-device verification: runs DirectoryDb against the REAL data-release db
     // through the real android.database SQLite (Robolectric native runtime).
     testImplementation("junit:junit:4.13.2")
