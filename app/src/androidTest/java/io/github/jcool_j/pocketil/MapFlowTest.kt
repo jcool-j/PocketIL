@@ -118,15 +118,29 @@ class MapFlowTest {
             val center = map.projection.fromScreenLocation(PointF(mapView.width / 2f, mapView.height * .67f))
             map.moveCamera(CameraUpdateFactory.newLatLng(center))
         }
-        var rendered = false
-        // Still exercise hit testing if rendering fails, then report the missing
-        // feature independently after the camera and landscape checks.
-        val deadline = SystemClock.uptimeMillis() + 6000
-        await("marker rendering or diagnostic timeout") {
+        // Some offline styles do not place a category glyph at startup.
+        // Select the fixture by touch, then require an actual rendered marker
+        // with its database ID before measuring a second, direct tap.
+        SystemClock.sleep(1000)
+        driver.runOnMainSync { location = map.projection.toScreenLocation(pin) }
+        fun rendered(): Boolean {
             location = map.projection.toScreenLocation(pin)
-            rendered = map.queryRenderedFeatures(location, "biz-points").any { it.getStringProperty("name") == "סופר דוד" }
-            rendered || SystemClock.uptimeMillis() >= deadline
+            val area = android.graphics.RectF(location.x - 18, location.y - 18,
+                location.x + 18, location.y + 18)
+            return map.queryRenderedFeatures(area, "biz-points", "biz-selected")
+                .any { it.getNumberProperty("place_id")?.toLong() == 2L }
         }
+        var categoryVisible = false
+        driver.runOnMainSync { categoryVisible = rendered() }
+        if (!categoryVisible) {
+            touch(mapView, point = location)
+            await("initial selection") { close() != null }
+            SystemClock.sleep(800)
+            touch(checkNotNull(close()))
+            await("dismiss initial selection") { close() == null }
+            SystemClock.sleep(600)
+        }
+        await("rendered business marker", ::rendered)
         driver.runOnMainSync {
             before = checkNotNull(map.cameraPosition.target)
         }
@@ -143,6 +157,5 @@ class MapFlowTest {
         await("landscape card") { mapView.width > mapView.height && close() != null }
         capture("landscape")
         driver.runOnMainSync { activity.finish() }
-        check(rendered) { "MapLibre did not render the fixture marker" }
     }
 }
