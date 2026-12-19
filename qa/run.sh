@@ -8,7 +8,15 @@ python3 qa/base.py
 image='system-images;android-33;google_apis;x86_64'
 sdkmanager --install "emulator" "platform-tools" "$image" > evidence/sdk.txt
 emulator -accel-check
-echo no | avdmanager create avd --name pocket --package "$image" --device pixel_2
+export ANDROID_USER_HOME="$RUNNER_TEMP/android"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+mkdir -p "$ANDROID_AVD_HOME" "$HOME/.android/avd"
+echo no | avdmanager create avd --name pocket --path "$ANDROID_AVD_HOME/pocket.avd" --package "$image" --device pixel_2
+if [[ ! -e "$ANDROID_AVD_HOME/pocket.ini" ]]; then
+  printf "avd.ini.encoding=UTF-8\npath=%s\ntarget=android-33\n" "$ANDROID_AVD_HOME/pocket.avd" > "$ANDROID_AVD_HOME/pocket.ini"
+fi
+test -s "$ANDROID_AVD_HOME/pocket.avd/config.ini"
+emulator -list-avds | tee evidence/devices.txt | grep -Fx pocket
 export ANDROID_SERIAL=emulator-5554
 adb start-server
 emulator -avd pocket -port 5554 -accel on -gpu swiftshader -no-window -no-snapshot -noaudio -no-boot-anim > evidence/emulator.log 2>&1 &
@@ -23,7 +31,12 @@ cleanup(){
   true
 }
 trap cleanup EXIT
-timeout 250 bash -c 'until [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; do sleep 3; done'
+for n in {1..100}; do
+  kill -0 "$emu" || { tail -60 evidence/emulator.log; exit 1; }
+  if [[ $(timeout 4 adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r" || true) == 1 ]]; then break; fi
+  sleep 2
+done
+tail -8 evidence/emulator.log
 adb shell getprop ro.build.version.release
 adb shell getprop ro.build.version.sdk | tr -d "\r" | grep -Fx 33
 adb shell wm size 720x1280
