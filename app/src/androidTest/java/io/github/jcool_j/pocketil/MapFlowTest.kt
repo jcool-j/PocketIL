@@ -52,6 +52,7 @@ class MapFlowTest {
         val start = SystemClock.uptimeMillis()
         fun send(action: Int, at: Float) {
             val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x, at, 0)
+            event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
             driver.sendPointerSync(event)
             event.recycle()
             SystemClock.sleep(20)
@@ -79,9 +80,21 @@ class MapFlowTest {
         await("suggestions") { sheet.descendants.filterIsInstance<TextView>().any { it.text.contains("סופר דוד") } }
         capture("search")
         driver.runOnMainSync { input.onEditorAction(EditorInfo.IME_ACTION_SEARCH) }
-        await("docked results") { sheet.docked && sheet.isShown && sheet.height > 150 }
-        capture("results")
         val handle = sheet.getChildAt(0)
+        // Docking can precede the last IME inset animation and search layout.
+        var lastFrame = android.graphics.Rect()
+        var stableFrames = 0
+        await("stable docked results") {
+            val frame = android.graphics.Rect()
+            val readyToDrag = sheet.docked && sheet.height > 150 && sheet.hasWindowFocus() &&
+                sheet.stage == ResultsViewport.Stage.HALF && !sheet.isLayoutRequested &&
+                input.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == false &&
+                handle.getGlobalVisibleRect(frame) && frame.height() == handle.height
+            stableFrames = if (readyToDrag && frame == lastFrame) stableFrames + 1 else 0
+            lastFrame = frame
+            stableFrames >= 6
+        }
+        capture("results")
         check(sheet.top > input.height)
         val initial = sheet.height
         touch(handle, 125f)
