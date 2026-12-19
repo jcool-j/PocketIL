@@ -18,7 +18,6 @@ import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
-import org.maplibre.android.maps.Style
 import java.io.File
 import kotlin.math.abs
 
@@ -95,34 +94,30 @@ class MapFlowTest {
         capture("business")
         touch(checkNotNull(close()))
         await("dismiss") { close() == null }
-        // The fixture has no national PMTiles archive. Give MapLibre a local
-        // background so source loading cannot block the app's GeoJSON layers.
-        // The production style listener still attaches the actual business pins.
-        var styleReady = false
-        driver.runOnMainSync {
-            val fixtureStyle = """{
-                "version": 8,
-                "glyphs": "asset://glyphs/{fontstack}/{range}.pbf",
-                "sources": {},
-                "layers": [{"id":"background","type":"background","paint":{"background-color":"#f6f5f1"}}]
-            }"""
-            map.setStyle(Style.Builder().fromJson(fixtureStyle)) { styleReady = true }
-        }
-        await("offline fixture style") { styleReady }
-        // Position a known fixture marker above the first-run map download prompt.
+        // Keep the production style, backed by the tiny offline fixture.
+        // Wait for the zoom to settle before projecting the second camera move.
+        await("offline style") { map.style != null }
         val pin = LatLng(32.080, 34.780)
         lateinit var location: PointF
         lateinit var before: LatLng
         driver.runOnMainSync {
-            map.moveCamera(CameraUpdateFactory.newLatLngZoom(pin, 17.5))
-            val center = map.projection.fromScreenLocation(PointF(mapView.width / 2f, mapView.height * .67f))
-            map.moveCamera(CameraUpdateFactory.newLatLng(center))
+            map.easeCamera(CameraUpdateFactory.newLatLngZoom(pin, 17.5), 400)
+        }
+        await("fixture zoom") { abs(map.cameraPosition.zoom - 17.5) < .001 }
+        SystemClock.sleep(500)
+        driver.runOnMainSync {
+            val center = map.projection.fromScreenLocation(PointF(mapView.width / 2f, mapView.height * .65f))
+            map.easeCamera(CameraUpdateFactory.newLatLng(center), 300)
         }
         // Some offline styles do not place a category glyph at startup.
         // Select the fixture by touch, then require an actual rendered marker
         // with its database ID before measuring a second, direct tap.
         SystemClock.sleep(1000)
-        driver.runOnMainSync { location = map.projection.toScreenLocation(pin) }
+        await("fixture in the visible map") {
+            location = map.projection.toScreenLocation(pin)
+            abs(location.y - mapView.height * .35f) < 4 && abs(location.x - mapView.width / 2f) < 4
+        }
+        capture("initial")
         fun rendered(): Boolean {
             location = map.projection.toScreenLocation(pin)
             val area = android.graphics.RectF(location.x - 18, location.y - 18,
