@@ -94,13 +94,13 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
             isFocusable = true
             setOnClickListener { toggleDetails() }
             addView(View(context).apply {
-                background = context.rounded(Palette.hairline, 2f)
+                background = context.rounded(Palette.textSecondary, 2f)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, FrameLayout.LayoutParams(context.dp(36), context.dp(4), Gravity.CENTER))
+            }, FrameLayout.LayoutParams(context.dp(40), context.dp(4), Gravity.CENTER))
         }
         // The 48dp handle target overlaps no button and can be used by a keyboard or TalkBack.
         body.addView(handle, LinearLayout.LayoutParams(MATCH_PARENT, context.dp(48)))
-        title = text(22f, true)
+        title = text(23f, true)
         ViewCompat.setAccessibilityHeading(title, true)
         subtitle = text(14f, false, Palette.textSecondary)
         val texts = LinearLayout(context).apply {
@@ -171,7 +171,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
                 (hostWidth / 2 - margin).coerceAtLeast(1))
         } else MATCH_PARENT
         val gravity = if (side) Gravity.TOP or Gravity.START else Gravity.BOTTOM
-        val top = if (side) topChromeBottom + context.dp(8) else 0
+        val top = topChromeBottom + context.dp(if (side) 8 else 64)
         val bottom = if (side) margin else context.dp(24)
         if (params.width == width && params.gravity == gravity && params.topMargin == top &&
             params.bottomMargin == bottom) return false
@@ -183,7 +183,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         return true
     }
 
-    fun showPlace(p: Place) {
+    fun showPlace(p: Place, focus: Boolean = true) {
         val ref = try { refPoint?.invoke() } catch (_: Exception) { null }
         val meters = ref?.let {
             io.github.jcool_j.pocketil.data.Geo.distanceMeters(it.latitude, it.longitude, p.lat, p.lon)
@@ -207,7 +207,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         detail("טלפון", info.phone ?: "אין מספר במאגר", R.drawable.ic_call_24, ltr = info.phone != null,
             onTap = info.phone?.let { phone -> { dial(phone) } })
         open()
-        onFocusPlace?.invoke(p)
+        if (focus) onFocusPlace?.invoke(p)
     }
 
     /** Fills in "near <address>" for a dropped point once the tap's nearby
@@ -434,7 +434,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         init {
             orientation = VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            background = context.rounded(Color.WHITE, 24f)
+            background = context.rounded(Color.WHITE, 28f)
             clipToOutline = true
             elevation = context.dp(8).toFloat()
         }

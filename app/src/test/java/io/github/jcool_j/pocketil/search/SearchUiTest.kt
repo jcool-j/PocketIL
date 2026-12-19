@@ -65,7 +65,7 @@ class SearchUiTest {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         root = FrameLayout(ctx).apply { isFocusableInTouchMode = true; requestFocus() }
         list = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        scroll = ResultsViewport(ctx).apply { visibility = View.GONE; addView(list) }
+        scroll = ResultsViewport(ctx).apply { visibility = View.GONE; setContent(list) }
         root.addView(scroll, FrameLayout.LayoutParams(-1, -2).apply { topMargin = 120 })
         result = ResultsListView(scroll, list, Fonts(ctx.assets))
         input = EditText(ctx).apply { setSingleLine() }

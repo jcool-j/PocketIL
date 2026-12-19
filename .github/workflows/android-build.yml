@@ -72,6 +72,9 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
 
   updater-smoke:
+    # A PR update also emits a branch push. Run the emulator on the PR,
+    # main and manual dispatches while retaining branch builds and unit tests.
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     # Exercise the real installer using isolated debug-signed APKs, never production secrets.
     runs-on: ubuntu-24.04
     timeout-minutes: 22

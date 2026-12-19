@@ -15,12 +15,12 @@ import android.widget.TextView
 
 /** Shared colors (Google-Maps palette). Single source for every screen component. */
 object Palette {
-    val googleBlue = Color.rgb(26, 115, 232)
+    val googleBlue = Color.rgb(11, 87, 208)
     val textPrimary = Color.rgb(32, 33, 36)
     val textSecondary = Color.rgb(95, 99, 104)
     val hairline = Color.rgb(218, 220, 224)
     val menuSurface = Color.rgb(246, 248, 252)
-    val activeBlueBg = Color.rgb(232, 240, 254)
+    val activeBlueBg = Color.rgb(211, 227, 253)
     val destructive = Color.rgb(217, 48, 37)
 }
 
@@ -103,8 +103,8 @@ fun Context.listRow(fonts: Fonts, iconRes: Int?, title: String, subtitle: String
 
 /**
  * Google-Maps action pill: 36dp tall, fully rounded, leading 18dp icon.
- * Filled = blue background/white text (primary action); outlined = white
- * background, hairline border, blue text (secondary actions).
+ * Filled = blue background/white text (primary action); tonal = light blue
+ * background, blue text (secondary actions).
  */
 fun Context.pillButton(fonts: Fonts, label: String, iconRes: Int?, filled: Boolean,
                        onTap: () -> Unit): TextView =
@@ -114,11 +114,9 @@ fun Context.pillButton(fonts: Fonts, label: String, iconRes: Int?, filled: Boole
         textSize = 14f
         typeface = fonts.medium
         foreground = ripple()
-        val stroke = if (filled) 0 else dp(1)
         background = GradientDrawable().apply {
-            cornerRadius = dp(18).toFloat()
-            setColor(if (filled) Palette.googleBlue else Color.WHITE)
-            if (stroke > 0) setStroke(stroke, Palette.hairline)
+            cornerRadius = dp(24).toFloat()
+            setColor(if (filled) Palette.googleBlue else Palette.activeBlueBg)
         }
         val fg = if (filled) Color.WHITE else Palette.googleBlue
         setTextColor(fg)

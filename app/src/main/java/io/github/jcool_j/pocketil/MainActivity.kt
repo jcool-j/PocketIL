@@ -121,6 +121,7 @@ class MainActivity : ComponentActivity() {
     private var navRerouting = false
     private var navLastReroute = 0L
     private var isImeVisible = false
+    private var pendingMarker: Place? = null
     private var offlineDataMissing = false
     private lateinit var settings: SettingsPanel
 
@@ -185,6 +186,7 @@ class MainActivity : ComponentActivity() {
             if (isImeVisible != imeVisible) {
                 isImeVisible = imeVisible
                 updateChrome()
+                if (!imeVisible) revealPendingMarker()
             }
             val params = root.layoutParams as FrameLayout.LayoutParams
             val bottom = maxOf(safe.bottom, keyboard.bottom)
@@ -199,17 +201,20 @@ class MainActivity : ComponentActivity() {
         // ---- Top: floating search bar + category chips row (stage 3 shell)
         val topContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         topChrome = topContainer
-        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateMapChrome() }
+        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            updateFabOffset()
+            updateMapChrome()
+        }
         val searchBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = rounded(Color.WHITE, 26f)
-            elevation = dp(6).toFloat()
+            elevation = dp(4).toFloat()
             setPaddingRelative(dp(4), 0, dp(4), 0)
         }
         val searchLeadingIcon = android.widget.ImageButton(this).apply {
             setImageResource(R.drawable.ic_search_24)
-            setColorFilter(Palette.textSecondary)
+            setColorFilter(Palette.googleBlue)
             scaleType = android.widget.ImageView.ScaleType.CENTER
             background = ripple()
             isClickable = false
@@ -218,7 +223,7 @@ class MainActivity : ComponentActivity() {
         }
         searchBar.addView(searchLeadingIcon, LinearLayout.LayoutParams(dp(48), dp(48)))
         searchBox = EditText(this).apply {
-            hint = "חפש עסק, כתובת או טלפון"
+            hint = "חיפוש ב־PocketIL"
             typeface = fonts.regular
             textSize = 16f
             setTextColor(Palette.textPrimary)
@@ -261,7 +266,7 @@ class MainActivity : ComponentActivity() {
         // ---- Search suggestions above the map; settled results dock below it
         resultsScroll = ResultsViewport(this)
         resultsList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        resultsScroll.addView(resultsList)
+        resultsScroll.setContent(resultsList)
         resultsScroll.background = rounded(Color.WHITE, 16f)
         resultsScroll.elevation = dp(2).toFloat()
         resultsScroll.visibility = View.GONE
@@ -271,6 +276,7 @@ class MainActivity : ComponentActivity() {
 
         topContainer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             updateResultsPlacement()
+            updateFabOffset()
             updateMapChrome()
         }
         resultsScroll.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
@@ -368,7 +374,6 @@ class MainActivity : ComponentActivity() {
         savedStore = SavedStore(this)
         savedPanel = SavedPanel(this, fonts, savedStore, refPoint = { mapController.refPoint() }, onOpen = { p ->
             savedPanel.close()
-            mapController.centerOn(LatLng(p.lat, p.lon), 16.0, animate = true)
             placeCard.showPlace(p)
         })
         val savedView = savedPanel.buildView()
@@ -423,13 +428,17 @@ class MainActivity : ComponentActivity() {
             mapController.centerOn(LatLng(pl.lat, pl.lon), 16.0, animate = true)
         }
         placeCard.onShown = {
+            pendingMarker = null
             searchController.dismiss()
+            chips.view.visibility = View.GONE
             screenState.enter(ScreenState.Layer.PLACE)
             updateChrome()
         }
         placeCard.onStateChanged = { updateFabOffset() }
         placeCard.onDismissed = {
+            pendingMarker = null
             screenState.exit(ScreenState.Layer.PLACE)
+            if (resultsView.content == ResultsListView.Content.NONE) chips.view.visibility = View.VISIBLE
             updateChrome()
         }
         placeCard.card.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
@@ -448,7 +457,11 @@ class MainActivity : ComponentActivity() {
             mapController.showAddressPoint(point)
             mapController.centerOn(point, if (address.number == null) 15.0 else 16.0, animate = true)
         }
-        mapController.onPlaceSelected = { placeCard.showPlace(it) }
+        mapController.onPlaceSelected = { place ->
+            placeCard.showPlace(place, focus = false)
+            pendingMarker = place
+            revealPendingMarker()
+        }
         mapController.onPointSelected = { point -> placeCard.showPoint(point) }
         mapController.onAreaResults = { header, places ->
             if (screenState.top == ScreenState.Layer.PLACE && resultsView.content == ResultsListView.Content.NONE) {
@@ -477,7 +490,7 @@ class MainActivity : ComponentActivity() {
             }
             val categoryVisible = resultsView.categoryLabel != null
             if (!categoryVisible) chips.clearSelection()
-            chips.view.visibility = if (!visible || categoryVisible) View.VISIBLE else View.GONE
+            chips.view.visibility = if ((!visible || categoryVisible) && !placeCard.card.isShown) View.VISIBLE else View.GONE
             updateChrome()
         }
         // A free-text query takes over from the chips, and vice versa.
@@ -622,6 +635,20 @@ class MainActivity : ComponentActivity() {
         if (savedPanel.isOpen) savedPanel.close()
         settings.openOfflineData()
         updateChrome()
+    }
+
+    // Closing the IME is asynchronous. The first frame with a place card can
+    // still have keyboard-sized insets, making a visible marker appear covered.
+    private fun revealPendingMarker() {
+        val place = pendingMarker ?: return
+        if (isImeVisible) return
+        chromeRoot.doOnPreDraw {
+            if (pendingMarker !== place || isImeVisible) return@doOnPreDraw
+            pendingMarker = null
+            if (placeCard.shownBusiness === place && placeCard.card.isShown) {
+                mapController.revealMarker(LatLng(place.lat, place.lon))
+            }
+        }
     }
 
     /** Bar visible on the three tabs; hidden under place sheet / results /
@@ -808,16 +835,30 @@ class MainActivity : ComponentActivity() {
         val sideCard = cardVisible && placeCardOnSide()
         // A single row keeps both buttons below the search chrome on short
         // landscape screens, on the opposite side from the card.
-        val orientation = if (sideCard) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        val freeHeight = chromeRoot.height - topChrome.bottom - when {
+            sideCard -> 0
+            cardVisible -> placeCard.card.height + dp(8)
+            barUp -> bottomBar.view.height
+            ::resultsView.isInitialized -> bottomResultsOcclusion()
+            else -> 0
+        }
+        val compact = sideCard || freeHeight < dp(144)
+        fabColumn.visibility = when {
+            navActive() -> View.GONE
+            isImeVisible || freeHeight < dp(76) -> View.INVISIBLE
+            else -> View.VISIBLE
+        }
+        val orientation = if (compact) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         if (fabColumn.orientation != orientation) {
             fabColumn.orientation = orientation
             val params = myLocationFab.layoutParams as LinearLayout.LayoutParams
-            params.topMargin = if (sideCard) 0 else dp(12)
-            params.marginStart = if (sideCard) dp(12) else 0
+            params.topMargin = if (compact) 0 else dp(12)
+            params.marginStart = if (compact) dp(12) else 0
             myLocationFab.layoutParams = params
         }
         var target = if (barUp) -bottomBar.view.height.toFloat() else 0f
-        if (sideCard) {
+        if (sideCard || (!cardVisible && !barUp)) {
+            if (!sideCard && ::resultsView.isInitialized) target -= bottomResultsOcclusion()
             // On rotation, don't animate from the old portrait offset, which
             // may now be entirely above the shorter window.
             fabColumn.animate().cancel()
@@ -1001,7 +1042,7 @@ class MainActivity : ComponentActivity() {
                 if (chromeRoot.layoutDirection == View.LAYOUT_DIRECTION_RTL) edge.right += occupied
                 else edge.left += occupied
             } else {
-                bottom = maxOf(bottom, placeCard.card.height)
+                bottom = maxOf(bottom, chromeRoot.height - placeCard.card.top)
             }
         }
         if (downloadPromptCard.visibility == View.VISIBLE) bottom += downloadPromptCard.height + dp(12)

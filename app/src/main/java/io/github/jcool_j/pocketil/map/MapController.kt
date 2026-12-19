@@ -187,6 +187,27 @@ class MapController(
         }
     }
 
+    /** A direct tap must never inherit the search result zoom. Move just the
+     * covered axis, with clearance for the pin once it enters the visible map. */
+    internal fun revealMarker(point: LatLng) {
+        val m = map ?: return
+        val (left, top, right, bottom) = chromeInsets ?: return
+        val xMax = mapView.width - right
+        val yMax = mapView.height - bottom
+        if (xMax <= left || yMax <= top) return
+        val pin = m.projection.toScreenLocation(point)
+        fun overflow(value: Float, low: Int, high: Int): Float {
+            if (value >= low && value <= high) return 0f
+            val clearance = minOf(context.dp(24), (high - low) / 2)
+            return value - value.coerceIn((low + clearance).toFloat(), (high - clearance).toFloat())
+        }
+        val dx = overflow(pin.x, left, xMax)
+        val dy = overflow(pin.y, top, yMax)
+        if (dx == 0f && dy == 0f) return
+        val center = PointF(mapView.width / 2f + dx, mapView.height / 2f + dy)
+        m.easeCamera(CameraUpdateFactory.newLatLng(m.projection.fromScreenLocation(center)))
+    }
+
     fun centerOn(point: LatLng, zoom: Double, animate: Boolean) {
         val m = map ?: return
         if (animate) m.animateCamera(CameraUpdateFactory.newLatLngZoom(point, zoom))
