@@ -13,7 +13,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 6
+      - uses: actions/checkout@v4
+        with:
+          ref: 3aff5bf229798ba70730268e31c001998722f3fb
+          path: candidate
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -23,21 +27,27 @@ jobs:
           gradle-version: '8.10.2'
       - name: Verify PR sources and build debug instrumentation
         run: |
-          git diff --exit-code ed69b8c7cf50ca5623a6e8032b2a4880b60a0042 HEAD -- app build.gradle.kts gradle.properties settings.gradle.kts
-          git apply --check qa/ime.patch
-          git apply qa/ime.patch
-          git diff --stat
+          cp -R qa candidate/
+          cd candidate
+          mkdir -p evidence
+          test "$(git rev-parse HEAD)" = "3aff5bf229798ba70730268e31c001998722f3fb"
+          test "$(git rev-parse HEAD^{tree})" = "f828ff24d0433aab213d1ad3e5cfc2c5d741b5ae"
+          git rev-parse HEAD HEAD^{tree} HEAD:app HEAD:app/src/main | tee evidence/source.txt
+          git ls-files --stage app/build.gradle.kts app/src/main/java/io/github/jcool_j/pocketil/MainActivity.kt | tee -a evidence/source.txt
+          git diff --exit-code HEAD
           python3 app/src/test/fixtures/verify_fixture.py
           cp qa/MarkerTest.kt app/src/androidTest/java/io/github/jcool_j/pocketil/
           gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
           test -s app/build/outputs/apk/debug/app-universal-debug.apk
           test -s app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          git diff --exit-code HEAD -- app/src/main app/build.gradle.kts build.gradle.kts gradle.properties settings.gradle.kts
           bash -n qa/run.sh
       - name: Test only marker taps and landscape on Android 13
+        working-directory: candidate
         run: bash qa/run.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: marker-rotation-api33
-          path: evidence/
+          path: candidate/evidence/
           if-no-files-found: warn

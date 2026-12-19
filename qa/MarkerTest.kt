@@ -113,13 +113,23 @@ class MarkerTest {
                 note("pin=$location, rendered=$rendered, category=${map.queryRenderedFeatures(location, "biz-points").size}, selected=${map.queryRenderedFeatures(location, "biz-selected").size}")
             }
         }
+        fun ime() = input.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true
+        driver.runOnMainSync {
+            if (!ime()) {
+                input.requestFocus()
+                input.windowInsetsController?.show(android.view.WindowInsets.Type.ime())
+            }
+        }
+        await("keyboard visible") { ime() }
+        note("IME visible before the first map tap")
         position(.34f)
-        if (!rendered) {
-            note("No category icon at startup. Select the fixture through a real map tap, then verify its red business marker.")
+        run {
+            note("Startup category marker rendered = $rendered")
             val oldLocation = location
             capture("initial")
             touch(mapView, point = location)
-            await("initial selection") { close() != null }
+            await("initial selection and keyboard dismissal") { close() != null && !ime() }
+            note("IME closed on initial tap")
             SystemClock.sleep(1400)
             driver.runOnMainSync {
                 val newLocation = map.projection.toScreenLocation(pin)

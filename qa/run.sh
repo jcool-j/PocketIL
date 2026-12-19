@@ -4,7 +4,7 @@ mkdir -p evidence
 test -c /dev/kvm
 sudo chmod a+rw /dev/kvm
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
-python3 qa/base.py
+python3 app/src/test/fixtures/empty_map.py sample.pmtiles
 image='system-images;android-33;google_apis;x86_64'
 sdkmanager --install "emulator" "platform-tools" "$image" > evidence/sdk.txt
 emulator -accel-check
