@@ -18,6 +18,7 @@ import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
 import java.io.File
 import kotlin.math.abs
 
@@ -94,6 +95,20 @@ class MapFlowTest {
         capture("business")
         touch(checkNotNull(close()))
         await("dismiss") { close() == null }
+        // The fixture has no national PMTiles archive. Give MapLibre a local
+        // background so source loading cannot block the app's GeoJSON layers.
+        // The production style listener still attaches the actual business pins.
+        var styleReady = false
+        driver.runOnMainSync {
+            val fixtureStyle = """{
+                "version": 8,
+                "glyphs": "asset://glyphs/{fontstack}/{range}.pbf",
+                "sources": {},
+                "layers": [{"id":"background","type":"background","paint":{"background-color":"#f6f5f1"}}]
+            }"""
+            map.setStyle(Style.Builder().fromJson(fixtureStyle)) { styleReady = true }
+        }
+        await("offline fixture style") { styleReady }
         // Position a known fixture marker above the first-run map download prompt.
         val pin = LatLng(32.080, 34.780)
         lateinit var location: PointF
@@ -103,9 +118,14 @@ class MapFlowTest {
             val center = map.projection.fromScreenLocation(PointF(mapView.width / 2f, mapView.height * .67f))
             map.moveCamera(CameraUpdateFactory.newLatLng(center))
         }
-        await("rendered fixture marker") {
+        var rendered = false
+        // Still exercise hit testing if rendering fails, then report the missing
+        // feature independently after the camera and landscape checks.
+        val deadline = SystemClock.uptimeMillis() + 6000
+        await("marker rendering or diagnostic timeout") {
             location = map.projection.toScreenLocation(pin)
-            map.queryRenderedFeatures(location, "biz-points").any { it.getStringProperty("name") == "סופר דוד" }
+            rendered = map.queryRenderedFeatures(location, "biz-points").any { it.getStringProperty("name") == "סופר דוד" }
+            rendered || SystemClock.uptimeMillis() >= deadline
         }
         driver.runOnMainSync {
             before = checkNotNull(map.cameraPosition.target)
@@ -123,5 +143,6 @@ class MapFlowTest {
         await("landscape card") { mapView.width > mapView.height && close() != null }
         capture("landscape")
         driver.runOnMainSync { activity.finish() }
+        check(rendered) { "MapLibre did not render the fixture marker" }
     }
 }

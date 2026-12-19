@@ -27,7 +27,9 @@ class ResultsViewport(context: Context) : LinearLayout(context) {
         gravity = Gravity.START or Gravity.CENTER_VERTICAL
         setTextColor(Palette.textPrimary)
         setPaddingRelative(context.dp(18), context.dp(8), context.dp(16), 0)
-        setSingleLine()
+        maxLines = 1
+        textDirection = View.TEXT_DIRECTION_RTL
+        textAlignment = View.TEXT_ALIGNMENT_VIEW_START
         ellipsize = android.text.TextUtils.TruncateAt.END
     }
     private val handle = FrameLayout(context).apply {
