@@ -54,7 +54,7 @@ class SearchChromeTest {
             val firstChip = row.getChildAt(0) as TextView
             val list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
             val scroll = ResultsViewport(c).apply {
-                addView(list)
+                setContent(list)
                 background = c.rounded(Color.WHITE, 16f)
             }
             val host = FrameLayout(c).apply {
@@ -91,7 +91,7 @@ class SearchChromeTest {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val c = controller.get()
             val list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
-            val scroll = ResultsViewport(c).apply { addView(list) }
+            val scroll = ResultsViewport(c).apply { setContent(list) }
             val host = FrameLayout(c).apply {
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
                 addView(scroll, FrameLayout.LayoutParams(-1, -2, android.view.Gravity.BOTTOM).apply {
@@ -106,7 +106,7 @@ class SearchChromeTest {
             assertFalse(results.content.docksToMap(passive = false))
             assertTrue(list.getChildAt(0).isClickable)
             results.setDocked(results.content.docksToMap(passive = true))
-            assertEquals("20 תוצאות", (list.getChildAt(0) as TextView).text)
+            assertEquals("20 תוצאות", scroll.heading.text)
             for ((w, h) in listOf(360 to 640, 640 to 360)) {
                 render(host, w, h, "map-results-sheet")
                 assertEquals(h - 8, scroll.bottom)
@@ -114,7 +114,19 @@ class SearchChromeTest {
                 assertTrue(scroll.height <= h * 2 / 5)
                 assertTrue(scroll.canScrollVertically(1))
             }
-            list.getChildAt(1).performClick()
+            val handle = scroll.getChildAt(0)
+            handle.performClick()
+            render(host, 320, 560, "expanded-results")
+            assertEquals(ResultsViewport.Stage.FULL, scroll.stage)
+            assertTrue(scroll.height > 560 * 2 / 5 && scroll.top > 100)
+            handle.performClick()
+            render(host, 320, 560, "collapsed-results")
+            assertEquals(ResultsViewport.Stage.PEEK, scroll.stage)
+            assertEquals(c.dp(48), scroll.height)
+            handle.performClick()
+            render(host, 320, 560, "half-results")
+            assertEquals(ResultsViewport.Stage.HALF, scroll.stage)
+            list.getChildAt(0).performClick()
             assertEquals(place, selected)
             results.showHistory(listOf("חיפוש קודם"))
             assertFalse(results.content.docksToMap(passive = true))

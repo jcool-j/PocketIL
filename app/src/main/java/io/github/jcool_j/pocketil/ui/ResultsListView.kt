@@ -16,45 +16,11 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.ScrollView
 import android.widget.TextView
 import io.github.jcool_j.pocketil.R
 import io.github.jcool_j.pocketil.data.Place
 import io.github.jcool_j.pocketil.search.AddressCandidate
 import java.util.Locale
-
-/** Constrains the sheet during measurement, before pins are framed on the map. */
-class ResultsViewport(context: Context) : ScrollView(context) {
-    var docked = false
-        private set
-    private var preserveMapCenter = false
-
-    fun setMode(docked: Boolean, preserveMapCenter: Boolean) {
-        if (this.docked == docked && this.preserveMapCenter == preserveMapCenter) return
-        this.docked = docked
-        this.preserveMapCenter = preserveMapCenter
-        requestLayout()
-    }
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        if (MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.AT_MOST) {
-            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-            return
-        }
-        val available = MeasureSpec.getSize(heightMeasureSpec)
-        val params = layoutParams as? android.view.ViewGroup.MarginLayoutParams
-        val top = params?.topMargin ?: 0
-        val bottom = params?.bottomMargin ?: 0
-        val windowHeight = available + top + bottom
-        val maxHeight = when {
-            docked && preserveMapCenter -> windowHeight / 2 - bottom - context.dp(16)
-            docked -> minOf(windowHeight * 2 / 5, available - context.dp(64))
-            preserveMapCenter -> windowHeight / 2 - top - context.dp(16)
-            else -> windowHeight / 2
-        }.coerceIn(minOf(context.dp(84), available), available)
-        super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST))
-    }
-}
 
 /** Suggestions below the search bar, or a results sheet docked over the map. */
 class ResultsListView(
@@ -70,7 +36,7 @@ class ResultsListView(
     }
 
     val isDocked get() = scroll.docked
-    private var resultHeading: View? = null
+    private var title = "תוצאות"
 
     fun setDocked(value: Boolean) {
         if (isDocked != value) {
@@ -78,13 +44,8 @@ class ResultsListView(
             scroll.elevation = ctx.dp(if (value) 6 else 2).toFloat()
         }
         scroll.setMode(value, content == Content.ON_MAP)
-        syncResultHeading()
-    }
-
-    private fun syncResultHeading() {
-        val heading = resultHeading ?: return
-        if (isDocked && heading.parent == null) list.addView(heading, 0)
-        if (!isDocked && heading.parent === list) list.removeView(heading)
+        scroll.heading.text = title
+        scroll.syncHeading()
     }
 
     var content: Content = Content.NONE
@@ -111,6 +72,7 @@ class ResultsListView(
     init {
         scroll.layoutDirection = View.LAYOUT_DIRECTION_RTL
         scroll.clipToOutline = true
+        scroll.heading.typeface = fonts.medium
         list.layoutDirection = View.LAYOUT_DIRECTION_RTL
     }
 
@@ -215,7 +177,7 @@ class ResultsListView(
         content = Content.NONE
         keepCamera = false
         categoryLabel = null
-        resultHeading = null
+        title = "תוצאות"
         list.removeAllViews()
         scroll.visibility = View.GONE
         if (wasVisible) onVisibilityChanged?.invoke(false)
@@ -228,12 +190,11 @@ class ResultsListView(
         if (places.isEmpty()) { hide(); return }
         begin(tag, categoryLabel)
         keepCamera = tag == Content.ON_MAP
-        if (header != null) {
-            list.addView(headerView(header))
-        } else if (tag == Content.SEARCH) {
-            resultHeading = headerView(if (places.size == 1) "תוצאה אחת" else "${places.size} תוצאות")
-            syncResultHeading()
-        }
+        val count = if (places.size == 1) "תוצאה אחת" else "${places.size} תוצאות"
+        title = if (header == null) count else "$header · $count"
+        if (header != null && tag == Content.GENERIC) list.addView(headerView(header))
+        scroll.heading.text = title
+        scroll.syncHeading()
         val emphasize = matchHighlighter(query)
         places.forEachIndexed { i, place ->
             if (i > 0) list.addView(rowDivider())
@@ -251,7 +212,7 @@ class ResultsListView(
         return LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = ctx.dp(60)
+            minimumHeight = ctx.dp(76)
             setPaddingRelative(ctx.dp(16), ctx.dp(10), ctx.dp(16), ctx.dp(10))
             background = ctx.ripple()
             isFocusable = true
@@ -267,8 +228,11 @@ class ResultsListView(
             }
             addView(android.widget.ImageView(ctx).apply {
                 setImageResource(markerRes(place.category))
+                background = ctx.rounded(Palette.menuSurface, 20f)
+                val inset = ctx.dp(5)
+                setPadding(inset, inset, inset, inset)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, LinearLayout.LayoutParams(ctx.dp(32), ctx.dp(32)).apply { marginEnd = ctx.dp(14) })
+            }, LinearLayout.LayoutParams(ctx.dp(40), ctx.dp(40)).apply { marginEnd = ctx.dp(14) })
             addView(labels, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             distance?.let {
                 addView(label(it, 12f, maxLines = 1), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
@@ -339,9 +303,9 @@ class ResultsListView(
         content = tag
         keepCamera = false
         categoryLabel = category
-        resultHeading = null
+        title = "תוצאות"
         list.removeAllViews()
-        scroll.scrollTo(0, 0)
+        scroll.resetSheet()
     }
 
     private fun finish() {

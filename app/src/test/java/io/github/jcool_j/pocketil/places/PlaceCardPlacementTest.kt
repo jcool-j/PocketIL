@@ -35,7 +35,12 @@ class PlaceCardPlacementTest {
             ctx.setContentView(FrameLayout(ctx).apply {
                 addView(host, FrameLayout.LayoutParams(270, 480))
             })
+            val focused = mutableListOf<Place>()
+            panel.onFocusPlace = { focused.add(it) }
+            panel.showPlace(place, focus = false)
+            assertTrue(focused.isEmpty())
             panel.showPlace(place)
+            assertEquals(listOf(place), focused)
             layout(host, 270, 480)
             assertEquals(246, panel.card.width)
             assertEquals(456, panel.card.bottom)

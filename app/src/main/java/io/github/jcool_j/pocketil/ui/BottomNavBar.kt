@@ -1,7 +1,6 @@
 package io.github.jcool_j.pocketil.ui
 
 import android.content.Context
-import android.graphics.Color
 import android.view.Gravity
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -26,7 +25,7 @@ class BottomNavBar(context: Context, private val fonts: Fonts) {
 
     val view: LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
-        setBackgroundColor(Color.WHITE)
+        setBackgroundColor(Palette.menuSurface)
         elevation = context.dp(8).toFloat()
     }
 
@@ -59,7 +58,7 @@ class BottomNavBar(context: Context, private val fonts: Fonts) {
 
             val label = TextView(ctx).apply {
                 text = spec.label
-                textSize = 11f
+                textSize = 12f
                 typeface = fonts.medium
                 setTextColor(Palette.textSecondary)
                 gravity = Gravity.CENTER
@@ -69,7 +68,7 @@ class BottomNavBar(context: Context, private val fonts: Fonts) {
                 gravity = Gravity.CENTER_HORIZONTAL
                 setPadding(0, ctx.dp(8), 0, ctx.dp(10))
                 foreground = ctx.ripple()
-                addView(pill, LinearLayout.LayoutParams(ctx.dp(52), ctx.dp(28)))
+                addView(pill, LinearLayout.LayoutParams(ctx.dp(64), ctx.dp(32)))
                 addView(label)
                 contentDescription = spec.label
                 isFocusable = true
@@ -100,7 +99,7 @@ class BottomNavBar(context: Context, private val fonts: Fonts) {
         pillByTab.forEach { (t, pill) ->
             val active = t == tab
             cellByTab[t]?.isSelected = active
-            pill.background = if (active) pill.context.rounded(Palette.activeBlueBg, 14f) else null
+            pill.background = if (active) pill.context.rounded(Palette.activeBlueBg, 16f) else null
             iconByTab[t]?.setColorFilter(if (active) Palette.googleBlue else Palette.textSecondary)
             labelByTab[t]?.setTextColor(if (active) Palette.googleBlue else Palette.textSecondary)
         }

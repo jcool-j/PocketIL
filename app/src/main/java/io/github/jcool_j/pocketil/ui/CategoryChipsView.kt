@@ -134,6 +134,7 @@ class CategoryChipsView(context: Context, private val fonts: Fonts) {
         }
         chip.background = RippleDrawable(ColorStateList.valueOf(0x1A1A73E8), fill, null)
         chip.setTextColor(if (active) Color.rgb(23, 78, 166) else Palette.textPrimary)
+        chip.elevation = ctx.dp(if (active) 1 else 3).toFloat()
         chip.isSelected = active
     }
 }
