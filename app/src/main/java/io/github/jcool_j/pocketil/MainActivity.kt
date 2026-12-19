@@ -121,6 +121,7 @@ class MainActivity : ComponentActivity() {
     private var navRerouting = false
     private var navLastReroute = 0L
     private var isImeVisible = false
+    private var pendingMarker: Place? = null
     private var offlineDataMissing = false
     private lateinit var settings: SettingsPanel
 
@@ -185,6 +186,7 @@ class MainActivity : ComponentActivity() {
             if (isImeVisible != imeVisible) {
                 isImeVisible = imeVisible
                 updateChrome()
+                if (!imeVisible) revealPendingMarker()
             }
             val params = root.layoutParams as FrameLayout.LayoutParams
             val bottom = maxOf(safe.bottom, keyboard.bottom)
@@ -426,6 +428,7 @@ class MainActivity : ComponentActivity() {
             mapController.centerOn(LatLng(pl.lat, pl.lon), 16.0, animate = true)
         }
         placeCard.onShown = {
+            pendingMarker = null
             searchController.dismiss()
             chips.view.visibility = View.GONE
             screenState.enter(ScreenState.Layer.PLACE)
@@ -433,6 +436,7 @@ class MainActivity : ComponentActivity() {
         }
         placeCard.onStateChanged = { updateFabOffset() }
         placeCard.onDismissed = {
+            pendingMarker = null
             screenState.exit(ScreenState.Layer.PLACE)
             if (resultsView.content == ResultsListView.Content.NONE) chips.view.visibility = View.VISIBLE
             updateChrome()
@@ -455,12 +459,8 @@ class MainActivity : ComponentActivity() {
         }
         mapController.onPlaceSelected = { place ->
             placeCard.showPlace(place, focus = false)
-            // Wait for the card and the disappearing results/keyboard to be laid out.
-            chromeRoot.doOnPreDraw {
-                if (placeCard.shownBusiness === place && placeCard.card.isShown) {
-                    mapController.revealMarker(LatLng(place.lat, place.lon))
-                }
-            }
+            pendingMarker = place
+            revealPendingMarker()
         }
         mapController.onPointSelected = { point -> placeCard.showPoint(point) }
         mapController.onAreaResults = { header, places ->
@@ -635,6 +635,20 @@ class MainActivity : ComponentActivity() {
         if (savedPanel.isOpen) savedPanel.close()
         settings.openOfflineData()
         updateChrome()
+    }
+
+    // Closing the IME is asynchronous. The first frame with a place card can
+    // still have keyboard-sized insets, making a visible marker appear covered.
+    private fun revealPendingMarker() {
+        val place = pendingMarker ?: return
+        if (isImeVisible) return
+        chromeRoot.doOnPreDraw {
+            if (pendingMarker !== place || isImeVisible) return@doOnPreDraw
+            pendingMarker = null
+            if (placeCard.shownBusiness === place && placeCard.card.isShown) {
+                mapController.revealMarker(LatLng(place.lat, place.lon))
+            }
+        }
     }
 
     /** Bar visible on the three tabs; hidden under place sheet / results /
