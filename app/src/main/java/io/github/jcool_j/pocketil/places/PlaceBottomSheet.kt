@@ -71,6 +71,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
     private lateinit var saveButton: TextView
     private lateinit var shareButton: TextView
     private lateinit var callButton: TextView
+    private lateinit var websiteButton: TextView
     private lateinit var details: LinearLayout
     private lateinit var handle: FrameLayout
     private var hasDetails = false
@@ -146,9 +147,21 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         callButton = action("חיוג", R.drawable.ic_call_24, false, "חיוג לעסק") { p ->
             PlaceDetails(p).phone?.let(::dial)
         }
+        websiteButton = action("אתר העסק", R.drawable.ic_public_24, false, "פתיחת אתר העסק בדפדפן") { p ->
+            if (p.id > 0) PlaceWebsite.parse(p.website)?.let { website ->
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(website)).apply {
+                    addCategory(Intent.CATEGORY_BROWSABLE)
+                    selector = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER)
+                }
+                openIntent(intent, "לא נמצא דפדפן לפתיחת אתר העסק")
+            }
+        }
         shareButton = action("שיתוף", R.drawable.ic_share_24, false, "שיתוף המקום", ::share)
         actions.addView(actionRow(routeButton, callButton))
         actions.addView(actionRow(saveButton, shareButton), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            topMargin = context.dp(8)
+        })
+        actions.addView(websiteButton, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             topMargin = context.dp(8)
         })
         actions.addView(external, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
@@ -201,6 +214,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         subtitle.text = info.subtitle
         actions.visibility = View.VISIBLE
         updateActionButtons(route = onRouteTo != null, call = info.phone != null, save = onSaveToggle != null)
+        websiteButton.visibility = if (p.id > 0 && PlaceWebsite.parse(p.website) != null) View.VISIBLE else View.GONE
         loadSaved(p)
 
         details.removeAllViews()
@@ -243,6 +257,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         subtitle.text = pointCoordsText
         actions.visibility = View.VISIBLE
         updateActionButtons(route = onRouteTo != null, call = false, save = onSaveToggle != null)
+        websiteButton.visibility = View.GONE
         loadSaved(place)
         details.removeAllViews()
         open()

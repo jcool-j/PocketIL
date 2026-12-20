@@ -10,10 +10,12 @@ Usage: python3 build_db.py [--overture data/places_overture.parquet]
 """
 import argparse
 import csv
+import ipaddress
 import math
 import re
 import sqlite3
 from difflib import SequenceMatcher
+from urllib.parse import urlsplit, urlunsplit
 
 import duckdb
 
@@ -30,7 +32,8 @@ CREATE TABLE places (
     opening_hours TEXT,
     source TEXT,
     lat REAL NOT NULL,
-    lon REAL NOT NULL
+    lon REAL NOT NULL,
+    website TEXT
 );
 CREATE VIRTUAL TABLE places_rtree USING rtree(id, min_lat, max_lat, min_lon, max_lon);
 CREATE VIRTUAL TABLE places_fts USING fts5(
@@ -72,6 +75,37 @@ def normalize_phone(raw: str | None) -> str | None:
     if len(raw_digits) >= 8:
         return s if s.startswith("+") else ("+" + raw_digits if raw_digits.startswith(("96", "97")) else raw_digits)
     return None
+
+
+_INVALID_WEBSITE = re.compile(r'[\s\x00-\x1f\x7f-\x9f\\<>"{}|^`]|%(?![0-9a-f]{2})|;https?://', re.I)
+_DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", re.I)
+
+
+def normalize_website(raw: str | None) -> str | None:
+    """Keep one explicit HTTP(S) URL. Discard invalid data before filling dedup gaps."""
+    url = (raw or "").strip()
+    if not url or _INVALID_WEBSITE.search(url):
+        return None
+    try:
+        parsed = urlsplit(url)
+        if (parsed.scheme not in ("http", "https") or not parsed.hostname
+                or "@" in parsed.netloc or "%" in parsed.netloc or parsed.netloc.endswith(":")):
+            return None
+        if parsed.netloc.startswith("[") and not re.fullmatch(r"\[[0-9a-f:.]+\](?::[0-9]+)?", parsed.netloc, re.I):
+            return None
+        port = parsed.port  # Raises on a broken or out-of-range port.
+        host = parsed.hostname.encode("idna").decode("ascii")
+        try:
+            if ipaddress.ip_address(host).version == 6:
+                host = f"[{host}]"
+        except ValueError:
+            labels = host.removesuffix(".").split(".")
+            if len(labels) < 2 or labels[-1].isdigit() or not all(_DNS_LABEL.fullmatch(part) for part in labels):
+                return None
+        authority = host if port is None else f"{host}:{port}"
+        return urlunsplit((parsed.scheme, authority, parsed.path, parsed.query, parsed.fragment))
+    except (ValueError, UnicodeError):
+        return None
 
 
 def hav_m(lat1, lon1, lat2, lon2) -> float:
@@ -161,6 +195,7 @@ def main() -> None:
     for r in rows:
         p1 = normalize_phone(r.get("phone"))
         r["phone"], r["phone_secondary"] = p1, None
+        r["website"] = normalize_website(r.get("website"))
     rows = dedup(rows)
     print(f"after dedup: {len(rows)}")
 
@@ -178,10 +213,10 @@ def main() -> None:
         for r in rows:
             cur = db.execute(
                 "INSERT INTO places(name,category,city,street,house_number,phone,"
-                "phone_secondary,opening_hours,source,lat,lon) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                "phone_secondary,opening_hours,source,lat,lon,website) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                 (r["name"], r.get("category"), r.get("city"), r.get("street"),
                  r.get("house_number"), r.get("phone"), r.get("phone_secondary"),
-                 r.get("opening_hours"), r["source"], r["lat"], r["lon"]))
+                 r.get("opening_hours"), r["source"], r["lat"], r["lon"], r.get("website")))
             pid = cur.lastrowid
             db.execute("INSERT INTO places_rtree VALUES (?,?,?,?,?)",
                        (pid, r["lat"], r["lat"], r["lon"], r["lon"]))
@@ -193,7 +228,8 @@ def main() -> None:
     db.execute("VACUUM")
     db.close()
     with_phone = sum(1 for r in rows if r.get("phone"))
-    print(f"wrote {args.out}: {len(rows)} places, {with_phone} with phone "
+    with_website = sum(1 for r in rows if r.get("website"))
+    print(f"wrote {args.out}: {len(rows)} places, {with_website} with website, {with_phone} with phone "
           f"({100.0*with_phone/max(len(rows),1):.1f}%)")
 
 

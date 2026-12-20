@@ -129,6 +129,12 @@ if env $VFY bash "$HERE/verify_outputs.sh" >"$TMP/t9.log" 2>&1; then
   bad "empty places table must be rejected"
 else ok "empty places table rejected"; fi
 
+if python3 -m unittest discover -s "$HERE" -p 'test_build_db_websites.py'; then
+  ok "directory website import, dedup and indexes"
+else
+  bad "directory website import, dedup and indexes"
+fi
+
 echo
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" = "0" ]
