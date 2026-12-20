@@ -2,8 +2,8 @@
 set -euo pipefail
 out=${1:?output directory}
 mkdir -p "$out"
-gradle :app:assembleDebug --no-daemon
-cp app/build/outputs/apk/debug/app-universal-debug.apk "$out/old.apk"
+gradle :app:assembleGithubDebug --no-daemon
+cp app/build/outputs/apk/github/debug/app-github-universal-debug.apk "$out/old.apk"
 cp app/build.gradle.kts "$out/original.gradle.kts"
 trap 'cp "$out/original.gradle.kts" app/build.gradle.kts; rm -f "$out/original.gradle.kts"' EXIT
 python3 - app/build.gradle.kts "$out/next.json" <<'PY'
@@ -20,8 +20,8 @@ s = re.sub(r'versionName\s*=\s*"[\d.]+"', f'versionName = "{name}"', s, count=1)
 gradle.write_text(s)
 meta.write_text(json.dumps({'name': name, 'code': code}))
 PY
-gradle :app:assembleDebug --no-daemon
-cp app/build/outputs/apk/debug/app-universal-debug.apk "$out/next.apk"
+gradle :app:assembleGithubDebug --no-daemon
+cp app/build/outputs/apk/github/debug/app-github-universal-debug.apk "$out/next.apk"
 python3 - "$out" <<'PY'
 import hashlib, json, sys
 from pathlib import Path
@@ -34,9 +34,9 @@ PY
 
 # Reuse the installer emulator for the map flow on PRs only.
 if [[ ${GITHUB_EVENT_NAME:-} == pull_request ]]; then
-    gradle :app:assembleDebugAndroidTest --no-daemon
-    tests=app/build/outputs/apk/androidTest/debug
-    apk="$tests/app-debug-androidTest.apk"
-    if [[ ! -f "$apk" ]]; then apk="$tests/app-universal-debug-androidTest.apk"; fi
+    gradle :app:assembleGithubDebugAndroidTest --no-daemon
+    tests=app/build/outputs/apk/androidTest/github/debug
+    apk="$tests/app-github-debug-androidTest.apk"
+    if [[ ! -f "$apk" ]]; then apk="$tests/app-github-universal-debug-androidTest.apk"; fi
     cp "$apk" "$out/map-test.apk"
 fi

@@ -1,0 +1,3 @@
+PocketIL is a free, open-source offline map and business directory for Israel. Install the separate map data pack once to browse maps, find businesses and calculate driving routes in Hebrew without an internet connection.
+
+Download the pack from the app over Wi-Fi or import the offline ZIP you already have on your device. The data is stored locally. An internet connection is needed for downloads and updates. Coverage is not complete, and offline data may be out of date. Live traffic and public transit routing are not included.
