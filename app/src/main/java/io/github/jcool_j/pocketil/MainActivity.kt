@@ -12,7 +12,6 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -55,7 +54,7 @@ import io.github.jcool_j.pocketil.ui.dp
 import io.github.jcool_j.pocketil.ui.iconView
 import io.github.jcool_j.pocketil.ui.listRow
 import io.github.jcool_j.pocketil.ui.sectionHeader
-import io.github.jcool_j.pocketil.ui.mapControlButton
+import io.github.jcool_j.pocketil.ui.MapControls
 import io.github.jcool_j.pocketil.ui.rounded
 import io.github.jcool_j.pocketil.ui.ripple
 import kotlinx.coroutines.launch
@@ -85,8 +84,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var resultsList: LinearLayout
     private lateinit var centerProgress: ProgressBar
     private lateinit var downloadPromptCard: LinearLayout
-    private lateinit var myLocationFab: ImageButton
-    private lateinit var fabColumn: LinearLayout
+    private lateinit var mapControls: MapControls
     private lateinit var chips: CategoryChipsView
     private lateinit var bottomBar: BottomNavBar
     private lateinit var savedPanel: SavedPanel
@@ -158,7 +156,7 @@ class MainActivity : ComponentActivity() {
         fonts = Fonts(assets)
         locationController = LocationController(this)
         locationController.onLocationFix = {
-            if (::myLocationFab.isInitialized) myLocationFab.setColorFilter(Palette.googleBlue)
+            if (::mapControls.isInitialized) mapControls.locationButton.setColorFilter(Palette.googleBlue)
         }
         locationController.onLastKnown = { loc ->
             mapController.centerOn(loc, 14.0, animate = false)
@@ -285,12 +283,7 @@ class MainActivity : ComponentActivity() {
             updateMapChrome()
         }
 
-        // ---- Floating map buttons, end side: layers above my-location.
-        // The column rides above the portrait sheet; in landscape it stays on the map side.
-        fabColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val layersFab = mapControlButton(R.drawable.ic_layers_24, "שכבות מפה", ::showLayersDialog)
-        fabColumn.addView(layersFab, LinearLayout.LayoutParams(dp(52), dp(52)))
-        myLocationFab = mapControlButton(R.drawable.ic_my_location_24, "המיקום שלי") {
+        mapControls = MapControls(this, ::showLayersDialog) {
             // Ask for the permission on first tap instead of just toasting.
             try {
                 if (!locationController.hasPermission) locationController.start()
@@ -301,13 +294,7 @@ class MainActivity : ComponentActivity() {
                     android.widget.Toast.LENGTH_SHORT).show()
             }
         }
-        fabColumn.addView(myLocationFab, LinearLayout.LayoutParams(dp(52), dp(52)).apply {
-            topMargin = dp(12)
-        })
-        root.addView(fabColumn, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
-            marginEnd = dp(16)
-            bottomMargin = dp(24)
-        })
+        root.addView(mapControls, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
         // ---- Business card
         placeCard = PlaceBottomSheet(this, fonts)
@@ -321,6 +308,7 @@ class MainActivity : ComponentActivity() {
         // ---- First-run card: data missing (NO auto-download - user chooses)
         downloadPromptCard = this.buildDownloadPrompt(fonts, ::confirmFirstRunDownload, ::openOfflineData)
         downloadPromptCard.visibility = View.GONE
+        downloadPromptCard.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateFabOffset() }
         root.addView(downloadPromptCard, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply {
             setMargins(dp(12), 0, dp(12), dp(82))
         })
@@ -858,44 +846,22 @@ class MainActivity : ComponentActivity() {
 
     /** Keep controls above bottom overlays, never above a side panel. */
     private fun updateFabOffset() {
-        val barUp = bottomBar.view.visibility == View.VISIBLE
+        if (navActive() || isImeVisible || layersSheet.isShowing || routePanel.isShowing ||
+            screenState.top == ScreenState.Layer.SAVED || screenState.top == ScreenState.Layer.SETTINGS) {
+            mapControls.visibility = View.INVISIBLE
+            return
+        }
+        // Measure in the same inset host as the controls. A side card occupies
+        // START, leaving END available for the compact row.
         val cardVisible = placeCard.card.visibility == View.VISIBLE
-        val sideCard = cardVisible && placeCardOnSide()
-        // A single row keeps both buttons below the search chrome on short
-        // landscape screens, on the opposite side from the card.
-        val freeHeight = chromeRoot.height - topChrome.bottom - when {
-            sideCard -> 0
-            cardVisible -> placeCard.card.height + dp(8)
-            barUp -> bottomBar.view.height
-            ::resultsView.isInitialized -> bottomResultsOcclusion()
-            else -> 0
+        val side = cardVisible && placeCardOnSide()
+        var bottom = if (bottomBar.view.visibility == View.VISIBLE) bottomBar.view.height else 0
+        if (downloadPromptCard.visibility == View.VISIBLE) {
+            bottom = maxOf(bottom, chromeRoot.height - downloadPromptCard.top)
         }
-        val compact = sideCard || freeHeight < dp(144)
-        fabColumn.visibility = when {
-            navActive() -> View.GONE
-            isImeVisible || freeHeight < dp(76) -> View.INVISIBLE
-            else -> View.VISIBLE
-        }
-        val orientation = if (compact) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-        if (fabColumn.orientation != orientation) {
-            fabColumn.orientation = orientation
-            val params = myLocationFab.layoutParams as LinearLayout.LayoutParams
-            params.topMargin = if (compact) 0 else dp(12)
-            params.marginStart = if (compact) dp(12) else 0
-            myLocationFab.layoutParams = params
-        }
-        var target = if (barUp) -bottomBar.view.height.toFloat() else 0f
-        if (sideCard || (!cardVisible && !barUp)) {
-            if (!sideCard && ::resultsView.isInitialized) target -= bottomResultsOcclusion()
-            // On rotation, don't animate from the old portrait offset, which
-            // may now be entirely above the shorter window.
-            fabColumn.animate().cancel()
-            fabColumn.translationY = target
-        } else {
-            if (cardVisible) target -= (placeCard.card.height + dp(8)).toFloat()
-            else if (::resultsView.isInitialized) target -= bottomResultsOcclusion().toFloat()
-            fabColumn.animate().translationY(target).setDuration(120).start()
-        }
+        if (cardVisible && !side) bottom = maxOf(bottom, chromeRoot.height - placeCard.card.top)
+        if (::resultsView.isInitialized) bottom = maxOf(bottom, bottomResultsOcclusion())
+        mapControls.position(maxOf(topChrome.bottom, topResultsOcclusion()), bottom, side)
     }
 
     // ---- In-app routing (nav/) -----------------------------------------------
@@ -957,7 +923,6 @@ class MainActivity : ComponentActivity() {
         }
         ViewCompat.getWindowInsetsController(chromeRoot)?.hide(WindowInsetsCompat.Type.ime())
         topChrome.visibility = View.GONE
-        fabColumn.visibility = View.GONE
         // The overlay is already a child of the inset chrome root.
         guidanceView.show(0, 0)
         updateChrome()
@@ -976,7 +941,6 @@ class MainActivity : ComponentActivity() {
         navSession = null
         guidanceView.hide()
         topChrome.visibility = View.VISIBLE
-        fabColumn.visibility = View.VISIBLE
         locationController.setGuidanceRate(false)
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         clearRoute()

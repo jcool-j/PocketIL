@@ -22,6 +22,39 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [33], qualifiers = "iw-rIL-ldrtl-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MapControlTest {
+    @Test fun rtlLocationTargetSurvivesResizeAndOverlayChanges() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            var taps = 0
+            val controls = MapControls(controller.get(), {}, { taps++ })
+            controls.layoutDirection = View.LAYOUT_DIRECTION_RTL
+            controller.get().setContentView(controls)
+            val locate = controls.locationButton
+            val layers = controls.getChildAt(0)
+            fun checkLayout(w: Int, h: Int, top: Int, bottom: Int, side: Boolean) {
+                controls.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+                controls.layout(0, 0, w, h)
+                controls.position(top, bottom, side)
+                assertEquals(View.VISIBLE, controls.visibility)
+                for (button in listOf(layers, locate)) {
+                    assertTrue(button.width >= 48 && button.height >= 48)
+                    assertTrue(button.x >= 0 && button.x + button.width <= if (side) w / 2 else w)
+                    assertTrue(button.y >= top && button.y + button.height <= h - bottom)
+                }
+                assertTrue(layers.y + layers.height <= locate.y || layers.x >= locate.x + locate.width)
+                assertEquals("המיקום שלי", locate.contentDescription)
+                assertTrue(locate.performClick())
+            }
+            checkLayout(320, 544, 120, 68, false)
+            checkLayout(320, 544, 120, 356, false)
+            checkLayout(544, 264, 60, 0, true)
+            controls.position(100, 140, false)
+            assertEquals(View.INVISIBLE, controls.visibility)
+            checkLayout(320, 544, 120, 68, false)
+            assertEquals(4, taps)
+        }
+    }
+
     @Test fun mapButtonHasNativeRoleNamedTargetAndFocus() {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val c = controller.get()
