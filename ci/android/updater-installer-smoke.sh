@@ -118,9 +118,12 @@ if [[ -f "$in/map-test.apk" ]]; then
     python3 app/src/test/fixtures/empty_map.py "$in/sample.pmtiles"
     write_file "$in/sample.pmtiles" files/israel_map.pmtiles
     adb install -r "$in/map-test.apk" | grep -Fx Success
+    # Supply a synthetic GPS fix while the PR test is listening for location.
+    adb emu geo fix 34.81 32.10
+    (sleep 4; adb emu geo fix 34.81 32.10) &
     timeout 120 adb shell am instrument -w -e class "$pkg.MapFlowTest" \
         "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/map-flow.txt"
-    for screen in search results business initial map landscape; do
+    for screen in search results business location_before location_after initial map landscape; do
         if adb shell "run-as $pkg test -s files/$screen.png"; then
             adb exec-out run-as "$pkg" cat "files/$screen.png" > "$out/$screen.png"
         fi

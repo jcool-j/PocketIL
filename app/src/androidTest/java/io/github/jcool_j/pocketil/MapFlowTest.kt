@@ -75,6 +75,16 @@ class MapFlowTest {
         await("map") { ready != null && mapView.width > 0 }
         val map = checkNotNull(ready)
         check(sheet.layoutDirection == View.LAYOUT_DIRECTION_RTL)
+        val locate = root.descendants.first { it.contentDescription == "המיקום שלי" }
+        val layers = root.descendants.first { it.contentDescription == "שכבות מפה" }
+        fun visibleControls(): Boolean {
+            val a = android.graphics.Rect()
+            val b = android.graphics.Rect()
+            return locate.isShown && locate.isClickable && locate.getGlobalVisibleRect(a) &&
+                a.width() == locate.width && a.height() == locate.height &&
+                a.width() >= 48 * locate.resources.displayMetrics.density &&
+                layers.getGlobalVisibleRect(b) && !android.graphics.Rect.intersects(a, b)
+        }
         touch(input)
         driver.runOnMainSync { input.setText("סופר") }
         await("suggestions") { sheet.descendants.filterIsInstance<TextView>().any { it.text.contains("סופר דוד") } }
@@ -94,6 +104,7 @@ class MapFlowTest {
             lastFrame = frame
             stableFrames >= 6
         }
+        await("location above results") { visibleControls() && locate.y + locate.height <= sheet.top }
         capture("results")
         check(sheet.top > input.height)
         val initial = sheet.height
@@ -104,6 +115,7 @@ class MapFlowTest {
         val name = sheet.descendants.filterIsInstance<TextView>().first { it.text.contains("סופר") }
         touch(name)
         await("business") { close() != null && !sheet.isShown && abs(map.cameraPosition.zoom - 16) < .01 }
+        await("location with place card") { visibleControls() }
         capture("business")
         touch(checkNotNull(close()))
         await("close restores same row") {
@@ -119,6 +131,30 @@ class MapFlowTest {
         // Keep the production style, backed by the tiny offline fixture.
         // Wait for the zoom to settle before projecting the second camera move.
         await("offline style") { map.style != null }
+        // Pan away from the current fix while keeping the blue dot in view.
+        // Tap the physical target, so an overlapping bar cannot pass this check.
+        lateinit var fix: LatLng
+        await("active MapLibre location and visible controls") {
+            val component = map.locationComponent
+            val point = if (component.isLocationComponentActivated && component.isLocationComponentEnabled)
+                component.lastKnownLocation else null
+            if (point != null) fix = LatLng(point.latitude, point.longitude)
+            point != null && visibleControls()
+        }
+        val offset = LatLng(fix.latitude, fix.longitude + .002)
+        driver.runOnMainSync { map.moveCamera(CameraUpdateFactory.newLatLngZoom(offset, 14.0)) }
+        await("location visible off center") {
+            val screen = map.projection.toScreenLocation(fix)
+            abs(map.cameraPosition.zoom - 14.0) < .001 && screen.x > 0 &&
+                screen.x < mapView.width / 2f - 10 && screen.y in 0f..mapView.height.toFloat()
+        }
+        capture("location_before")
+        touch(locate)
+        await("location tap recenters camera") {
+            abs(map.cameraPosition.zoom - 15.5) < .001 &&
+                fix.distanceTo(checkNotNull(map.cameraPosition.target)) < 2.0
+        }
+        capture("location_after")
         val pin = LatLng(32.080, 34.780)
         lateinit var location: PointF
         lateinit var before: LatLng
@@ -172,6 +208,9 @@ class MapFlowTest {
             activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         }
         await("landscape card") { mapView.width > mapView.height && close() != null }
+        await("landscape location alongside card") {
+            visibleControls() && locate.x + locate.width < mapView.width / 2f
+        }
         capture("landscape")
         touch(checkNotNull(close()))
         await("direct marker closes to map") { close() == null && !sheet.isShown }
