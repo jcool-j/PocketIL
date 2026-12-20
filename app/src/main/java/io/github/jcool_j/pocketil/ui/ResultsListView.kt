@@ -150,6 +150,27 @@ class ResultsListView(
         finish()
     }
 
+    internal fun showEmptyArea(category: String?) {
+        begin(Content.ON_MAP, category)
+        keepCamera = true
+        title = "לא נמצאו תוצאות באזור המוצג"
+        // The heading is only visible when docked.
+        list.addView(label("אפשר להזיז את המפה ולחפש שוב.", 15f).apply {
+            setPaddingRelative(ctx.dp(16), ctx.dp(8), ctx.dp(16), ctx.dp(16))
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        })
+        finish()
+    }
+
+    internal fun pauseForPlace(): () -> Unit {
+        val restore = scroll.rememberPosition()
+        scroll.visibility = View.GONE
+        return {
+            scroll.visibility = View.VISIBLE
+            restore()
+        }
+    }
+
     fun showMessage(title: String, body: String? = null, categoryLabel: String? = null, retry: (() -> Unit)? = null) {
         begin(Content.MESSAGE, categoryLabel)
         val message = LinearLayout(ctx).apply {
@@ -173,14 +194,14 @@ class ResultsListView(
     }
 
     fun hide() {
-        val wasVisible = scroll.visibility == View.VISIBLE
+        val hadContent = content != Content.NONE
         content = Content.NONE
         keepCamera = false
         categoryLabel = null
         title = "תוצאות"
         list.removeAllViews()
         scroll.visibility = View.GONE
-        if (wasVisible) onVisibilityChanged?.invoke(false)
+        if (hadContent) onVisibilityChanged?.invoke(false)
     }
 
     private fun showPlaces(

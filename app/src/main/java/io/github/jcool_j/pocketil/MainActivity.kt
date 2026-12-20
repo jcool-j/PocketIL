@@ -122,6 +122,7 @@ class MainActivity : ComponentActivity() {
     private var navLastReroute = 0L
     private var isImeVisible = false
     private var pendingMarker: Place? = null
+    private var returnToList: (() -> Unit)? = null
     private var offlineDataMissing = false
     private lateinit var settings: SettingsPanel
 
@@ -373,7 +374,11 @@ class MainActivity : ComponentActivity() {
         // ---- Saved places tab
         savedStore = SavedStore(this)
         savedPanel = SavedPanel(this, fonts, savedStore, refPoint = { mapController.refPoint() }, onOpen = { p ->
-            savedPanel.close()
+            val restore = savedPanel.pauseForPlace()
+            returnToList = {
+                restore()
+                screenState.enter(ScreenState.Layer.SAVED)
+            }
             placeCard.showPlace(p)
         })
         val savedView = savedPanel.buildView()
@@ -421,7 +426,16 @@ class MainActivity : ComponentActivity() {
         mapController = MapController(this, lifecycleScope, mapView, directory,
             styleManager, markerManager, locationController)
         resultsView = ResultsListView(resultsScroll, resultsList, fonts)
-        resultsView.onPlaceSelected = { placeCard.showPlace(it) }
+        resultsView.onPlaceSelected = { place ->
+            ++resultFrameId
+            val restore = resultsView.pauseForPlace()
+            returnToList = {
+                screenState.enter(ScreenState.Layer.RESULTS)
+                restore()
+                chips.view.visibility = if (resultsView.categoryLabel != null) View.VISIBLE else View.GONE
+            }
+            placeCard.showPlace(place)
+        }
         searchController = SearchController(lifecycleScope, directory,
             refPoint = { mapController.refPoint() }, resultsView = resultsView)
         placeCard.onFocusPlace = { pl ->
@@ -429,7 +443,7 @@ class MainActivity : ComponentActivity() {
         }
         placeCard.onShown = {
             pendingMarker = null
-            searchController.dismiss()
+            if (returnToList == null) searchController.dismiss()
             chips.view.visibility = View.GONE
             screenState.enter(ScreenState.Layer.PLACE)
             updateChrome()
@@ -437,7 +451,12 @@ class MainActivity : ComponentActivity() {
         placeCard.onStateChanged = { updateFabOffset() }
         placeCard.onDismissed = {
             pendingMarker = null
-            screenState.exit(ScreenState.Layer.PLACE)
+            val restore = returnToList
+            returnToList = null
+            if (screenState.top == ScreenState.Layer.PLACE) {
+                screenState.exit(ScreenState.Layer.PLACE)
+                restore?.invoke()
+            }
             if (resultsView.content == ResultsListView.Content.NONE) chips.view.visibility = View.VISIBLE
             updateChrome()
         }
@@ -458,11 +477,15 @@ class MainActivity : ComponentActivity() {
             mapController.centerOn(point, if (address.number == null) 15.0 else 16.0, animate = true)
         }
         mapController.onPlaceSelected = { place ->
+            returnToList = null
             placeCard.showPlace(place, focus = false)
             pendingMarker = place
             revealPendingMarker()
         }
-        mapController.onPointSelected = { point -> placeCard.showPoint(point) }
+        mapController.onPointSelected = { point ->
+            returnToList = null
+            placeCard.showPoint(point)
+        }
         mapController.onAreaResults = { header, places ->
             if (screenState.top == ScreenState.Layer.PLACE && resultsView.content == ResultsListView.Content.NONE) {
                 resultsView.show(header, places)
@@ -480,6 +503,8 @@ class MainActivity : ComponentActivity() {
             if (!resultsView.keepCamera) frameResultsOnMap(places)
         }
         resultsView.onVisibilityChanged = { visible ->
+            returnToList = null
+            if (visible && resultsView.content != ResultsListView.Content.GENERIC) placeCard.hide()
             ++resultFrameId
             mappedResults = emptyList()
             if (!searchController.showingAddress) mapController.clearAddressPoint()
@@ -508,6 +533,7 @@ class MainActivity : ComponentActivity() {
             updateChrome()
         }
         dataManager.onDataChanged = { reapplyStyle ->
+            if (returnToList != null) discardPlaceOrigin()
             offlineDataMissing = false
             settings.setTransferError(null)
             updateChrome()
@@ -536,10 +562,7 @@ class MainActivity : ComponentActivity() {
         routePanel.onClearRoute = ::clearRoute
         routePanel.onStartNavigation = ::startNavigation
         locationController.onGuidanceFix = { loc -> onGuidanceFix(loc) }
-        routePanel.onOpenSettings = {
-            placeCard.hide()
-            openOfflineData()
-        }
+        routePanel.onOpenSettings = ::openOfflineData
         placeCard.onRouteTo = ::onRouteToPlace
         // Save pill on the place sheet toggles the שמורים store.
         placeCard.isSaved = { p -> savedStore.contains(p.id) }
@@ -594,9 +617,14 @@ class MainActivity : ComponentActivity() {
 
     // ---- Stage 3 shell: category chips, layers FAB, sheet-aware buttons -----
 
-    /** Bottom-nav tab switching. Explore always returns to the plain map. */
-    private fun onTabSelected(tab: BottomNavBar.Tab) {
+    private fun discardPlaceOrigin() {
+        returnToList = null
         searchController.dismiss()
+        placeCard.hide()
+    }
+
+    private fun onTabSelected(tab: BottomNavBar.Tab) {
+        discardPlaceOrigin()
         when (tab) {
             BottomNavBar.Tab.EXPLORE -> {
                 if (settings.isOpen) settings.close()
@@ -631,7 +659,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openOfflineData() {
-        searchController.dismiss()
+        discardPlaceOrigin()
         if (savedPanel.isOpen) savedPanel.close()
         settings.openOfflineData()
         updateChrome()
@@ -675,7 +703,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun updateResultsPlacement() {
-        if (!::resultsView.isInitialized) return
+        if (!::resultsView.isInitialized || returnToList != null) return
         val passive = !searchBox.hasFocus() && !isImeVisible
         val dock = resultsView.content.docksToMap(passive)
         val justDocked = dock && !resultsView.isDocked
@@ -875,7 +903,7 @@ class MainActivity : ComponentActivity() {
     private fun onRouteToPlace(place: Place) {
         val requestId = ++routeRequestId
         routeDestination = place
-        placeCard.hide()
+        discardPlaceOrigin()
         clearRoute()
         val from = locationController.deviceLocation.takeIf { locationController.hasPermission }
         if (!routingManager.isAvailable || from == null) {

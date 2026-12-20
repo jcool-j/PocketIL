@@ -64,9 +64,7 @@ class SearchController internal constructor(
     /** A confirmed tap on empty map space dismisses search, not a pan or pinch. */
     internal fun dismissForEmptyMapTap(): Boolean {
         if (resultsView.content == ResultsListView.Content.NONE && searchBox?.hasFocus() != true) return false
-        cancelSearch()
-        hideKeyboard()
-        resultsView.hide()
+        dismiss()
         return true
     }
 
@@ -259,7 +257,7 @@ class SearchController internal constructor(
                 }
                 is Request.Area -> {
                     val text = (request.filter as? Request.Text)?.query.orEmpty()
-                    if (places.isEmpty()) resultsView.showMessage("לא נמצאו תוצאות באזור המוצג", "אפשר להזיז את המפה ולחפש שוב.", categoryLabel)
+                    if (places.isEmpty()) resultsView.showEmptyArea(categoryLabel)
                     else resultsView.showOnMap(categoryLabel?.let { "$it באזור המוצג" } ?: "תוצאות באזור המוצג",
                         places, categoryLabel, text)
                 }
@@ -288,7 +286,7 @@ class SearchController internal constructor(
     private fun pickTextResult(place: Place) {
         val request = activeRequest as? Request.Text ?: return
         history?.record(request.query)
-        dismiss()
+        hideKeyboard()
         resultsView.onPlaceSelected?.invoke(place)
     }
 

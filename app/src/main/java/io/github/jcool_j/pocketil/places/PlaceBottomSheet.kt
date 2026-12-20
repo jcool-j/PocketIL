@@ -137,7 +137,11 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
                 "לא נמצאה אפליקציית ניווט")
         }
         saveButton = action("שמירה", R.drawable.ic_bookmark_border_24, false, "שמירת מקום") { p ->
-            onSaveToggle?.invoke(p)?.let(::updateSaved)
+            try {
+                onSaveToggle?.invoke(p)?.let(::updateSaved)
+            } catch (_: java.io.IOException) {
+                Toast.makeText(context, "לא ניתן לעדכן את השמורים. בדקו את האחסון.", Toast.LENGTH_LONG).show()
+            }
         }
         callButton = action("חיוג", R.drawable.ic_call_24, false, "חיוג לעסק") { p ->
             PlaceDetails(p).phone?.let(::dial)
@@ -197,7 +201,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         subtitle.text = info.subtitle
         actions.visibility = View.VISIBLE
         updateActionButtons(route = onRouteTo != null, call = info.phone != null, save = onSaveToggle != null)
-        updateSaved(isSaved?.invoke(p) ?: false)
+        loadSaved(p)
 
         details.removeAllViews()
         details.addView(context.divider())
@@ -239,7 +243,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         subtitle.text = pointCoordsText
         actions.visibility = View.VISIBLE
         updateActionButtons(route = onRouteTo != null, call = false, save = onSaveToggle != null)
-        updateSaved(isSaved?.invoke(place) ?: false)
+        loadSaved(place)
         details.removeAllViews()
         open()
     }
@@ -294,6 +298,18 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         }
         handle.contentDescription = if (peek) "הצגת פרטי המקום" else "צמצום פרטי המקום"
         if (peek) scroll.scrollTo(0, 0)
+    }
+
+    private fun loadSaved(place: Place) {
+        saveButton.isEnabled = true
+        try {
+            updateSaved(isSaved?.invoke(place) ?: false)
+        } catch (_: java.io.IOException) {
+            saveButton.isEnabled = false
+            saveButton.text = "שמורים לא זמינים"
+            saveButton.contentDescription = "לא ניתן לקרוא את המקומות השמורים"
+            saveButton.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, 0, 0)
+        }
     }
 
     private fun updateSaved(saved: Boolean) {

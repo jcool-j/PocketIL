@@ -11,6 +11,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import kotlin.math.abs
+import androidx.core.view.doOnLayout
 
 /** Only the pinned heading resizes the drawer. Rows retain native scrolling and flings. */
 class ResultsViewport(context: Context) : LinearLayout(context) {
@@ -102,6 +103,15 @@ class ResultsViewport(context: Context) : LinearLayout(context) {
 
     internal fun syncHeading() {
         handle.contentDescription = "${heading.text}, ${stage.label}. לחיצה לשינוי גובה התוצאות"
+    }
+
+    internal fun rememberPosition(): () -> Unit {
+        val previous = stage
+        val offset = rows.scrollY
+        return {
+            settle(previous)
+            doOnLayout { rows.scrollTo(0, offset) }
+        }
     }
 
     fun resetSheet() {

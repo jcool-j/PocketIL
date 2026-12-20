@@ -120,10 +120,17 @@ class SearchUiTest {
         assertFalse(input.hasFocus())
         assertEquals(ResultsListView.Content.SEARCH, result.content)
         var selected: Place? = null
-        result.onPlaceSelected = { selected = it }
-        list.getChildAt(0).performClick()
+        lateinit var restore: () -> Unit
+        val row = list.getChildAt(0)
+        val calls = source.textCalls.size
+        result.onPlaceSelected = { selected = it; restore = result.pauseForPlace() }
+        row.performClick()
         assertEquals(sample, selected)
-        assertEquals(ResultsListView.Content.NONE, result.content)
+        assertEquals(View.GONE, scroll.visibility)
+        restore()
+        assertEquals(View.VISIBLE, scroll.visibility)
+        assertTrue(row === list.getChildAt(0))
+        assertEquals(calls, source.textCalls.size)
     }
 
     @Test fun lateCategoryCannotReplaceTextOrReopenDismissedPanel() {
@@ -295,6 +302,56 @@ class SearchUiTest {
         assertTrue(controller.dismissForEmptyMapTap())
         assertEquals(ResultsListView.Content.NONE, result.content)
         assertFalse(controller.dismissForEmptyMapTap())
+        controller.onMapMoved(true)
+        controller.searchArea(area(), LatLng(31.80, 35.20))
+        assertEquals(null to emptySet<String>(), source.areaCalls.single())
+    }
+
+    private fun area() = VisibleMapArea(listOf(Point(31.81, 35.19), Point(31.81, 35.21),
+        Point(31.79, 35.21), Point(31.79, 35.19)))
+
+    @Test fun emptyAreaAllowsAnotherGestureWithSameTextOrCategory() {
+        source.areaResults = { emptyList() }
+        controller.selectCategory(coffee)
+        fun moveAndRetry() {
+            controller.onMapMoved(false)
+            controller.onMapMoved(true)
+            assertTrue(controller.canSearchArea)
+            controller.searchArea(area(), LatLng(31.8, 35.2))
+            assertTrue(result.content.docksToMap(true))
+            assertTrue(result.keepCamera)
+        }
+        repeat(2) { moveAndRetry() }
+        assertEquals(coffee.label, result.categoryLabel)
+        assertEquals(List(2) { null to coffee.dbCategories }, source.areaCalls)
+        input.setText("קפה")
+        input.onEditorAction(EditorInfo.IME_ACTION_SEARCH)
+        repeat(2) { moveAndRetry() }
+        assertEquals(List(2) { "קפה" to emptySet<String>() }, source.areaCalls.takeLast(2))
+        result.showMessage("שגיאה")
+        assertFalse(result.content.docksToMap(true))
+    }
+
+    @Test fun returningToCategoryRestoresExpandedDrawerAndScrollWithoutQuery() {
+        source.categories = { List(25) { sample.copy(id = it.toLong()) } }
+        controller.selectCategory(coffee)
+        result.setDocked(true)
+        scroll.getChildAt(0).performClick()
+        layout(root, 360, 640)
+        val rows = scroll.getChildAt(1)
+        rows.scrollTo(0, 180)
+        assertTrue(rows.scrollY > 0)
+        val offset = rows.scrollY
+        lateinit var restore: () -> Unit
+        result.onPlaceSelected = { restore = result.pauseForPlace() }
+        list.getChildAt(6).performClick()
+        assertEquals(View.GONE, scroll.visibility)
+        layout(root, 360, 640)
+        restore()
+        layout(root, 360, 640)
+        assertEquals(ResultsViewport.Stage.FULL, scroll.stage)
+        assertEquals(offset, rows.scrollY)
+        assertEquals(1, source.categoryCalls.size)
     }
 
     @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)

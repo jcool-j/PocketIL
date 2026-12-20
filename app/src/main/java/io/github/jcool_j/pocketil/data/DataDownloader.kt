@@ -70,6 +70,7 @@ object DataDownloader {
             val conn = URL(url).openConnection() as HttpURLConnection
             if (conn.responseCode != 200) return@withContext false
             val expected = conn.contentLengthLong
+            if (name == "israel_data_pack.zip") PackSpace.requireRoom(context.filesDir.usableSpace, expected)
             val total = expected.coerceAtLeast(1)
             conn.inputStream.use { input ->
                 tmp.outputStream().use { output ->
@@ -88,7 +89,8 @@ object DataDownloader {
             // success for a file that is not fully in place.
             if (expected > 0 && tmp.length() != expected) return@withContext false
             tmp.renameTo(out)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (name == "israel_data_pack.zip" && PackSpace.isFull(e)) throw PackSpace.Full()
             false
         } finally {
             tmp.delete()  // no-op after a successful rename

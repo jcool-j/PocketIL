@@ -46,7 +46,7 @@ class DataManager(
     var downloading = false
         private set
 
-    private val versionFile get() = File(activity.filesDir, "data_version.txt")
+    private val versionFile get() = File(activity.filesDir, PackSwapper.VERSION)
 
     /** The data-* release tag the installed data came from, or null when
      * unknown (manual import, or installed before version tracking). */
@@ -77,7 +77,10 @@ class DataManager(
     }
 
     fun checkFiles() {
-        PackSwapper.recover(activity.filesDir)  // repair a swap cut mid-way (P2)
+        if (!PackSwapper.recover(activity.filesDir)) {
+            reportTransferFailure("שחזור נתוני האופליין לא הושלם. נסו לפתוח את היישום מחדש.")
+            return
+        }
         val dbFile = File(activity.filesDir, "israel_directory.db")
         val mapFile = File(activity.filesDir, "israel_map.pmtiles")
         if (dbFile.exists()) directory.open()
@@ -117,21 +120,19 @@ class DataManager(
             var failure: String? = null
             val packUrl = release.files["israel_data_pack.zip"]
             if (packUrl != null) {
-                val got = DataDownloader.download(activity, packUrl, "israel_data_pack.zip") { pct ->
-                    activity.runOnUiThread { onProgress?.invoke(true, "חבילת הנתונים", pct) }
-                }
-                if (got) {
-                    val unpacked = withContext(Dispatchers.IO) {
-                        unpackPack(File(activity.filesDir, "israel_data_pack.zip"))
+                val zip = File(activity.filesDir, "israel_data_pack.zip")
+                try {
+                    PackSpace.requireRoom(activity.filesDir.usableSpace, release.sizes[zip.name] ?: 0L)
+                    val got = DataDownloader.download(activity, packUrl, zip.name) { pct ->
+                        activity.runOnUiThread { onProgress?.invoke(true, "חבילת הנתונים", pct) }
                     }
-                    File(activity.filesDir, "israel_data_pack.zip").delete()
-                    if (unpacked) {
-                        try { versionFile.writeText(release.tag) } catch (_: Exception) {}
-                    } else {
-                        ok = false; failure = "חבילת הנתונים שהתקבלה פגומה"
-                    }
-                } else {
-                    ok = false; failure = "ההורדה של חבילת הנתונים נכשלה"
+                    ok = got && withContext(Dispatchers.IO) { unpackPack(zip, release.tag) }
+                    if (!ok) failure = if (got) "לא ניתן להתקין את חבילת הנתונים" else "ההורדה של חבילת הנתונים נכשלה"
+                } catch (_: PackSpace.Full) {
+                    ok = false
+                    failure = PackSpace.MESSAGE
+                } finally {
+                    zip.delete()
                 }
             } else {
                 // Legacy flow for releases without the pack.
@@ -195,13 +196,21 @@ class DataManager(
      * before replacing anything (corrupt pack leaves the old data working),
      * guards against zip-slip, and swaps the files in only at the end.
      */
-    private fun unpackPack(zip: File): Boolean {
+    private fun unpackPack(zip: File, version: String?): Boolean {
         val tmp = File(activity.filesDir, "data_pack_tmp")
         return try {
             tmp.deleteRecursively()
             tmp.mkdirs()
             val canonical = tmp.canonicalPath
             ZipFile(zip).use { zf ->
+                val available = tmp.usableSpace
+                var total = 0L
+                for (entry in zf.entries()) {
+                    if (!entry.isDirectory && entry.size >= 0) {
+                        PackSpace.requireRoom(available - total, entry.size)
+                        total += entry.size
+                    }
+                }
                 val entries = zf.entries()
                 while (entries.hasMoreElements()) {
                     val e = entries.nextElement()
@@ -225,13 +234,15 @@ class DataManager(
             // All parts valid: atomic-ish swap with rollback (P2). Close the
             // db BEFORE its file can be replaced.
             directory.close()
-            PackSwapper.swapIn(activity.filesDir, tmp)
+            PackSwapper.install(activity.filesDir, tmp, version)
         } catch (e: Exception) {
+            if (PackSpace.isFull(e)) throw PackSpace.Full()
             io.github.jcool_j.pocketil.CrashReporter.logNonFatal("DataManager.unpackPack", e)
             false
         } finally {
             tmp.deleteRecursively()
-            directory.open()  // reopen whatever is now in place (old or new)
+            // An incomplete rollback must be retried before exposing any members.
+            if (!File(activity.filesDir, PackSwapper.MARKER).exists()) directory.open()
         }
     }
 
@@ -239,27 +250,29 @@ class DataManager(
     fun importPack(uri: Uri) {
         onCenterProgress?.invoke(true)
         scope.launch {
+            var failure = "לא ניתן לייבא את חבילת הנתונים. בדקו שהקובץ תקין."
             val ok = withContext(Dispatchers.IO) {
+                val tmp = File(activity.filesDir, "israel_data_pack.import")
                 try {
-                    val tmp = File(activity.filesDir, "israel_data_pack.import")
+                    PackSpace.requireRoom(activity.filesDir.usableSpace, 0)
                     activity.contentResolver.openInputStream(uri)?.use { input ->
                         tmp.outputStream().use { output -> input.copyTo(output) }
                     } ?: return@withContext false
-                    val unpacked = unpackPack(tmp)
-                    tmp.delete()
-                    unpacked
+                    unpackPack(tmp, null)
                 } catch (e: Exception) {
-                    io.github.jcool_j.pocketil.CrashReporter.logNonFatal("DataManager.importPack", e)
+                    if (PackSpace.isFull(e)) failure = PackSpace.MESSAGE
+                    else io.github.jcool_j.pocketil.CrashReporter.logNonFatal("DataManager.importPack", e)
                     false
+                } finally {
+                    tmp.delete()
                 }
             }
-            if (ok) versionFile.delete()  // imported pack: release tag unknown
             onCenterProgress?.invoke(false)
             if (ok) {
                 onDataChanged?.invoke(true)
                 Toast.makeText(activity, "חבילת הנתונים יובאה בהצלחה", Toast.LENGTH_SHORT).show()
             } else {
-                reportTransferFailure("ייבוא החבילה נכשל - הקובץ פגום או שאינו חבילת נתונים תקינה")
+                reportTransferFailure(failure)
             }
             onStatusChanged?.invoke()
         }

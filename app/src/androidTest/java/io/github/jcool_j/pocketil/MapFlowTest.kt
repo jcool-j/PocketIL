@@ -106,7 +106,16 @@ class MapFlowTest {
         await("business") { close() != null && !sheet.isShown && abs(map.cameraPosition.zoom - 16) < .01 }
         capture("business")
         touch(checkNotNull(close()))
-        await("dismiss") { close() == null }
+        await("close restores same row") {
+            close() == null && name.isShown && sheet.docked && sheet.stage == ResultsViewport.Stage.HALF &&
+                !sheet.isLayoutRequested && sheet.height == initial
+        }
+        touch(name)
+        await("reopen business") { close() != null && !sheet.isShown }
+        driver.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        await("system back restores results") { close() == null && name.isShown && sheet.docked }
+        driver.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        await("leave results") { !sheet.isShown && close() == null }
         // Keep the production style, backed by the tiny offline fixture.
         // Wait for the zoom to settle before projecting the second camera move.
         await("offline style") { map.style != null }
@@ -164,6 +173,8 @@ class MapFlowTest {
         }
         await("landscape card") { mapView.width > mapView.height && close() != null }
         capture("landscape")
+        touch(checkNotNull(close()))
+        await("direct marker closes to map") { close() == null && !sheet.isShown }
         driver.runOnMainSync { activity.finish() }
     }
 }
