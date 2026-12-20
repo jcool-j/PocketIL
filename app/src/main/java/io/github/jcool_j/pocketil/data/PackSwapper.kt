@@ -1,123 +1,114 @@
 package io.github.jcool_j.pocketil.data
 
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 
-/**
- * Atomic-ish replacement of the offline data pack (P2): the validated new
- * files in a staging dir are swapped for the old ones WITHOUT a window in
- * which the device holds no usable data, and an interrupted swap is repaired
- * on the next app start.
- *
- * Protocol (all renames stay inside one filesystem, so each is atomic):
- *   1. [swapIn]: free-space check -> marker file -> old files moved to
- *      backup/ -> new files moved in -> verify -> delete backup + marker.
- *   2. Any failure after the marker: [rollback] restores the old set.
- *   3. [recover] runs at startup: a leftover marker means a swap was cut
- *      mid-way; with a backup present the old (consistent) set is restored,
- *      otherwise the new set was fully in place and only cleanup is owed.
- *
- * The data pack is versioned as ONE unit: a half-new set is never accepted.
- */
+/** A durable list of the original members makes rollback repeatable, even if
+ * the process stops after only some of the originals have been restored.
+ * Removing the marker commits the install. Only then may cleanup start. */
 internal object PackSwapper {
-
     const val DB = "israel_directory.db"
     const val MAP = "israel_map.pmtiles"
     const val ROUTING = "israel_routing"
+    const val VERSION = "data_version.txt"
     const val STAGING = "data_pack_tmp"
     const val BACKUP = "data_pack_backup"
     const val MARKER = "data_pack_swap.inprogress"
+    private val required = listOf(DB, MAP, ROUTING)
+    private val members = required + VERSION
 
-    /** Spare headroom required on top of the incoming pack size. */
-    private const val HEADROOM_BYTES = 32L * 1024 * 1024
+    private fun complete(root: File) = File(root, DB).isFile && File(root, MAP).isFile &&
+        File(root, "$ROUTING/properties").isFile
 
-    private val members = listOf(DB, MAP, ROUTING)
+    private fun record(root: File, originals: List<String>) {
+        val pending = File(root, "$MARKER.tmp")
+        pending.outputStream().use {
+            it.write(("originals:" + originals.joinToString(",")).toByteArray())
+            it.fd.sync()
+        }
+        Files.move(pending.toPath(), File(root, MARKER).toPath(), ATOMIC_MOVE)
+    }
 
-    /**
-     * Moves the (already extracted and validated) contents of [staging] into
-     * [filesDir]. Returns false - with the previous data fully intact - when
-     * anything fails. [usableSpace] is injectable for tests.
-     */
-    fun swapIn(filesDir: File, staging: File, usableSpace: () -> Long = { filesDir.usableSpace }): Boolean {
-        val marker = File(filesDir, MARKER)
-        val backup = File(filesDir, BACKUP)
-        return try {
-            val needed = members.sumOf { m ->
-                val f = File(staging, m)
-                if (f.isDirectory) f.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-                else f.length()
-            }
-            if (usableSpace() < needed + HEADROOM_BYTES) return false
+    fun swapIn(filesDir: File, staging: File, usableSpace: () -> Long = { filesDir.usableSpace }): Boolean =
+        try {
+            install(filesDir, staging, null, usableSpace)
+        } catch (_: IOException) { false }
 
-            // Prepare backup/ BEFORE writing the marker: recover() treats
-            // a marker without a backup dir as "swap finished".
-            backup.deleteRecursively()
-            backup.mkdirs()
-            marker.writeText("backup")
-            for (m in members) {
-                val old = File(filesDir, m)
-                if (old.exists() && !old.renameTo(File(backup, m))) {
-                    rollback(filesDir); return false
-                }
+    private fun move(from: File, to: File) {
+        Files.move(from.toPath(), to.toPath(), ATOMIC_MOVE)
+    }
+
+    @Synchronized
+    fun install(root: File, staging: File, version: String?,
+                usableSpace: () -> Long = { root.usableSpace },
+                rename: (File, File) -> Unit = ::move): Boolean {
+        val marker = File(root, MARKER)
+        val backup = File(root, BACKUP)
+        try {
+            if (!repair(root) || !complete(staging)) return false
+            // All payload bytes are already allocated on this filesystem.
+            PackSpace.requireRoom(usableSpace(), 0)
+            if (version != null) File(staging, VERSION).writeText(version)
+            if (!backup.mkdir()) return false
+            val originals = members.filter { File(root, it).exists() }
+            record(root, originals)
+            for (name in originals) {
+                rename(File(root, name), File(backup, name))
             }
-            // Phase 2: the old set (if any) is fully parked in backup/. From
-            // here a rollback restores it, or - on a fresh install - removes
-            // any half-moved new files so no partial pack is left behind.
-            marker.writeText("backup_done")
-            for (m in members) {
-                if (!File(staging, m).renameTo(File(filesDir, m))) {
-                    rollback(filesDir); return false
-                }
+            for (name in members) {
+                if (name == VERSION && version == null) continue
+                rename(File(staging, name), File(root, name))
             }
-            val complete = members.all { m ->
-                val f = File(filesDir, m)
-                if (m == ROUTING) File(f, "properties").isFile else f.isFile
-            }
-            if (!complete) { rollback(filesDir); return false }
-            backup.deleteRecursively()
-            marker.delete()
-            true
-        } catch (_: Exception) {
-            rollback(filesDir)
-            false
+            if (!complete(root) || !marker.delete()) throw IOException("Cannot commit offline pack")
+            // The new set is authoritative even if cleanup fails or is interrupted.
+            runCatching { backup.deleteRecursively() }
+            return true
+        } catch (e: Exception) {
+            runCatching { repair(root, rename) }
+            if (PackSpace.isFull(e)) throw PackSpace.Full()
+            return false
         } finally {
             staging.deleteRecursively()
         }
     }
 
-    /** Startup repair after a crash mid-swap. Safe to call on every launch. */
-    fun recover(filesDir: File) {
-        try {
-            val marker = File(filesDir, MARKER)
-            val backup = File(filesDir, BACKUP)
-            File(filesDir, STAGING).deleteRecursively()  // leftover staging is always droppable
-            if (!marker.exists()) return
-            if (backup.exists()) rollback(filesDir)  // half-new set: back to the old consistent one
-            marker.delete()
-        } catch (_: Exception) {}
-    }
+    @Synchronized
+    fun recover(filesDir: File): Boolean = try {
+        File(filesDir, STAGING).deleteRecursively()
+        repair(filesDir)
+    } catch (_: Exception) { false }
 
-    /** Restore the backup set over whatever (partial) new set is in place.
-     * Phase "backup_done" means every old file is parked in backup/, so a
-     * member WITHOUT a backup copy is a fresh-install leftover to delete;
-     * in the earlier "backup" phase such a member is still its intact old
-     * file and must be kept. */
-    private fun rollback(filesDir: File) {
-        val backup = File(filesDir, BACKUP)
-        val phase2 = try {
-            File(filesDir, MARKER).readText().trim() == "backup_done"
-        } catch (_: Exception) { false }
-        try {
-            for (m in members) {
-                val b = File(backup, m)
-                if (b.exists()) {
-                    File(filesDir, m).deleteRecursively()
-                    b.renameTo(File(filesDir, m))
-                } else if (phase2) {
-                    File(filesDir, m).deleteRecursively()
-                }
+    private fun repair(root: File, rename: (File, File) -> Unit = ::move): Boolean {
+        val marker = File(root, MARKER)
+        val backup = File(root, BACKUP)
+        if (!marker.exists()) return backup.deleteRecursively()
+        val phase = marker.readText().trim()
+        if (!phase.startsWith("originals:")) {
+            // Legacy cleanup removed the backup before removing its marker.
+            // A complete live set plus partially deleted backup must survive.
+            if (!backup.exists() || (phase == "backup_done" && complete(root) && !complete(backup))) {
+                if (phase == "backup_done" && !File(root, VERSION).deleteRecursively()) return false
+                return marker.delete() && backup.deleteRecursively()
             }
-        } catch (_: Exception) {}
-        backup.deleteRecursively()
-        File(filesDir, MARKER).delete()
+            // Migrate before moving anything, so another interruption is safe.
+            record(root, members.filter { name ->
+                File(backup, name).exists() ||
+                    ((phase != "backup_done" || name == VERSION) && File(root, name).exists())
+            })
+        }
+        val original = marker.readText().removePrefix("originals:").split(",")
+        for (name in members) {
+            val saved = File(backup, name)
+            val live = File(root, name)
+            if (saved.exists()) {
+                if (!live.deleteRecursively()) return false
+                rename(saved, live)
+            } else if (name !in original) {
+                if (!live.deleteRecursively()) return false
+            } else if (!live.exists()) return false
+        }
+        return marker.delete() && backup.deleteRecursively()
     }
 }

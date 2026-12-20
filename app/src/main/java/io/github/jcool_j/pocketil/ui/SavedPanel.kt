@@ -93,11 +93,36 @@ class SavedPanel(
         onClose?.invoke()
     }
 
-    fun refresh() {
+    // Preserve the distance reference and visible row across camera focus.
+    internal fun pauseForPlace(): () -> Unit {
+        val index = placesList.firstVisiblePosition
+        val top = placesList.getChildAt(0)?.top ?: 0
+        val anchor = adapter.places.getOrNull(index)?.id
+        val ref = refSnapshot
+        close()
+        return {
+            refreshFrom(ref)
+            panel.visibility = View.VISIBLE
+            val row = adapter.places.indexOfFirst { it.id == anchor }
+            if (adapter.count > 0) placesList.setSelectionFromTop(
+                if (row >= 0) row else index.coerceIn(0, adapter.count - 1), top)
+        }
+    }
+
+    fun refresh() = refreshFrom(refPoint?.invoke())
+
+    private fun refreshFrom(ref: org.maplibre.android.geometry.LatLng?) {
         if (!::panel.isInitialized) return
-        val ref = refPoint?.invoke()
         refSnapshot = ref
-        val all = store.list()
+        val all = try {
+            store.list()
+        } catch (_: java.io.IOException) {
+            placesList.visibility = View.GONE
+            empty.visibility = View.GONE
+            countView.visibility = View.VISIBLE
+            countView.text = "לא ניתן לקרוא את המקומות השמורים. הקובץ לא שונה."
+            return
+        }
         adapter.places = if (ref == null) all
             else all.sortedBy { Geo.distanceMeters(ref.latitude, ref.longitude, it.lat, it.lon) }
         adapter.notifyDataSetChanged()

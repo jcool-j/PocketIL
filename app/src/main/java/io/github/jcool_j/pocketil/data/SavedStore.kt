@@ -4,6 +4,10 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.NoSuchFileException
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 
 /**
  * Saved places ("שמורים" tab): a small JSON file in the app's private
@@ -15,9 +19,13 @@ class SavedStore(context: Context) {
     private val file = File(context.filesDir, "saved_places.json")
 
     fun list(): List<Place> {
-        if (!file.exists()) return emptyList()
+        val bytes = try {
+            Files.readAllBytes(file.toPath())
+        } catch (_: NoSuchFileException) {
+            return emptyList()
+        }
         return try {
-            val arr = JSONArray(file.readText())
+            val arr = JSONArray(String(bytes, Charsets.UTF_8))
             (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
                 Place(
@@ -34,7 +42,7 @@ class SavedStore(context: Context) {
                 )
             }
         } catch (e: Exception) {
-            emptyList()
+            throw IOException("לא ניתן לקרוא את המקומות השמורים", e)
         }
     }
 
@@ -72,6 +80,15 @@ class SavedStore(context: Context) {
                 put("lon", p.lon)
             })
         }
-        file.writeText(arr.toString())
+        val pending = File(file.parentFile, file.name + ".tmp")
+        try {
+            pending.outputStream().use {
+                it.write(arr.toString().toByteArray())
+                it.fd.sync()
+            }
+            Files.move(pending.toPath(), file.toPath(), ATOMIC_MOVE)
+        } finally {
+            pending.delete()
+        }
     }
 }

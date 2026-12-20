@@ -24,6 +24,34 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [33], qualifiers = "iw-rIL-ldrtl-w360dp-h640dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SavedPanelDistanceTest {
+    @Test fun unreadableOrUnwritableStoreDoesNotSilentlyReplaceSavedPlaces() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val context = controller.get()
+            val store = SavedStore(context)
+            val place = Place(1, "מקום", null, null, null, null, null, 32.0, 34.0, 0.0)
+            val file = File(context.filesDir, "saved_places.json")
+            file.delete()
+            assertTrue(store.toggle(place))
+            val original = file.readText()
+            val blocker = File(context.filesDir, "saved_places.json.tmp")
+            blocker.mkdir()
+            File(blocker, "block").writeText("cannot write")
+            try {
+                assertThrows(java.io.IOException::class.java) { store.toggle(place.copy(id = 2)) }
+                assertThrows(java.io.IOException::class.java) { store.remove(place.id) }
+                assertEquals(original, file.readText())
+                assertTrue(store.contains(place.id))
+            } finally { blocker.deleteRecursively() }
+            file.writeText("[{")
+            try {
+                assertThrows(java.io.IOException::class.java) { store.list() }
+                assertThrows(java.io.IOException::class.java) { store.toggle(place) }
+                assertThrows(java.io.IOException::class.java) { store.remove(place.id) }
+                assertEquals("[{", file.readText())
+            } finally { file.delete() }
+        }
+    }
+
     @Test fun savedPlacesSortByProximityAndShowDistance() {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val context = controller.get()
@@ -32,8 +60,9 @@ class SavedPanelDistanceTest {
             store.toggle(Place(1, "קרוב", "cafe", "תל אביב", null, null, null, 32.080, 34.780, 0.0))
             store.toggle(Place(2, "רחוק", "cafe", "חיפה", null, null, null, 32.794, 34.989, 0.0))
             assertEquals("רחוק", store.list().first().name)
+            var ref = LatLng(32.081, 34.781)
             val panel = SavedPanel(context, Fonts(context.assets), store, onOpen = {},
-                refPoint = { LatLng(32.081, 34.781) })
+                refPoint = { ref })
             val view = panel.buildView()
             val host = FrameLayout(context).apply {
                 setBackgroundColor(Color.WHITE)
@@ -55,6 +84,12 @@ class SavedPanelDistanceTest {
             val labels = texts(view).map { it.text.toString() }
             assertTrue(labels.any { it.startsWith("1") && it.contains("מ׳") || it.contains("ק״מ") })
             assertTrue(labels.any { it.contains("ק״מ") })
+            val restore = panel.pauseForPlace()
+            assertFalse(panel.isOpen)
+            ref = LatLng(32.794, 34.989)
+            restore()
+            assertTrue(panel.isOpen)
+            assertEquals("קרוב", panel.shownPlace(0).name)
             val bitmap = Bitmap.createBitmap(360, 640, Bitmap.Config.ARGB_8888)
             host.draw(Canvas(bitmap))
             val out = File("build/outputs/ui-screenshots/saved-panel-distance.png")

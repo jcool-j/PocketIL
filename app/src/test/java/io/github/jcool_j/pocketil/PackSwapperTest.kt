@@ -1,5 +1,6 @@
 package io.github.jcool_j.pocketil
 
+import io.github.jcool_j.pocketil.data.PackSpace
 import io.github.jcool_j.pocketil.data.PackSwapper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -104,5 +105,127 @@ class PackSwapperTest {
         PackSwapper.recover(filesDir)
         assertFalse(File(filesDir, PackSwapper.DB).exists())
         assertFalse(File(filesDir, PackSwapper.MAP).exists())
+    }
+
+    private val members = listOf(PackSwapper.DB, PackSwapper.MAP, PackSwapper.ROUTING, PackSwapper.VERSION)
+
+    @Test fun everyInterruptedMoveRestoresOriginalPackIncludingVersion() {
+        for (moves in 0..8) {
+            val root = tmp.newFolder("cut-$moves")
+            fakePack(root, "old")
+            File(root, PackSwapper.VERSION).writeText("old")
+            val backup = File(root, PackSwapper.BACKUP).apply { mkdir() }
+            File(root, PackSwapper.MARKER).writeText("originals:" + members.joinToString(","))
+            members.take(moves).forEach { assertTrue(File(root, it).renameTo(File(backup, it))) }
+            fakePack(staging, "new")
+            File(staging, PackSwapper.VERSION).writeText("new")
+            members.take((moves - 4).coerceAtLeast(0)).forEach {
+                assertTrue(File(staging, it).renameTo(File(root, it)))
+            }
+            repeat(2) {
+                assertTrue(PackSwapper.recover(root))
+                assertPack(root, "old")
+                assertEquals("old", File(root, PackSwapper.VERSION).readText())
+            }
+        }
+    }
+
+    @Test fun interruptedBackupCleanupPreservesCommittedPackAndVersion() {
+        for (deleted in 0..4) {
+            val root = tmp.newFolder("cleanup-$deleted")
+            fakePack(root, "new")
+            File(root, PackSwapper.VERSION).writeText("new")
+            val backup = File(root, PackSwapper.BACKUP).apply { mkdir() }
+            fakePack(backup, "old")
+            File(backup, PackSwapper.VERSION).writeText("old")
+            members.take(deleted).forEach { File(backup, it).deleteRecursively() }
+            repeat(2) {
+                assertTrue(PackSwapper.recover(root))
+                assertPack(root, "new")
+                assertEquals("new", File(root, PackSwapper.VERSION).readText())
+            }
+        }
+    }
+
+    @Test fun partialLegacyCleanupKeepsCompleteNewSet() {
+        fakePack(filesDir, "new")
+        val backup = File(filesDir, PackSwapper.BACKUP).apply { mkdir() }
+        fakePack(backup, "old")
+        File(backup, PackSwapper.DB).delete()
+        File(filesDir, PackSwapper.MARKER).writeText("backup_done")
+        repeat(2) {
+            assertTrue(PackSwapper.recover(filesDir))
+            assertPack(filesDir, "new")
+        }
+    }
+
+    @Test fun interruptedRollbackLeavesAlreadyRestoredMembersAlone() {
+        val backup = File(filesDir, PackSwapper.BACKUP).apply { mkdir() }
+        fakePack(backup, "old")
+        File(filesDir, PackSwapper.MARKER).writeText("originals:" + members.joinToString(","))
+        assertTrue(File(backup, PackSwapper.DB).renameTo(File(filesDir, PackSwapper.DB)))
+        // Missing original means recovery cannot finish. Never forget the transaction.
+        assertFalse(PackSwapper.recover(filesDir))
+        assertTrue(File(filesDir, PackSwapper.MARKER).exists())
+        File(backup, PackSwapper.VERSION).writeText("old")
+        assertTrue(PackSwapper.recover(filesDir))
+        assertPack(filesDir, "old")
+    }
+
+    @Test fun firstInstallationRollbackRemovesEveryPartialSet() {
+        for (moved in 0..4) {
+            val root = tmp.newFolder("fresh-$moved")
+            File(root, PackSwapper.BACKUP).mkdir()
+            File(root, PackSwapper.MARKER).writeText("originals:")
+            fakePack(staging, "new")
+            File(staging, PackSwapper.VERSION).writeText("new")
+            members.take(moved).forEach { assertTrue(File(staging, it).renameTo(File(root, it))) }
+            repeat(2) {
+                assertTrue(PackSwapper.recover(root))
+                assertTrue(members.none { File(root, it).exists() })
+            }
+        }
+    }
+
+    @Test fun stagedBytesAreNotChargedTwiceAndStorageFailurePreservesOldSet() {
+        val reserve = 32L * 1024 * 1024
+        fakePack(filesDir, "old")
+        fakePack(staging, "new")
+        val error = runCatching { PackSwapper.install(filesDir, staging, "new", { reserve - 1 }) }.exceptionOrNull()
+        assertTrue(error is PackSpace.Full)
+        assertPack(filesDir, "old")
+        staging.mkdirs()
+        fakePack(staging, "new")
+        assertTrue(PackSwapper.install(filesDir, staging, "new", { reserve }))
+        assertPack(filesDir, "new")
+        assertEquals("new", File(filesDir, PackSwapper.VERSION).readText())
+        staging.mkdirs()
+        fakePack(staging, "manual")
+        assertTrue(PackSwapper.install(filesDir, staging, null))
+        assertFalse(File(filesDir, PackSwapper.VERSION).exists())
+        assertTrue(PackSpace.isFull(java.io.IOException("copy", java.io.IOException("ENOSPC"))))
+        assertFalse(PackSpace.isFull(java.io.IOException("truncated zip")))
+        assertTrue(runCatching { PackSpace.requireRoom(reserve + 10, 11) }.exceptionOrNull() is PackSpace.Full)
+    }
+
+    @Test fun failedInstallAndFailedRestorePreserveOnlyBackupForNextAttempt() {
+        fakePack(filesDir, "old")
+        fakePack(staging, "new")
+        File(filesDir, PackSwapper.VERSION).writeText("old")
+        val result = PackSwapper.install(filesDir, staging, "new") { from, to ->
+            if (from.parentFile == staging && from.name == PackSwapper.MAP ||
+                from.parentFile.name == PackSwapper.BACKUP && from.name == PackSwapper.DB) {
+                throw java.io.IOException("rename failed")
+            }
+            java.nio.file.Files.move(from.toPath(), to.toPath())
+        }
+        assertFalse(result)
+        assertTrue(File(filesDir, PackSwapper.MARKER).isFile)
+        assertPack(File(filesDir, PackSwapper.BACKUP), "old")
+        repeat(2) {
+            assertTrue(PackSwapper.recover(filesDir))
+            assertPack(filesDir, "old")
+            assertEquals("old", File(filesDir, PackSwapper.VERSION).readText())
+        }
     }
 }
