@@ -4,6 +4,8 @@ mode=${1:?direct-a, direct-b or fdroid-recipe}
 report=${2:?report directory}
 project=$(git rev-parse --show-toplevel)
 commit=$(git rev-parse HEAD)
+# Match the stable source timestamp used by fdroidserver.
+export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
 app=io.github.jcool_j.pocketil
 cd "$project"
 [[ -z $(git status --porcelain) ]] || { echo 'Expected a clean source checkout' >&2; exit 1; }
@@ -58,6 +60,10 @@ CurrentVersionCode: $code
 RECIPE
     (
       cd "$trial"
+      # F-Droid's standalone build reads SOURCE_DATE_EPOCH before its own
+      # checkout. Scan first so fdroidserver prepares an independent clone.
+      fdroid scanner -e "$app:$code"
+      [[ $(git -C "build/$app" rev-parse HEAD) == "$commit" ]]
       fdroid build --test --stop --no-refresh --no-tarball "$app:$code"
     )
     apk_dir="$trial/tmp"
