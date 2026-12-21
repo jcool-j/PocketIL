@@ -8,6 +8,9 @@ plugins {
 android {
     namespace = "io.github.jcool_j.pocketil"
     compileSdk = 35
+    buildToolsVersion = "35.0.0"
+    // Pin the native strip tool in reproduction builds as well as the Java toolchain.
+    ndkVersion = "27.0.12077973"
 
     testOptions.unitTests.isIncludeAndroidResources = true
 
@@ -16,8 +19,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "0.7.4"
+        versionCode = 19
+        versionName = "0.7.5"
     }
 
     compileOptions {
