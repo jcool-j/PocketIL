@@ -80,3 +80,12 @@ app/                      Android app (Kotlin, MapLibre GL Native) - package io.
 ## License
 
 The app's source code is GPL-3.0 (see `LICENSE`): commercial use allowed, attribution required, and derivatives must share their source under the same license. The data files stay under their original sources' licenses (table above).
+
+## F-Droid
+
+F-Droid packaging is in preparation. PocketIL is not yet listed on F-Droid.
+See the [F-Droid build and release checklist](docs/fdroid.md).
+
+<!-- After the official listing is verified, enable this standard badge:
+[![Get it on F-Droid](https://f-droid.org/badge/get-it-on.png)](https://f-droid.org/packages/io.github.jcool_j.pocketil/)
+-->

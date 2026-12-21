@@ -23,7 +23,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
-import io.github.jcool_j.pocketil.data.AppUpdater
+import io.github.jcool_j.pocketil.data.DistributionUpdater
 import io.github.jcool_j.pocketil.data.DataManager
 import io.github.jcool_j.pocketil.data.DirectoryDb
 import io.github.jcool_j.pocketil.data.SavedStore
@@ -132,9 +132,9 @@ class MainActivity : ComponentActivity() {
     // Update-check results shown as the settings row subtitles (inform only;
     // downloads start only from the user's own tap).
     private var dataUpdateStatus: String? = null
-    private lateinit var appUpdater: AppUpdater
-    private val appInstallPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (::appUpdater.isInitialized) appUpdater.onPermissionResult()
+    private val appUpdater = DistributionUpdater(this) {
+        settings.refreshMain()
+        updateBadges()
     }
 
     /** Force Hebrew + RTL as the app's language, whatever the device locale is. */
@@ -313,10 +313,6 @@ class MainActivity : ComponentActivity() {
             setMargins(dp(12), 0, dp(12), dp(82))
         })
 
-        appUpdater = AppUpdater(this, appInstallPermission::launch) {
-            settings.refreshMain()
-            updateBadges()
-        }
         // ---- Settings panel (full screen, own "tab" for data downloads)
         settings = SettingsPanel(this, fonts, screenState,
             statusText = { dataManager.statusText() },
@@ -332,7 +328,7 @@ class MainActivity : ComponentActivity() {
                 }
             },
             dataUpdateText = { dataUpdateStatus },
-            onCheckAppUpdate = { appUpdater.check(silent = false) },
+            onCheckAppUpdate = appUpdater.checkManually,
             appUpdateState = { appUpdater.state },
             onDelete = { dataManager.delete() },
             onClearSearchHistory = { searchController.clearHistory() },
@@ -1141,7 +1137,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() { super.onStop(); mapView.onStop() }
     override fun onDestroy() {
-        if (::appUpdater.isInitialized) appUpdater.close()
+        appUpdater.close()
         super.onDestroy()
         directory.close()
         mapView.onDestroy()
@@ -1164,7 +1160,7 @@ class MainActivity : ComponentActivity() {
         val prefs = getSharedPreferences("update_checks", MODE_PRIVATE)
         val now = System.currentTimeMillis()
         if (now - prefs.getLong("last_auto_check", 0L) < 24L * 60 * 60 * 1000) {
-            appUpdater.check(silent = true, checkNetwork = false)
+            appUpdater.checkSilently(checkNetwork = false)
             return
         }
         prefs.edit().putLong("last_auto_check", now).apply()
@@ -1175,6 +1171,6 @@ class MainActivity : ComponentActivity() {
                 updateBadges()
             }
         }
-        appUpdater.check(silent = true)
+        appUpdater.checkSilently()
     }
 }

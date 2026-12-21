@@ -1,3 +1,5 @@
+import com.android.build.api.variant.VariantOutputConfiguration
+
 plugins {
     id("com.android.application")
     kotlin("android")
@@ -6,6 +8,9 @@ plugins {
 android {
     namespace = "io.github.jcool_j.pocketil"
     compileSdk = 35
+    buildToolsVersion = "35.0.0"
+    // Pin the native strip tool in reproduction builds as well as the Java toolchain.
+    ndkVersion = "27.3.13750724"
 
     testOptions.unitTests.isIncludeAndroidResources = true
 
@@ -14,8 +19,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "0.7.4"
+        versionCode = 19
+        versionName = "0.7.5"
     }
 
     compileOptions {
@@ -25,9 +30,7 @@ android {
         isCoreLibraryDesugaringEnabled = true
     }
 
-    // Release signing: CI injects POCKETIL_KEYSTORE (+ passwords) from repo
-    // secrets. Without them the release build falls back to the debug key so
-    // local and CI builds never break.
+    // GitHub signing is deliberately isolated from the unsigned F-Droid variant.
     signingConfigs {
         create("release") {
             val ksPath = System.getenv("POCKETIL_KEYSTORE")
@@ -40,15 +43,28 @@ android {
         }
     }
 
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("github") {
+            dimension = "distribution"
+            isDefault = true
+            val ksPath = System.getenv("POCKETIL_KEYSTORE")
+            signingConfig = if (!ksPath.isNullOrEmpty() && file(ksPath).exists())
+                signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+        }
+        create("fdroid") {
+            dimension = "distribution"
+            // Leave release unsigned, including on hosts with GitHub signing secrets.
+        }
+    }
+
     buildTypes {
         release {
             // Speed & size: strip unused code/resources from the release APK.
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            val ksPath = System.getenv("POCKETIL_KEYSTORE")
-            signingConfig = if (!ksPath.isNullOrEmpty() && file(ksPath).exists())
-                signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+
         }
     }
 
@@ -60,6 +76,15 @@ android {
             reset()
             include("arm64-v8a", "armeabi-v7a")
             isUniversalApk = true
+        }
+    }
+}
+
+androidComponents {
+    onVariants(selector().withFlavor("distribution" to "fdroid")) { variant ->
+        // F-Droid needs one full APK rather than the GitHub ABI-specific downloads.
+        variant.outputs.forEach { output ->
+            output.enabled.set(output.outputType != VariantOutputConfiguration.OutputType.ONE_OF_MANY)
         }
     }
 }

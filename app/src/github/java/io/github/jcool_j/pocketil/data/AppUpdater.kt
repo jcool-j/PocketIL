@@ -18,16 +18,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Status for the app update row, independent of the offline-data transfer. */
-data class AppUpdateState(
-    val title: String = "עדכון אפליקציה",
-    val message: String? = null,
-    val busy: Boolean = false,
-    val progress: Int? = null,
-    val waiting: Boolean = false,
-    val error: Boolean = false,
-)
-
 internal class AppUpdater(
     private val activity: ComponentActivity,
     private val requestPermission: (Intent) -> Unit,

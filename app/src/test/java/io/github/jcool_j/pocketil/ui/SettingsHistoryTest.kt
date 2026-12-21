@@ -60,6 +60,33 @@ class SettingsHistoryTest {
         }
     }
 
+    @Test fun distributionWithoutAppUpdaterStillOffersMapPackDownloadAndImport() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val context = controller.get()
+            var downloads = 0
+            var imports = 0
+            val panel = SettingsPanel(context, Fonts(context.assets), ScreenState(), { "מוכן" },
+                { downloads++ }, { imports++ }, {})
+            val view = panel.buildView()
+            context.setContentView(view)
+            panel.open()
+            fun children(v: View): List<View> = listOf(v) + if (v is ViewGroup)
+                (0 until v.childCount).flatMap { children(v.getChildAt(it)) } else emptyList()
+            fun texts() = children(view).filterIsInstance<TextView>()
+            fun click(label: String) {
+                val title = texts().single { it.text == label }
+                val row = generateSequence(title as View) { it.parent as? View }.first { it.isClickable }
+                assertTrue(row.performClick())
+            }
+            assertFalse(texts().any { it.text == "עדכון אפליקציה" })
+            click("מפות ונתוני אופליין")
+            click("הורדת חבילת הנתונים")
+            click("ייבוא חבילה מהמכשיר")
+            assertEquals(1, downloads)
+            assertEquals(1, imports)
+        }
+    }
+
     @Test fun appUpdateProgressChangesInPlaceAndCannotBeStartedTwice() {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val context = controller.get()

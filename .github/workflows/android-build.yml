@@ -52,7 +52,7 @@ jobs:
         env:
           # Robolectric resolves its SDK artifacts inside the test JVM.
           JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
-        run: gradle :app:testDebugUnitTest --no-daemon
+        run: gradle :app:testGithubDebugUnitTest :app:testFdroidDebugUnitTest --no-daemon
 
       - name: Upload unit-test reports
         if: failure()
@@ -63,13 +63,18 @@ jobs:
           if-no-files-found: ignore
 
       - name: Build debug APK
-        run: gradle :app:assembleDebug --no-daemon
+        run: gradle :app:assembleGithubDebug --no-daemon
+
+      - name: Verify unsigned F-Droid flavor (no upload)
+        run: |
+          gradle :app:assembleFdroidRelease --no-daemon
+          bash ci/android/verify-fdroid-apk.sh
 
       - name: Upload debug APK artifacts
         uses: actions/upload-artifact@v4
         with:
           name: pocketil-debug-apks
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/github/debug/*.apk
 
   updater-smoke:
     # A PR update also emits a branch push. Run the emulator on the PR,
@@ -157,7 +162,8 @@ jobs:
           : "${POCKETIL_KEY_ALIAS:?Release key alias is required}"
           : "${POCKETIL_KEY_PASSWORD:?Release key password is required}"
           test -s "$POCKETIL_KEYSTORE"
-          gradle :app:assembleRelease --no-daemon
+          gradle :app:assembleGithubRelease --no-daemon
+          python3 ci/android/stage-github-apks.py app/build/outputs/apk/github/release app/build/outputs/apk/release
 
       - name: Verify release signing
         run: |

@@ -35,7 +35,7 @@ class SettingsPanel(
     private val onDelete: () -> Unit,
     private val onCheckDataUpdate: () -> Unit = {},
     private val dataUpdateText: () -> String? = { null },
-    private val onCheckAppUpdate: () -> Unit = {},
+    private val onCheckAppUpdate: (() -> Unit)? = null,
     private val appUpdateState: () -> AppUpdateState = { AppUpdateState() },
     private val onShareCrashLog: (() -> Unit)? = null,
     private val onClearSearchHistory: (() -> Unit)? = null,
@@ -200,22 +200,24 @@ class SettingsPanel(
         offline.addView(settingsRow(R.drawable.ic_download_24, "מפות ונתוני אופליין",
             "מצב ההתקנה, הורדה, ייבוא ועדכון נתונים", subpage = true) { show(Page.OFFLINE) })
 
-        val app = settingsGroup("אפליקציה")
-        val fallback = "גרסה מותקנת: ${versionName()}"
-        val update = createRow(R.drawable.ic_refresh_24, "עדכון אפליקציה", fallback,
-            Palette.textPrimary, false, onCheckAppUpdate)
-        update.subtitle.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        app.addView(update.row)
-        val progress = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            contentDescription = "התקדמות הורדת העדכון"
-            progressTintList = ColorStateList.valueOf(Palette.googleBlue)
+        onCheckAppUpdate?.let { check ->
+            val app = settingsGroup("אפליקציה")
+            val fallback = "גרסה מותקנת: ${versionName()}"
+            val update = createRow(R.drawable.ic_refresh_24, "עדכון אפליקציה", fallback,
+                Palette.textPrimary, false, check)
+            update.subtitle.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            app.addView(update.row)
+            val progress = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 100
+                contentDescription = "התקדמות הורדת העדכון"
+                progressTintList = ColorStateList.valueOf(Palette.googleBlue)
+            }
+            app.addView(progress, LinearLayout.LayoutParams(MATCH_PARENT, context.dp(12)).apply {
+                setMargins(context.dp(16), 0, context.dp(16), context.dp(10))
+            })
+            appUpdateRow = AppUpdateRow(update.row, update.title, update.subtitle, progress, fallback)
+                .also { it.show(appUpdateState()) }
         }
-        app.addView(progress, LinearLayout.LayoutParams(MATCH_PARENT, context.dp(12)).apply {
-            setMargins(context.dp(16), 0, context.dp(16), context.dp(10))
-        })
-        appUpdateRow = AppUpdateRow(update.row, update.title, update.subtitle, progress, fallback)
-            .also { it.show(appUpdateState()) }
 
         if (onClearSearchHistory != null) {
             settingsGroup("פרטיות").addView(settingsRow(R.drawable.ic_delete_24, "ניקוי היסטוריית חיפוש",

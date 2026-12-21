@@ -1,0 +1,100 @@
+name: F-Droid reproducibility
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'prep/fdroid-distribution'
+    name: Unsigned ${{ matrix.method }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        method: [direct-a, direct-b, fdroid-recipe]
+    steps:
+      - name: Isolate Gradle user home
+        run: echo "GRADLE_USER_HOME=$RUNNER_TEMP/pocketil-repro-gradle" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Install exact Temurin JDK (checksum-pinned)
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/pocketil-temurin17.tar.gz"
+          jdk="$RUNNER_TEMP/pocketil-temurin17"
+          curl --fail --silent --show-error --location --retry 3 --max-time 120 \
+            'https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz' -o "$archive"
+          printf '%s  %s\n' '0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4' "$archive" | sha256sum --check
+          mkdir "$jdk"
+          tar -xzf "$archive" -C "$jdk" --strip-components=1
+          echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
+          echo "$jdk/bin" >> "$GITHUB_PATH"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+          cache-disabled: true
+      - name: Check pinned Android packages
+        run: |
+          set -euo pipefail
+          sdk=${ANDROID_HOME:-/usr/local/lib/android/sdk}
+          test -r "$sdk/platforms/android-35/android.jar"
+          test -x "$sdk/build-tools/35.0.0/aapt"
+          test -r "$sdk/ndk/27.3.13750724/source.properties"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          java -version
+          gradle --version
+          grep Pkg.Revision "$sdk/platforms/android-35/source.properties" "$sdk/build-tools/35.0.0/source.properties" "$sdk/ndk/27.3.13750724/source.properties"
+      - uses: actions/setup-python@v5
+        if: matrix.method == 'fdroid-recipe'
+        with:
+          python-version: '3.12'
+      - name: Install F-Droid build tools
+        if: matrix.method == 'fdroid-recipe'
+        run: python3 -m pip install 'fdroidserver==2.4.6'
+      - name: Build and verify without secrets or a shared cache
+        env:
+          BUILD_METHOD: ${{ matrix.method }}
+        run: bash ci/android/repro-fdroid.sh "$BUILD_METHOD" "$RUNNER_TEMP/pocketil-repro-report"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pocketil-fdroid-evidence-${{ matrix.method }}
+          path: ${{ runner.temp }}/pocketil-repro-report/
+          if-no-files-found: error
+          retention-days: 7
+
+  compare:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'prep/fdroid-distribution'
+    name: Compare unsigned APKs
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pocketil-fdroid-evidence-*
+          path: reports
+      - name: Compare full APK SHA-256
+        run: |
+          set -euo pipefail
+          baseline=
+          mismatch=0
+          for method in direct-a direct-b fdroid-recipe; do
+            file="reports/pocketil-fdroid-evidence-$method/sha256.txt"
+            hash=$(tr -d '\n' < "$file")
+            [[ $hash =~ ^[0-9a-f]{64}$ ]]
+            printf '%s %s\n' "$method" "$hash" | tee -a "$GITHUB_STEP_SUMMARY"
+            [[ -z $baseline || $hash == "$baseline" ]] || mismatch=1
+            baseline=${baseline:-$hash}
+          done
+          if ((mismatch)); then
+            echo 'Unsigned APKs differ; compare non-APK ZIP member hash reports before any signing.' >&2
+            exit 1
+          fi
