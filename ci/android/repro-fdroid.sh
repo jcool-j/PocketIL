@@ -49,7 +49,7 @@ Builds:
     subdir: app
     gradle:
       - fdroid
-    ndk: 27.0.12077973
+    ndk: 27.3.13750724
 
 AutoUpdateMode: None
 UpdateCheckMode: None

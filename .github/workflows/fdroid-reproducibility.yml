@@ -43,10 +43,15 @@ jobs:
           cache-disabled: true
       - name: Check pinned Android packages
         run: |
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.0.12077973'
+          set -euo pipefail
+          sdk=${ANDROID_HOME:-/usr/local/lib/android/sdk}
+          test -r "$sdk/platforms/android-35/android.jar"
+          test -x "$sdk/build-tools/35.0.0/aapt"
+          test -r "$sdk/ndk/27.3.13750724/source.properties"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
           java -version
           gradle --version
-          grep Pkg.Revision "$ANDROID_HOME/platforms/android-35/source.properties" "$ANDROID_HOME/build-tools/35.0.0/source.properties" "$ANDROID_HOME/ndk/27.0.12077973/source.properties"
+          grep Pkg.Revision "$sdk/platforms/android-35/source.properties" "$sdk/build-tools/35.0.0/source.properties" "$sdk/ndk/27.3.13750724/source.properties"
       - uses: actions/setup-python@v5
         if: matrix.method == 'fdroid-recipe'
         with:

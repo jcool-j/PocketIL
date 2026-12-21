@@ -10,7 +10,7 @@ android {
     compileSdk = 35
     buildToolsVersion = "35.0.0"
     // Pin the native strip tool in reproduction builds as well as the Java toolchain.
-    ndkVersion = "27.0.12077973"
+    ndkVersion = "27.3.13750724"
 
     testOptions.unitTests.isIncludeAndroidResources = true
 

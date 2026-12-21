@@ -4,7 +4,7 @@ Status: preparation only. The review candidate is `0.7.5` (version code 19), abo
 
 ## Build from source, without secrets
 
-Use Temurin JDK 17.0.21.1+2, Gradle 8.10.2, Android SDK Platform 35, Build Tools 35.0.0 and NDK 27.0.12077973 (for native stripping), matching the draft PR workflow. Record package revisions in the first fdroiddata recipe and verify the recipe in F-Droid's build environment. The Android and Kotlin Gradle plugins are versioned in the root build file.
+Use Temurin JDK 17.0.21.1+2, Gradle 8.10.2, Android SDK Platform 35, Build Tools 35.0.0 and NDK 27.3.13750724 (for native stripping), matching the draft PR workflow. Record package revisions in the first fdroiddata recipe and verify the recipe in F-Droid's build environment. The Android and Kotlin Gradle plugins are versioned in the root build file.
 
 ```sh
 gradle --no-daemon :app:assembleFdroidRelease
