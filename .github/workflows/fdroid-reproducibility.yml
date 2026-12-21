@@ -25,10 +25,18 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17.0.21.1+2'
+      - name: Install exact Temurin JDK (checksum-pinned)
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/pocketil-temurin17.tar.gz"
+          jdk="$RUNNER_TEMP/pocketil-temurin17"
+          curl --fail --silent --show-error --location --retry 3 --max-time 120 \
+            'https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz' -o "$archive"
+          printf '%s  %s\n' '0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4' "$archive" | sha256sum --check
+          mkdir "$jdk"
+          tar -xzf "$archive" -C "$jdk" --strip-components=1
+          echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
+          echo "$jdk/bin" >> "$GITHUB_PATH"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
