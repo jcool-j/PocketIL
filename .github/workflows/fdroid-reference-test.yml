@@ -1,0 +1,227 @@
+name: PocketIL private F-Droid device reference
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_sha:
+        description: Reviewed candidate commit SHA
+        required: true
+        type: string
+      unsigned_sha256:
+        description: Expected unsigned APK SHA-256 from the three-way comparison
+        required: true
+        type: string
+      delivery_recipient:
+        description: One-time age X25519 public recipient
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: pocketil-fdroid-device-reference
+  cancel-in-progress: false
+
+env:
+  REVIEWED_COMMIT: ebb5edad2a47f531a41257c59c6e7073ff31e639
+  REVIEWED_UNSIGNED_SHA: e07a3110375906064b9f52597271916812b50ed613c4c9cd42809ea06db981aa
+  EXPECTED_CERT_SHA: cb0028150362313daeb9f9d556f66d21671f4a2a260c0668ae6c32675304ba6d
+  AGE_ARCHIVE: https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz
+  AGE_SHA: 63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd
+
+jobs:
+  unsigned:
+    name: Rebuild unsigned candidate without key access
+    if: github.ref == 'refs/heads/main' && github.actor == 'jcool-j' && github.repository == 'jcool-j/PocketIL'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - name: Verify dispatch inputs and isolate Gradle
+        env:
+          DISPATCH_COMMIT: ${{ inputs.candidate_sha }}
+          DISPATCH_HASH: ${{ inputs.unsigned_sha256 }}
+          DELIVERY_RECIPIENT: ${{ inputs.delivery_recipient }}
+        run: |
+          set -euo pipefail
+          [[ $DISPATCH_COMMIT == "$REVIEWED_COMMIT" && $DISPATCH_HASH == "$REVIEWED_UNSIGNED_SHA" ]]
+          [[ $DELIVERY_RECIPIENT =~ ^age1[a-z0-9]{58}$ ]]
+          echo "GRADLE_USER_HOME=$RUNNER_TEMP/pocketil-repro-gradle" >> "$GITHUB_ENV"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.REVIEWED_COMMIT }}
+          persist-credentials: false
+      - name: Install exact Temurin JDK
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/pocketil-temurin17.tar.gz"
+          jdk="$RUNNER_TEMP/pocketil-temurin17"
+          curl --fail --silent --show-error --location --retry 3 --max-time 120 \
+            'https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz' -o "$archive"
+          printf '%s  %s\n' '0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4' "$archive" | sha256sum --check
+          mkdir "$jdk"
+          tar -xzf "$archive" -C "$jdk" --strip-components=1
+          echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
+          echo "$jdk/bin" >> "$GITHUB_PATH"
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          gradle-version: '8.10.2'
+          cache-disabled: true
+      - name: Build exact reviewed F-Droid APK
+        run: |
+          set -euo pipefail
+          [[ $(git rev-parse HEAD) == "$REVIEWED_COMMIT" ]]
+          export ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}
+          test -r "$ANDROID_HOME/platforms/android-35/android.jar"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/aapt"
+          test -r "$ANDROID_HOME/ndk/27.3.13750724/source.properties"
+          bash ci/android/repro-fdroid.sh direct-a "$RUNNER_TEMP/pocketil-build-report"
+          grep -Fx "$REVIEWED_UNSIGNED_SHA" "$RUNNER_TEMP/pocketil-build-report/sha256.txt"
+      - name: Encrypt the verified build to the isolated signing runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          curl --fail --silent --show-error --location --retry 2 --max-time 60 "$AGE_ARCHIVE" -o "$work/age.tar.gz"
+          printf '%s  %s\n' "$AGE_SHA" "$work/age.tar.gz" | sha256sum -c
+          tar -xzf "$work/age.tar.gz" -C "$work" --strip-components=1
+          id=
+          for i in {1..30}; do
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=30" | jq -r --arg name "pocketil-signer-recipient-$GITHUB_RUN_ATTEMPT" '[.artifacts[] | select(.name == $name and .expired == false)][0].id // empty' || true)
+            [[ $id =~ ^[0-9]+$ ]] && break
+            sleep 10
+          done
+          [[ $id =~ ^[0-9]+$ ]]
+          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$work/key.zip"
+          recipient=$(unzip -p "$work/key.zip" recipient.txt)
+          [[ $recipient =~ ^age1[a-z0-9]{58}$ ]]
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/fdroid/release/*.apk)
+          [[ ${#apks[@]} -eq 1 ]]
+          printf '%s  %s\n' "$REVIEWED_UNSIGNED_SHA" "${apks[0]}" | sha256sum -c
+          "$work/age" --encrypt --recipient "$recipient" -o "$RUNNER_TEMP/pocketil-reference-unsigned.apk.age" "${apks[0]}"
+          rm -f -- "${apks[0]}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pocketil-encrypted-unsigned-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pocketil-reference-unsigned.apk.age
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    name: Sign only the verified APK, encrypt for private device test
+    if: github.ref == 'refs/heads/main' && github.actor == 'jcool-j' && github.repository == 'jcool-j/PocketIL'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 26
+    steps:
+      # No checkout, Gradle or candidate scripts run in this job.
+      - name: Create this runner's one-time transfer recipient
+        env:
+          DISPATCH_COMMIT: ${{ inputs.candidate_sha }}
+          DISPATCH_HASH: ${{ inputs.unsigned_sha256 }}
+          DELIVERY_RECIPIENT: ${{ inputs.delivery_recipient }}
+        run: |
+          set -euo pipefail
+          [[ $DISPATCH_COMMIT == "$REVIEWED_COMMIT" && $DISPATCH_HASH == "$REVIEWED_UNSIGNED_SHA" ]]
+          [[ $DELIVERY_RECIPIENT =~ ^age1[a-z0-9]{58}$ ]]
+          umask 077
+          work="$RUNNER_TEMP/pocketil-sign-private"
+          mkdir "$work"
+          curl --fail --silent --show-error --location --retry 2 --max-time 60 "$AGE_ARCHIVE" -o "$work/age.tar.gz"
+          printf '%s  %s\n' "$AGE_SHA" "$work/age.tar.gz" | sha256sum -c
+          tar -xzf "$work/age.tar.gz" -C "$work" --strip-components=1
+          "$work/age-keygen" -pq=false -o "$work/transfer-identity.txt" 2> "$work/keygen.log"
+          "$work/age-keygen" -y "$work/transfer-identity.txt" > "$RUNNER_TEMP/recipient.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pocketil-signer-recipient-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/recipient.txt
+          if-no-files-found: error
+          retention-days: 1
+      - name: Install pinned official APK comparison packages
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/pocketil-sign-private"
+          python3 -m venv "$work/venv"
+          printf '%s\n' \
+            'apksigcopier==1.1.1 --hash=sha256:0834bb7d6f3607bb0994cf8cd2e26b8f0c9d481e13b75872e0fa9cec052e519b' \
+            'click==8.1.8 --hash=sha256:63c132bbbed01578a06712a2d1f497bb62d9c1c0d329b7903a866228027263b2' > "$work/requirements.txt"
+          "$work/venv/bin/python" -m pip install --only-binary=:all: --require-hashes -r "$work/requirements.txt"
+      - name: Receive the encrypted candidate and verify exact inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/pocketil-sign-private"
+          id=
+          for i in {1..84}; do
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=30" | jq -r --arg name "pocketil-encrypted-unsigned-$GITHUB_RUN_ATTEMPT" '[.artifacts[] | select(.name == $name and .expired == false)][0].id // empty' || true)
+            [[ $id =~ ^[0-9]+$ ]] && break
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" | jq -e 'any(.jobs[]; .name == "Rebuild unsigned candidate without key access" and .status == "completed" and .conclusion != "success")'; then
+              echo 'The unsigned build did not pass; skipping test signing.' >&2; exit 1
+            fi
+            sleep 10
+          done
+          [[ $id =~ ^[0-9]+$ ]]
+          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$work/input.zip"
+          unzip -p "$work/input.zip" pocketil-reference-unsigned.apk.age > "$work/input.age"
+          "$work/age" --decrypt --identity "$work/transfer-identity.txt" -o "$work/unsigned.apk" "$work/input.age"
+          rm -f "$work/transfer-identity.txt" "$work/input.zip" "$work/input.age"
+          printf '%s  %s\n' "$REVIEWED_UNSIGNED_SHA" "$work/unsigned.apk" | sha256sum -c
+          sdk=${ANDROID_HOME:-/usr/local/lib/android/sdk}
+          apksigner="$sdk/build-tools/34.0.0/apksigner"
+          aapt="$sdk/build-tools/35.0.0/aapt"
+          [[ -x $apksigner && -x $aapt ]]
+          badging=$("$aapt" dump badging "$work/unsigned.apk")
+          manifest=$("$aapt" dump xmltree "$work/unsigned.apk" AndroidManifest.xml)
+          grep -Fq "package: name='io.github.jcool_j.pocketil' versionCode='19' versionName='0.7.5'" <<< "$badging"
+          if grep -Eq 'REQUEST_INSTALL_PACKAGES|androidx.core.content.FileProvider|io\.github\.jcool_j\.pocketil\.updates' <<< "$manifest"; then
+            echo 'Unexpected GitHub APK installer in the F-Droid reference' >&2; exit 1
+          fi
+          if "$apksigner" verify "$work/unsigned.apk"; then echo 'Reference input is not unsigned' >&2; exit 1; fi
+      - name: Sign, verify existing cert and encrypt for private delivery
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          POCKETIL_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          POCKETIL_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          POCKETIL_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          DELIVERY_RECIPIENT: ${{ inputs.delivery_recipient }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$RUNNER_TEMP/pocketil-sign-private"
+          out="$RUNNER_TEMP/pocketil-signed-device-reference"
+          trap 'rm -f "$work/pocketil.keystore" "$work/signed.apk" "$work/unsigned.apk"' EXIT
+          : "${KEYSTORE_B64:?}" "${POCKETIL_STORE_PASSWORD:?}" "${POCKETIL_KEY_ALIAS:?}" "${POCKETIL_KEY_PASSWORD:?}"
+          printf '%s  %s\n' "$REVIEWED_UNSIGNED_SHA" "$work/unsigned.apk" | sha256sum -c
+          sdk=${ANDROID_HOME:-/usr/local/lib/android/sdk}
+          export PATH="$sdk/build-tools/34.0.0:$PATH"
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$work/pocketil.keystore"
+          apksigner sign --ks "$work/pocketil.keystore" --ks-key-alias "$POCKETIL_KEY_ALIAS" \
+            --ks-pass env:POCKETIL_STORE_PASSWORD --key-pass env:POCKETIL_KEY_PASSWORD \
+            --v4-signing-enabled false --out "$work/signed.apk" "$work/unsigned.apk"
+          rm -f "$work/pocketil.keystore"
+          unset KEYSTORE_B64 POCKETIL_STORE_PASSWORD POCKETIL_KEY_ALIAS POCKETIL_KEY_PASSWORD
+          certs=$(apksigner verify --print-certs "$work/signed.apk")
+          cert=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print tolower($NF)}' <<< "$certs" | sort -u)
+          [[ $cert == "$EXPECTED_CERT_SHA" ]]
+          "$work/venv/bin/apksigcopier" compare --unsigned "$work/signed.apk" "$work/unsigned.apk"
+          mkdir "$out"
+          "$work/age" --encrypt --recipient "$DELIVERY_RECIPIENT" -o "$out/PocketIL-0.7.5-F-Droid-device-test.apk.age" "$work/signed.apk"
+          {
+            printf 'commit=%s\nunsigned_sha256=%s\nsigner_sha256=%s\n' "$REVIEWED_COMMIT" "$REVIEWED_UNSIGNED_SHA" "$cert"
+            printf 'signed_sha256=%s\ncopy_and_verify=passed\n' "$(sha256sum "$work/signed.apk" | cut -d ' ' -f 1)"
+          } > "$out/verification.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pocketil-private-device-reference-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pocketil-signed-device-reference/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Remove temporary signing material
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/pocketil-sign-private" "$RUNNER_TEMP/recipient.txt"
