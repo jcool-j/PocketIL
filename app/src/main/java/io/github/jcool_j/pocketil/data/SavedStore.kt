@@ -39,6 +39,7 @@ class SavedStore(context: Context) {
                     lat = o.getDouble("lat"),
                     lon = o.getDouble("lon"),
                     distanceMeters = 0.0,
+                    website = o.optString("website").ifBlank { null },
                 )
             }
         } catch (e: Exception) {
@@ -76,6 +77,7 @@ class SavedStore(context: Context) {
                 put("street", p.street)
                 put("phone", p.phone)
                 put("opening_hours", p.openingHours)
+                put("website", p.website)
                 put("lat", p.lat)
                 put("lon", p.lon)
             })

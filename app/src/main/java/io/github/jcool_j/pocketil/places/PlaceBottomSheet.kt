@@ -71,6 +71,11 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
     private lateinit var saveButton: TextView
     private lateinit var shareButton: TextView
     private lateinit var callButton: TextView
+    private lateinit var websiteButton: TextView
+    private lateinit var externalButton: TextView
+    private lateinit var routeActions: LinearLayout
+    private lateinit var savedActions: LinearLayout
+    private lateinit var secondaryActions: LinearLayout
     private lateinit var details: LinearLayout
     private lateinit var handle: FrameLayout
     private var hasDetails = false
@@ -130,7 +135,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         routeButton = action("מסלול", R.drawable.ic_route_24, true, "חישוב מסלול אופליין") {
             onRouteTo?.invoke(it)
         }
-        val external = action("ניווט חיצוני", R.drawable.ic_navigation_24, false, "פתיחת היעד באפליקציית ניווט חיצונית") {
+        externalButton = action("ניווט חיצוני", R.drawable.ic_navigation_24, false, "פתיחת היעד באפליקציית ניווט חיצונית") {
             val p = it
             openIntent(Intent(Intent.ACTION_VIEW,
                 Uri.parse("geo:${p.lat},${p.lon}?q=${p.lat},${p.lon}(${Uri.encode(p.name)})")),
@@ -146,12 +151,24 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         callButton = action("חיוג", R.drawable.ic_call_24, false, "חיוג לעסק") { p ->
             PlaceDetails(p).phone?.let(::dial)
         }
+        websiteButton = action("אתר העסק", R.drawable.ic_public_24, false, "פתיחת אתר העסק בדפדפן") { p ->
+            if (p.id > 0) PlaceWebsite.parse(p.website)?.let { website ->
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(website)).apply {
+                    addCategory(Intent.CATEGORY_BROWSABLE)
+                    selector = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER)
+                }
+                openIntent(intent, "לא נמצא דפדפן לפתיחת אתר העסק")
+            }
+        }
         shareButton = action("שיתוף", R.drawable.ic_share_24, false, "שיתוף המקום", ::share)
-        actions.addView(actionRow(routeButton, callButton))
-        actions.addView(actionRow(saveButton, shareButton), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+        routeActions = actionRow(routeButton, callButton)
+        actions.addView(routeActions)
+        savedActions = actionRow(saveButton, shareButton)
+        actions.addView(savedActions, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             topMargin = context.dp(8)
         })
-        actions.addView(external, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+        secondaryActions = actionRow(websiteButton, externalButton)
+        actions.addView(secondaryActions, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             topMargin = context.dp(8)
         })
         body.addView(actions)
@@ -201,6 +218,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         subtitle.text = info.subtitle
         actions.visibility = View.VISIBLE
         updateActionButtons(route = onRouteTo != null, call = info.phone != null, save = onSaveToggle != null)
+        websiteButton.visibility = if (p.id > 0 && PlaceWebsite.parse(p.website) != null) View.VISIBLE else View.GONE
         loadSaved(p)
 
         details.removeAllViews()
@@ -243,6 +261,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         subtitle.text = pointCoordsText
         actions.visibility = View.VISIBLE
         updateActionButtons(route = onRouteTo != null, call = false, save = onSaveToggle != null)
+        websiteButton.visibility = View.GONE
         loadSaved(place)
         details.removeAllViews()
         open()
@@ -260,9 +279,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         routeButton.visibility = if (route) View.VISIBLE else View.GONE
         callButton.visibility = if (call) View.VISIBLE else View.GONE
         saveButton.visibility = if (save) View.VISIBLE else View.GONE
-        updateActionGap(routeButton, call)
-        updateActionGap(saveButton, true)
-        (routeButton.parent as View).visibility = if (route || call) View.VISIBLE else View.GONE
+        routeActions.visibility = if (route || call) View.VISIBLE else View.GONE
     }
 
     fun hide() = dismiss(animate = false)
@@ -336,10 +353,42 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         addView(second, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
     }
 
-    private fun updateActionGap(first: TextView, secondVisible: Boolean) {
-        val params = first.layoutParams as LinearLayout.LayoutParams
-        params.marginEnd = if (secondVisible && first.visibility == View.VISIBLE) context.dp(8) else 0
-        first.layoutParams = params
+    private fun layoutActionRows(cardWidth: Int) {
+        val gap = context.dp(8)
+        val halfWidth = (cardWidth - context.dp(32) - gap) / 2
+        // Do not squeeze a single label word onto multiple lines, even at large
+        // system text sizes. Stacking plus the sheet's scroll keeps it readable.
+        fun fitsHalf(button: TextView): Boolean {
+            val iconWidth = button.compoundDrawablesRelative[0]?.intrinsicWidth?.plus(button.compoundDrawablePadding) ?: 0
+            val textRoom = halfWidth - button.paddingStart - button.paddingEnd - iconWidth
+            return halfWidth >= context.dp(48) &&
+                button.text.toString().split(' ').all { button.paint.measureText(it) <= textRoom }
+        }
+        fun layout(row: LinearLayout, first: TextView, second: TextView, preferPair: Boolean = true) {
+            val bothVisible = first.visibility == View.VISIBLE && second.visibility == View.VISIBLE
+            val paired = preferPair && (!bothVisible || (fitsHalf(first) && fitsHalf(second)))
+            val orientation = if (paired) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            if (row.orientation != orientation) row.orientation = orientation
+            fun configure(button: View, gapEnd: Int, gapTop: Int) {
+                val params = button.layoutParams as LinearLayout.LayoutParams
+                val width = if (paired) 0 else MATCH_PARENT
+                val height = if (paired) MATCH_PARENT else WRAP_CONTENT
+                val weight = if (paired) 1f else 0f
+                if (params.width == width && params.height == height && params.weight == weight &&
+                    params.marginEnd == gapEnd && params.topMargin == gapTop) return
+                params.width = width
+                params.height = height
+                params.weight = weight
+                params.marginEnd = gapEnd
+                params.topMargin = gapTop
+                button.layoutParams = params
+            }
+            configure(first, if (paired && bothVisible) gap else 0, 0)
+            configure(second, 0, if (!paired && bothVisible) gap else 0)
+        }
+        layout(routeActions, routeButton, callButton)
+        layout(savedActions, saveButton, shareButton)
+        layout(secondaryActions, websiteButton, externalButton, cardWidth <= context.dp(360))
     }
 
     private fun detail(label: String, value: String, icon: Int, ltr: Boolean = false,
@@ -515,18 +564,24 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
                 (margins?.leftMargin ?: 0) - (margins?.rightMargin ?: 0)
             val width = margins?.width?.takeIf { it > 0 }?.coerceAtMost(availableWidth) ?: availableWidth
             if (room <= 0 || width <= 0) return false
+            layoutActionRows(width)
+            val compact = isCompactPortrait(width, room)
             val was = state
             val scrollY = scroll.scrollY
             bind(State.PEEK)
             val widthSpec = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY)
-            scroll.measure(widthSpec, MeasureSpec.makeMeasureSpec(room, MeasureSpec.AT_MOST))
-            peek = scroll.measuredHeight.coerceIn(1, room)
+            val peekLimit = if (compact) compactLimit(State.PEEK, room) else room
+            scroll.measure(widthSpec, MeasureSpec.makeMeasureSpec(peekLimit, MeasureSpec.AT_MOST))
+            peek = scroll.measuredHeight.coerceIn(1, peekLimit)
             if (hasDetails) {
                 bind(State.HALF)
-                // Fit common profiles without empty space; cap long listings to leave map context.
-                scroll.measure(widthSpec, MeasureSpec.makeMeasureSpec(room, MeasureSpec.AT_MOST))
-                full = scroll.measuredHeight.coerceIn(peek, room)
-                expanded = full.coerceAtMost(maxOf(peek, (room * .78f).toInt()))
+                // Limit the card, never the text or touch targets; the owned ScrollView
+                // keeps every action and detail reachable at large system font sizes.
+                val fullLimit = if (compact) compactLimit(State.FULL, room) else room
+                scroll.measure(widthSpec, MeasureSpec.makeMeasureSpec(fullLimit, MeasureSpec.AT_MOST))
+                full = scroll.measuredHeight.coerceIn(peek, fullLimit)
+                val halfLimit = if (compact) compactLimit(State.HALF, room) else (room * .78f).toInt()
+                expanded = full.coerceAtMost(maxOf(peek, halfLimit))
             } else {
                 full = peek
                 expanded = peek
@@ -566,14 +621,35 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
             }
         }
 
+        private fun isCompactPortrait(width: Int, room: Int): Boolean {
+            val gravity = (layoutParams as? FrameLayout.LayoutParams)?.gravity ?: return false
+            return (gravity and Gravity.VERTICAL_GRAVITY_MASK) == Gravity.BOTTOM &&
+                (width <= context.dp(360) || room <= context.dp(500))
+        }
+
+        private fun compactLimit(target: State, room: Int): Int {
+            val fraction = when (target) {
+                State.PEEK -> .62f
+                State.HALF -> .70f
+                State.FULL -> .78f
+            }
+            return (room * fraction).toInt().coerceAtLeast(1)
+        }
+
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             // Keep the outer LayoutParams WRAP_CONTENT: a fixed height makes
             // FrameLayout ignore its available space on the first resize pass.
-            val cappedHeightSpec = if (desiredHeight < 0) heightMeasureSpec else {
-                val height = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED)
-                    desiredHeight else minOf(desiredHeight, MeasureSpec.getSize(heightMeasureSpec))
+            val width = MeasureSpec.getSize(widthMeasureSpec)
+            val room = MeasureSpec.getSize(heightMeasureSpec)
+            val unbounded = MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED
+            layoutActionRows(width)
+            val cappedHeightSpec = if (desiredHeight >= 0) {
+                val height = if (unbounded) desiredHeight else minOf(desiredHeight, room)
                 MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY)
-            }
+            } else if (!unbounded && room > 0 && isCompactPortrait(width, room)) {
+                // Apply the limit on the first layout, before the anchors are posted.
+                MeasureSpec.makeMeasureSpec(compactLimit(state, room), MeasureSpec.AT_MOST)
+            } else heightMeasureSpec
             super.onMeasure(widthMeasureSpec, cappedHeightSpec)
         }
 

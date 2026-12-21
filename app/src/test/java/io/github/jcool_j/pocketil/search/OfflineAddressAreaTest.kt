@@ -68,6 +68,31 @@ class OfflineAddressAreaTest {
         assertFalse(diamond.contains(31.91, 34.71))
     }
 
+    @Test fun oldAndNewPackKeepSearchIndexesAndTreatWebsiteAsOptionalMetadata() {
+        val file = fixtureFile()
+        val website = "https://example.org/cafe"
+        open(file).use { db ->
+            assertTrue(db.hasFts5)
+            assertTrue(db.hasRtree)
+            assertNull(db.search("קפה גג", 32.0812, 34.7809).single().website)
+        }
+        DriverManager.getConnection("jdbc:sqlite:${file.path}").use { c ->
+            c.createStatement().use { st ->
+                st.executeUpdate("ALTER TABLE places ADD COLUMN website TEXT")
+                st.executeUpdate("UPDATE places SET website = '$website' WHERE id = 3")
+            }
+        }
+        open(file).use { db ->
+            val bounds = rect(32.073, 34.775, 32.09, 34.785)
+            assertEquals(website, db.search("קפה גג", 32.0812, 34.7809).single().website)
+            assertEquals(website, db.searchVisible(bounds, 32.0812, 34.7809, "קפה גג", emptySet(), 5).single().website)
+            assertEquals(website, db.nearby(32.0812, 34.7809, limit = 1).single().website)
+            assertEquals(website, db.nearbyCategories(setOf("cafe"), 32.0812, 34.7809, limit = 1).single().website)
+            assertNull(db.search("פיצה רומא", 32.0812, 34.7809).single().website)
+            assertTrue(db.search("example.org", 32.0812, 34.7809).isEmpty())
+        }
+    }
+
     @Test fun packWithoutSearchIndexesOrHouseColumnStillSearches() {
         val file = tmp.newFile()
         DriverManager.getConnection("jdbc:sqlite:${file.path}").use { c ->
@@ -88,12 +113,14 @@ class OfflineAddressAreaTest {
     private fun rect(s: Double, w: Double, n: Double, e: Double) =
         VisibleMapArea(listOf(Point(n, w), Point(n, e), Point(s, e), Point(s, w)))
 
-    private fun fixture(): DirectoryDb {
+    private fun fixture() = open(fixtureFile())
+
+    private fun fixtureFile(): File {
         val file = tmp.newFile()
         requireNotNull(javaClass.getResourceAsStream("/israel_directory_fixture.db")).use { input ->
             file.outputStream().use { input.copyTo(it) }
         }
-        return open(file)
+        return file
     }
 
     private inline fun DirectoryDb.use(run: (DirectoryDb) -> Unit) = try { run(this) } finally { close() }

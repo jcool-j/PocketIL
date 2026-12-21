@@ -24,6 +24,7 @@ data class Place(
     val lat: Double,
     val lon: Double,
     val distanceMeters: Double,
+    val website: String? = null,
 )
 
 /** Opens the bundled israel_directory.db and runs FTS5 text search +
@@ -43,6 +44,11 @@ class DirectoryDb internal constructor(
 
     private var db: SQLiteConnection? = null
     private var houseNumberAvailable = false
+    private var websiteAvailable = false
+    // Older packs remain readable. Keep the same column offsets for all place queries.
+    private val placeColumns: String get() =
+        "p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon, " +
+            (if (websiteAvailable) "p.website" else "NULL")
 
     /** Device-SQLite capabilities. FTS5 and R-Tree are OPTIONAL SQLite modules:
      * many devices (incl. MIUI builds) ship SQLite without one or both, and
@@ -76,6 +82,9 @@ class DirectoryDb internal constructor(
                 } catch (_: Exception) { false }
                 houseNumberAvailable = try {
                     d.prepare("SELECT house_number FROM places LIMIT 0").use { it.getColumnCount() == 1 }
+                } catch (_: Exception) { false }
+                websiteAvailable = try {
+                    d.prepare("SELECT website FROM places LIMIT 0").use { it.getColumnCount() == 1 }
                 } catch (_: Exception) { false }
                 openError = null
                 db = d
@@ -136,7 +145,7 @@ class DirectoryDb internal constructor(
                 .joinToString(" ") { "\"${it.replace("\"", "")}\"*" }
             if (fts.isEmpty()) return emptyList()
             query(d,
-                """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon
+                """SELECT $placeColumns
                    FROM places_fts JOIN places p ON p.id = places_fts.rowid
                    WHERE places_fts MATCH ?
                    ORDER BY bm25(places_fts)
@@ -156,7 +165,7 @@ class DirectoryDb internal constructor(
                 listOf(w, w, w)
             }
             query(d,
-                """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon
+                """SELECT $placeColumns
                    FROM places p WHERE $where LIMIT 1000""", args
             ) { st -> out.add(readPlace(st, lat, lon)) }
         }
@@ -245,7 +254,7 @@ class DirectoryDb internal constructor(
         val order = compareBy<Ranked>({ it.tier }, { it.place.distanceMeters }, { it.place.id })
         val nearest = PriorityQueue(limit, order.reversed())
         var seen = 0
-        query(d, """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon
+        query(d, """SELECT $placeColumns
             FROM $from WHERE ${filters.joinToString(" AND ")}""", args) { st ->
             if (seen++ % 64 == 0) checkActive()
             if (area.contains(st.getDouble(7), st.getDouble(8))) {
@@ -299,7 +308,7 @@ class DirectoryDb internal constructor(
         val out = mutableListOf<Place>()
         if (rtreeAvailable) {
             query(d,
-                """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon
+                """SELECT $placeColumns
                    FROM places_rtree r JOIN places p ON p.id = r.id
                    WHERE r.max_lat >= ? AND r.min_lat <= ? AND r.max_lon >= ? AND r.min_lon <= ?
                    LIMIT 2001""",
@@ -310,7 +319,7 @@ class DirectoryDb internal constructor(
             // No R-Tree on this device's SQLite: bounding box on the plain
             // lat/lon columns. Slower (indexless scan) but correct anywhere.
             query(d,
-                """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon
+                """SELECT $placeColumns
                    FROM places p WHERE p.lat BETWEEN ? AND ? AND p.lon BETWEEN ? AND ?""",
                 listOf((lat - dLat).toString(), (lat + dLat).toString(),
                         (lon - dLon).toString(), (lon + dLon).toString())
@@ -348,14 +357,14 @@ class DirectoryDb internal constructor(
         val out = mutableListOf<Place>()
         if (rtreeAvailable) {
             query(d,
-                """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon
+                """SELECT $placeColumns
                    FROM places_rtree r JOIN places p ON p.id = r.id
                    WHERE r.max_lat >= ? AND r.min_lat <= ? AND r.max_lon >= ? AND r.min_lon <= ?
                      AND p.category IN ($placeholders)""", args
             ) { st -> out.add(readPlace(st, lat, lon)) }
         } else {
             query(d,
-                """SELECT p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon
+                """SELECT $placeColumns
                    FROM places p WHERE p.lat BETWEEN ? AND ? AND p.lon BETWEEN ? AND ?
                      AND p.category IN ($placeholders)""", args
             ) { st -> out.add(readPlace(st, lat, lon)) }
@@ -374,6 +383,7 @@ class DirectoryDb internal constructor(
             openingHours = txt(6),
             lat = plat, lon = plon,
             distanceMeters = haversine(lat, lon, plat, plon),
+            website = txt(9),
         )
     }
 
