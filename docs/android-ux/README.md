@@ -196,3 +196,42 @@ The earlier [#19 capture](https://github.com/jcool-j/PocketIL/actions/runs/52149
 | Return to portrait | 327.9, 110.7 | 32.0, 363.0 | 15.180 |
 
 The measured positions in `route-bounds.tsv` are relative to the full MapView. The check repeats after each screenshot. In landscape the 320 dp right pane leaves about 32 dp between the GPS fix and its edge. A separate movement test verifies following the mock GPS fix again after a pan during navigation.
+
+## Compact actions · draft [#23](https://github.com/jcool-j/PocketIL/pull/23)
+
+The place example on Play 4 puts the primary actions together under the name. PocketIL keeps this grouping. A review of the [#22 measurements](https://github.com/jcool-j/PocketIL/actions/runs/52185577483/artifacts/18005289492) showed a different concern below the actions. Opening the title exposed only 38.5 dp of a 57.5 dp phone row. The call button was already reachable, but reading the number required a scroll.
+
+![Same card on the 360 × 640 dp phone, earlier view left and revised phone row on the right](images/contact-fit.png)
+
+The [#23 check](https://github.com/jcool-j/PocketIL/actions/runs/52186174149/artifacts/18006533741) records the entire 328 × 52 dp phone row at y = 559.5–611.5 dp. The route action stays at y = 398–446 dp. The map, title, font sizes and available sheet height do not change. Longer content can still grow and scroll.
+
+![Landscape saved list scrolled to the second row and the confirmation before cancellation](images/saved-cancel.png)
+
+In the short RTL pane the second remove control initially exposes 21 dp. A one-finger scroll now has an explicit test. It uncovers the entire 48 × 48 dp target at y = 202–250 dp. Tapping it opens the confirmation. Back cancels it and the test verifies both saved IDs, their order and both pins. No call or removal was made.
+
+## Integrated review checks
+
+![Robolectric screens at 1× and 2× type for Settings, route summary and waiting for GPS](images/text-scale.png)
+
+These are host-side renders of the actual Android Views in a 360 × 640 dp test window. Settings, route summary and waiting for GPS appear from left to right. The bottom row uses 2× type. The white background replaces the map in these component tests. At 2× the route actions stack, and some settings and secondary actions need scrolling. The [accessibility test](../../app/src/test/java/io/github/jcool_j/pocketil/ui/AccessibilityAuditTest.kt) found no missing labels or undersized measured clickable views on those components, the empty saved state or the bottom bar. Measured bounds alone do not check overlap, reachability, focus order or TalkBack announcements.
+
+### Reproduction and limits
+
+From the repository root with JDK 17, Gradle 8.10.2 and Android SDK 35, the local debug checks used these commands.
+
+```sh
+python3 app/src/test/fixtures/verify_fixture.py
+python3 -m unittest discover -s ci/android -p 'test_publish_app_latest.py'
+gradle :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
+```
+
+The cumulative host run had 175 passes across 44 suites, zero failures and two skipped Android-native SQLite variants. The independent SQLite fixture, both simulated publication tests, debug APKs for arm64-v8a, armeabi-v7a and universal, and the instrumentation APK passed. Android Lint reported 0 errors and 34 warnings. The warning set includes gesture accessibility checks and pre-existing resource and dependency notices. No release task was run.
+
+For the entire Android sequence, inspect the cumulative PR's `updater-smoke` job and download `updater-installer-evidence` from that run. The test driver is [updater-installer-smoke.sh](../../ci/android/updater-installer-smoke.sh). It requires an isolated, disposable emulator because it stages fixture files, sets mock GPS coordinates, changes display and network settings and installs two local debug APKs. The Android app is entered through MainActivity. The evidence files cover four areas.
+
+- `installer.txt` and first-run, confirmation and cancellation screenshots.
+- `map-flow.txt`, `compact-flow.txt`, composed UI screenshots and the measured rectangles in `layout.tsv`.
+- `search-state.tsv` before and after a scrolled selection, plus map feature counts in `renderer.tsv`. Source feature counts can contain tile duplicates. Compare the `native_*.png` map frames to the Android screenshots before making a claim about visible labels.
+- `route-bounds.tsv`, route, steps, guidance, recenter and arrival states, plus the six controlled road screenshots and two appearance-specific measurement tables.
+
+The build configuration, updater and pack swap logic match the main revision used here. No live donation, production update download, physical trip, full Israel package, interactive Google Maps session or hardware performance benchmark was used. Before a public rollout, inspect real map labels and dense junctions with the national package, check TalkBack and large text on a small phone and confirm a real ARM device's installation flow. The current release workflow runs on a qualifying push to main. Its signing and publication steps are outside this draft.
