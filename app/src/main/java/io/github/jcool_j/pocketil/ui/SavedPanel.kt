@@ -73,7 +73,7 @@ class SavedPanel(
 
         countView = context.panelText(fonts, "", 14f, context.palette.textSecondary).apply {
             visibility = View.GONE
-            setPaddingRelative(context.dp(16), context.dp(12), context.dp(16), context.dp(8))
+            setPaddingRelative(context.dp(4), context.dp(12), context.dp(8), context.dp(8))
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         order = context.pillButton(fonts, "לפי מרחק", null, false) {
@@ -84,7 +84,7 @@ class SavedPanel(
         panel.addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             isBaselineAligned = false
-            setPaddingRelative(0, context.dp(4), context.dp(12), context.dp(4))
+            setPadding(context.dp(12), context.dp(4), context.dp(12), context.dp(4))
             addView(countView, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             addView(order, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         })
