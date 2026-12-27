@@ -527,6 +527,12 @@ class SettingsPanel(
         content.addView(linkRow("עקבו / תנו כוכב בגיטהאב - זה עוזר להמשיך!",
             "https://github.com/jcool-j/PocketIL"))
 
+        content.addView(supportCard(), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            marginStart = context.dp(12)
+            marginEnd = context.dp(12)
+            topMargin = context.dp(8)
+        })
+
         content.addView(context.sectionHeader(fonts, "רישיונות ותודות"))
         listOf(
             "נתוני המפה: © OpenStreetMap contributors, רישיון ODbL",
@@ -549,14 +555,43 @@ class SettingsPanel(
         }
     }
 
+    private fun supportCard(): View = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        background = context.rounded(context.palette.menuSurface, 20f)
+        setPadding(context.dp(16), context.dp(14), context.dp(16), context.dp(14))
+        addView(context.panelText(fonts, "תומכים ב־PocketIL ☕", 17f, context.palette.textPrimary).apply {
+            typeface = fonts.medium
+            ViewCompat.setAccessibilityHeading(this, true)
+        })
+        addView(context.panelText(fonts,
+            "PocketIL היא אפליקציה חינמית בקוד פתוח. אם היא שימושית לכם, תוכלו לתמוך בהמשך הפיתוח והשיפור שלה באמצעות תרומה לבחירתכם. תודה על התמיכה!",
+            14f, context.palette.textSecondary).apply {
+            setPadding(0, context.dp(4), 0, context.dp(12))
+            setLineSpacing(context.dp(2).toFloat(), 1f)
+        })
+        addView(context.pillButton(fonts, "תמיכה בפרויקט", R.drawable.ic_category_coffee, filled = false) {
+            // Use the same browser selector as the business website action.
+            openAboutLink(Intent(Intent.ACTION_VIEW, Uri.parse("https://buymeacoffee.com/pocketil")).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                selector = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER)
+            })
+        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+    }
+
     private fun linkRow(title: String, url: String): View =
         context.listRow(fonts, R.drawable.ic_share_24, title, titleColor = context.palette.accent) {
-            try {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-            } catch (_: ActivityNotFoundException) {
-                Toast.makeText(context, "אין אפליקציה לפתיחת הקישור", Toast.LENGTH_SHORT).show()
-            }
+            openAboutLink(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         }
+
+    private fun openAboutLink(intent: Intent) {
+        try {
+            context.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, "אין אפליקציה לפתיחת הקישור", Toast.LENGTH_SHORT).show()
+        } catch (_: SecurityException) {
+            Toast.makeText(context, "לא ניתן לפתוח את הקישור במכשיר זה", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     private fun versionName(): String = try {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
