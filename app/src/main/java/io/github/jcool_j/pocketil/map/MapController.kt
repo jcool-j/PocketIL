@@ -63,6 +63,7 @@ class MapController(
     internal var onViewportChangedByGesture: (() -> Unit)? = null
     private var gestureMove = false
     private var gestureId = 0L
+    private var savedOnly = false
     private var resultsById: Map<Long, Place> = emptyMap()
 
     /** The unobscured map rectangle, projected at the instant of the tap. */
@@ -350,12 +351,15 @@ class MapController(
 
     /** Pins search/category results on the map (survives style reloads and
      * the zoom-based nearby-business refresh). */
-    fun showResultPins(places: List<Place>) {
+    fun showResultPins(places: List<Place>, saved: Boolean = false) {
+        savedOnly = saved
+        if (saved) tapJob?.cancel()
         resultsById = places.associateBy { it.id }
-        map?.let { markerManager.showResults(it, places) }
+        map?.let { markerManager.showResults(it, places, saved) }
     }
 
     fun clearResultPins() {
+        savedOnly = false
         resultsById = emptyMap()
         map?.let { markerManager.clearResults(it) }
     }
@@ -456,6 +460,7 @@ class MapController(
             onPlaceSelected?.invoke(place)
             return
         }
+        if (savedOnly) return
         clearAddressPoint()
         if (!directory.isReady) {
             onEmptyMapTap?.invoke()

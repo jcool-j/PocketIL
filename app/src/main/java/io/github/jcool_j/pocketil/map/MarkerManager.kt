@@ -84,11 +84,15 @@ class MarkerManager(private val night: Boolean = false) {
     }
 
     /** Pins the given search/category results on the map. */
-    fun showResults(map: MapLibreMap, places: List<Place>) = guard {
+    fun showResults(map: MapLibreMap, places: List<Place>, saved: Boolean = false) = guard {
         val features = places.map { p ->
             Feature.fromGeometry(Point.fromLngLat(p.lon, p.lat)).apply {
                 addNumberProperty(PROP_ID, p.id)
                 addStringProperty(PROP_NAME, p.name)
+                addStringProperty(PROP_COLOR, if (saved) "#006575" else RESULT_COLOR)
+                val label = if (saved) (if (night) "#8edfeb" else "#005663")
+                    else (if (night) "#ffb7aa" else RESULT_LABEL_COLOR)
+                addStringProperty("label_color", label)
             }
         }
         lastResultFeatures = FeatureCollection.fromFeatures(features)
@@ -168,7 +172,7 @@ class MarkerManager(private val night: Boolean = false) {
                 FeatureCollection.fromFeatures(emptyArray())))
             val circles = CircleLayer(LAYER_RESULTS, SRC_RESULTS)
                 .withProperties(
-                    circleColor(RESULT_COLOR),
+                    circleColor(Expression.get(PROP_COLOR)),
                     circleStrokeColor("#ffffff"),
                     circleStrokeWidth(2.5f),
                     circleRadius(9f))
@@ -178,7 +182,7 @@ class MarkerManager(private val night: Boolean = false) {
                     textFont(arrayOf("NotoSans-Bold")),
                     textAnchor(TEXT_ANCHOR_TOP),
                     textSize(11.5f),
-                    textColor(if (night) "#ffb7aa" else RESULT_LABEL_COLOR),
+                    textColor(Expression.get("label_color")),
                     textHaloColor(if (night) "#17232c" else "#ffffff"),
                     textHaloWidth(1.5f),
                     textOffset(arrayOf(0f, 1.4f)))

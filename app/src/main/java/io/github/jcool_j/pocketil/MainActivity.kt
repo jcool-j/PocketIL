@@ -94,6 +94,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var chips: CategoryChipsView
     private lateinit var bottomBar: BottomNavBar
     private lateinit var savedPanel: SavedPanel
+    private var restoreExplore: (() -> Unit)? = null
     private lateinit var savedStore: SavedStore
     private lateinit var layersSheet: ModalSheet
     private lateinit var moreSheet: ModalSheet
@@ -368,19 +369,28 @@ class MainActivity : ComponentActivity() {
 
         // ---- Saved places tab
         savedStore = SavedStore(this)
-        savedPanel = SavedPanel(this, fonts, savedStore, refPoint = { mapController.refPoint() }, onOpen = { p ->
-            val restore = savedPanel.pauseForPlace()
-            returnToList = {
-                restore()
-                screenState.enter(ScreenState.Layer.SAVED)
-            }
-            placeCard.showPlace(p)
-        })
+        savedPanel = SavedPanel(this, fonts, savedStore, refPoint = { mapController.refPoint() },
+            onOpen = { openSavedPlace(it, focus = true) })
         val savedView = savedPanel.buildView()
         savedView.visibility = View.GONE
         savedView.setPadding(0, 0, 0, dp(66))
         root.addView(savedView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        savedPanel.onClose = { screenState.exit(ScreenState.Layer.SAVED); updateChrome() }
+        savedPanel.onClose = {
+            ++resultFrameId
+            mapController.clearResultPins()
+            screenState.exit(ScreenState.Layer.SAVED)
+            restoreExplore?.invoke()
+            restoreExplore = null
+            updateChrome()
+        }
+        savedPanel.onContentsChanged = { showSavedMap(frame = true) }
+        savedPanel.onResize = { updateChrome() }
+        savedView.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+            if (savedPanel.isOpen && (l != ol || t != ot || r != or || b != ob)) {
+                updateMapChrome()
+                if (savedPanel.exposesMap) frameResultsOnMap(savedPanel.places)
+            }
+        }
 
         root.addView(bottomBar.view, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
         bottomBar.view.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
@@ -478,7 +488,9 @@ class MainActivity : ComponentActivity() {
         }
         mapController.onPlaceSelected = { place ->
             val match = mappedResults.firstOrNull { it.id == place.id }
-            if (match != null && (resultsScroll.isShown || returnToList != null)) {
+            if (savedPanel.isOpen) {
+                openSavedPlace(place, focus = false)
+            } else if (match != null && (resultsScroll.isShown || returnToList != null)) {
                 if (resultsScroll.isShown) openSearchResult(match, focus = false)
                 else placeCard.showPlace(match, focus = false)
             } else {
@@ -632,6 +644,30 @@ class MainActivity : ComponentActivity() {
         placeCard.showPlace(place, focus)
     }
 
+    private fun showSavedMap(frame: Boolean) {
+        updateChrome()
+        val places = savedPanel.places
+        mapController.selectMarker(null)
+        mapController.showResultPins(places, saved = true)
+        if (frame && savedPanel.exposesMap && places.isNotEmpty()) frameResultsOnMap(places)
+    }
+
+    private fun openSavedPlace(place: Place, focus: Boolean) {
+        ++resultFrameId
+        val explore = restoreExplore
+        restoreExplore = null
+        val savedCamera = mapController.rememberCamera()
+        val restore = savedPanel.pauseForPlace()
+        returnToList = {
+            restore()
+            restoreExplore = explore
+            screenState.enter(ScreenState.Layer.SAVED)
+            showSavedMap(frame = false)
+            savedCamera()
+        }
+        placeCard.showPlace(place, focus)
+    }
+
     private fun discardPlaceOrigin() {
         if (returnToList != null) mapController.selectMarker(null)
         returnToList = null
@@ -648,8 +684,9 @@ class MainActivity : ComponentActivity() {
             }
             BottomNavBar.Tab.SAVED -> {
                 if (settings.isOpen) settings.close()
-                savedPanel.open()
+                if (!savedPanel.isOpen) restoreExplore = mapController.rememberCamera()
                 screenState.enter(ScreenState.Layer.SAVED)
+                savedPanel.open()
             }
             BottomNavBar.Tab.SETTINGS -> {
                 if (savedPanel.isOpen) savedPanel.close()
@@ -700,7 +737,9 @@ class MainActivity : ComponentActivity() {
     /** Bar visible on the three tabs; hidden under place sheet / results /
      * modal sheets. Also re-parks the floating buttons. */
     private fun updateChrome() {
-        val panel = screenState.top == ScreenState.Layer.SAVED || screenState.top == ScreenState.Layer.SETTINGS
+        savedPanel.placeInHost(chromeRoot.width, chromeRoot.height)
+        val saved = screenState.top == ScreenState.Layer.SAVED
+        val panel = saved || screenState.top == ScreenState.Layer.SETTINGS
         searchBar.setEditing(searchBox.hasFocus() || screenState.top == ScreenState.Layer.RESULTS)
         val routing = navActive() || routePanel.isShowing
         topChrome.visibility = if (panel || routing) View.GONE else View.VISIBLE
@@ -708,7 +747,8 @@ class MainActivity : ComponentActivity() {
         mapController.placeSelectionEnabled = !routing
         val behind = if (panel || modal) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
-        mapView.importantForAccessibility = behind
+        mapView.importantForAccessibility = if (saved && savedPanel.exposesMap && !modal)
+            View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else behind
         topChrome.importantForAccessibility = behind
         resultsScroll.importantForAccessibility = behind
         placeCard.card.importantForAccessibility = behind
@@ -1094,7 +1134,9 @@ class MainActivity : ComponentActivity() {
         val top = maxOf(if (topChrome.visibility == View.VISIBLE && !resultsOnSide()) topChrome.bottom else 0,
             topResultsOcclusion())
         val side = placeCardOnSide()
-        val panel = screenState.top == ScreenState.Layer.SAVED || screenState.top == ScreenState.Layer.SETTINGS
+        savedPanel.placeInHost(chromeRoot.width, chromeRoot.height)
+        val panel = (screenState.top == ScreenState.Layer.SAVED && !savedPanel.exposesMap) ||
+            screenState.top == ScreenState.Layer.SETTINGS
         systemBars.setSurfaces(panel, bottomBar.view.visibility == View.VISIBLE,
             dockedSheet = (placeCard.card.visibility == View.VISIBLE && !side) ||
                 routePanel.visibleSheetHeight > 0 || navActive())
@@ -1113,6 +1155,10 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (downloadPromptCard.visibility == View.VISIBLE) bottom += downloadPromptCard.height + dp(12)
+        if (savedPanel.isOpen && savedPanel.exposesMap) {
+            edge.right += savedPanel.sideWidth
+            if (savedPanel.sideWidth == 0) bottom = maxOf(bottom, chromeRoot.height - savedPanel.panel.top)
+        }
         if (routePanel.isShowing) {
             bottom = maxOf(bottom, routePanel.visibleSheetHeight)
             edge.right += routePanel.sideWidth
@@ -1149,9 +1195,14 @@ class MainActivity : ComponentActivity() {
             val edge = mapBaseInsets()
             reserveResultsColumn(edge)
             val side = dp(32)
-            val top = edge.top + if (resultsOnSide()) dp(24) else maxOf(topResultsOcclusion() + dp(8), topChrome.bottom + dp(24))
-            val bottom = edge.bottom + dp(32) + maxOf(bottomResultsOcclusion(),
-                if (bottomBar.view.visibility == View.VISIBLE) bottomBar.view.height else 0)
+            val saved = savedPanel.isOpen
+            if (saved && !savedPanel.exposesMap) return@doOnPreDraw
+            if (saved) edge.right += savedPanel.sideWidth
+            val top = edge.top + if (resultsOnSide() || saved) dp(24)
+                else maxOf(topResultsOcclusion() + dp(8), topChrome.bottom + dp(24))
+            val bottom = edge.bottom + (if (saved) dp(56) else dp(32)) + maxOf(bottomResultsOcclusion(),
+                if (saved && savedPanel.sideWidth == 0) chromeRoot.height - savedPanel.panel.top
+                else if (bottomBar.view.visibility == View.VISIBLE) bottomBar.view.height else 0)
             if (mapView.width <= edge.left + edge.right + side * 2 ||
                 mapView.height <= top + bottom + dp(48)) return@doOnPreDraw
             when (val target = io.github.jcool_j.pocketil.map.ResultPins.targetFor(places)) {
@@ -1177,7 +1228,7 @@ class MainActivity : ComponentActivity() {
                     moreSheet.isShowing -> moreSheet.dismiss()
                     else -> when (screenState.top) {
                         ScreenState.Layer.SETTINGS -> { settings.back(); updateChrome() }
-                        ScreenState.Layer.SAVED -> savedPanel.close()
+                        ScreenState.Layer.SAVED -> savedPanel.back()
                         ScreenState.Layer.PLACE -> placeCard.hide()
                         ScreenState.Layer.RESULTS -> {
                             searchController.dismiss()
