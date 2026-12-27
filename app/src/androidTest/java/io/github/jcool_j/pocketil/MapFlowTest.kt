@@ -596,6 +596,10 @@ class MapFlowTest {
         }
         back()
         await("card after attribution") { root.hasWindowFocus() && close() != null }
+        tapLabel("שמירת מקום")
+        await("second saved fixture") { root.descendants.any {
+            it.isShown && it.contentDescription == "הסרה מהמקומות השמורים"
+        } }
         touch(checkNotNull(close()))
         await("direct marker closes to map") { close() == null && !sheet.isShown }
         capture("home_wide")
@@ -605,7 +609,40 @@ class MapFlowTest {
         await("saved row") { root.descendants.filterIsInstance<TextView>().any {
             it.isShown && it.text.toString() == name.text.toString()
         } }
+        val savedList = root.descendants.filterIsInstance<android.widget.ListView>().single { it.isShown }
+        fun savedPins(): Boolean {
+            val frame = android.graphics.RectF(0f, 0f, mapView.width.toFloat(), mapView.height.toFloat())
+            val saved = map.queryRenderedFeatures(frame, "result-pins")
+            return saved.map { it.getNumberProperty("place_id").toLong() }.toSet() == setOf(1L, 2L) &&
+                saved.all { it.getStringProperty("color") == "#006575" }
+        }
+        await("two saved rows and pins") { savedList.count == 2 && savedList.getItemIdAtPosition(0) == 1L && savedPins() }
         capture("saved_place")
+        tapLabel("לפי מרחק")
+        await("storage order") { savedList.getItemIdAtPosition(0) == 2L }
+        tapLabel("הרחבת רשימת השמורים")
+        await("full saved list") { root.descendants.any { it.isShown && it.contentDescription == "הצגת השמורים במפה" } }
+        capture("saved_full")
+        back()
+        await("back restores the saved map") { root.descendants.any { it.isShown && it.contentDescription == "הרחבת רשימת השמורים" } }
+        driver.runOnMainSync { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+        await("wide saved list") { mapView.width > mapView.height && savedList.width <= mapView.width / 2 && savedPins() }
+        capture("saved_wide")
+        driver.runOnMainSync { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+        await("portrait saved map again") { mapView.width < mapView.height && savedList.width == mapView.width && savedPins() }
+        capture("saved_sorted")
+        lateinit var savedPin: PointF
+        driver.runOnMainSync { savedPin = map.projection.toScreenLocation(LatLng(32.080, 34.780)) }
+        touch(mapView, point = savedPin)
+        await("saved pin opens matching card") { !savedList.isShown && close() != null &&
+            selectedIds(mapView) == setOf(2L) && root.descendants.filterIsInstance<TextView>()
+                .any { it.isShown && it.text.toString() == "סופר דוד" } }
+        back()
+        await("card restores saved sort and map") {
+            savedList.isShown && savedList.getItemIdAtPosition(0) == 2L && savedPins()
+        }
+        tapLabel("לפי שמירה")
+        await("proximity order") { savedList.getItemIdAtPosition(0) == 1L }
         tapLabel(name.text.toString())
         await("saved place card") { close() != null }
         capture("saved_card")
