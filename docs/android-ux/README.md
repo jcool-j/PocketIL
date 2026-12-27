@@ -99,3 +99,19 @@ The rendered red marker has an inner dot and a white outline above the other sea
 ![Original and revised landscape place card](images/place-wide.png)
 
 The 640 × 360 dp RTL card occupies 256 dp on the right, inspired by the wider pane in Play 10. At this size, external directions went from 10 visible dp of a 48 dp target to the full 110 × 48 dp target. A fit check and a real tap on the map attribution control passed. Neither a third-party navigation activity nor an outbound call was launched.
+
+## Route preview and driving · draft [#19](https://github.com/jcool-j/PocketIL/pull/19)
+
+The [API 35 run at 302ae29](https://github.com/jcool-j/PocketIL/actions/runs/52149963802) passed the installer, debug build and synthetic trip. [Original route states](https://github.com/jcool-j/PocketIL/actions/runs/52149963802/artifacts/17992113136) include a 77.8 second offline flow from MainActivity. On the host 21 checks passed, including steps, clear versus dismiss, unavailable GPS or data, retry, long instructions and large fonts.
+
+![Left to right, route before, revised summary and driving steps](images/route-preview.png)
+
+The earlier summary darkened the entire route. The revised panel starts at y = 464.5 dp on a 360 × 640 dp phone. The close control begins at y = 480.5 dp, up from 321.5 dp on the previous layout. Dragging the map leaves the preview open. The overview control frames the route again. Opening steps creates the rows on demand. Back collapses the list. Dismissal keeps the line and the details button reopens the same trip. The chosen destination, route and time come from PocketIL's existing offline car graph. The endpoint marks the road where the router actually ends the trip.
+
+Play 1 and 3 show a dark teal instruction banner, a physical turn direction, time and distance near the bottom and a way to return to the current location. [Android guidance help](https://support.google.com/maps/answer/3273406?co=GENIE.Platform%3DAndroid&hl=en) covers starting, GPS search and exit. [Google’s 2026 update](https://blog.google/products-and-platforms/products/maps/ask-maps-immersive-navigation/) discusses the wider route context. The uncluttered summary and right-side phone preview are local design choices. The offline graph provides no live traffic, 3D lane guidance or route alternatives.
+
+![Earlier guidance, new guidance, manual pan with recenter and simulated arrival](images/driving.png)
+
+On the emulator, guidance survived a real pan and the 48 dp recenter action restored camera follow. The emulator advanced via three synthetic GPS coordinates on the test grid. The arrival message replaced the old estimates and tapping the 76.5 × 48 dp exit button cleared the line and endpoint. This does not verify driving on a real road, phone sensors, a full national graph or distracting environments.
+
+A manual review of the initial landscape capture found a problem missed by the original assertion. The destination was visible, but the start of the line crossed behind the right-hand card after a rapid Back and rotation. The camera follow-up checks **both** ends, including after returning to portrait.
