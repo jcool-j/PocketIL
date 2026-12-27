@@ -639,7 +639,16 @@ class MapFlowTest {
         back()
         await("back restores the saved map") { root.descendants.any { it.isShown && it.contentDescription == "הרחבת רשימת השמורים" } }
         driver.runOnMainSync { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
-        await("wide saved list") { mapView.width > mapView.height && savedList.width <= mapView.width / 2 && savedPins() }
+        fun savedHeaderVisible(): Boolean {
+            val header = root.descendants.firstOrNull { it.isShown && it.contentDescription == "חזרה למפה" }
+                ?: return false
+            val bounds = Rect()
+            return header.getGlobalVisibleRect(bounds) && bounds.height() == header.height
+        }
+        await("wide saved list") {
+            mapView.width > mapView.height && savedList.width in 1..mapView.width / 2 &&
+                savedList.getItemIdAtPosition(0) == 2L && savedHeaderVisible() && savedPins()
+        }
         capture("saved_wide")
         driver.runOnMainSync { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
         await("portrait saved map again") { mapView.width < mapView.height && savedList.width == mapView.width && savedPins() }
