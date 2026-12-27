@@ -85,10 +85,22 @@ class MapFlowTest {
     }
 
     private fun touch(view: View, dy: Float = 0f, point: PointF? = null) {
-        val pos = IntArray(2)
-        driver.runOnMainSync { view.getLocationOnScreen(pos) }
-        val x = pos[0] + (point?.x ?: view.width / 2f)
-        val y = pos[1] + (point?.y ?: view.height / 2f)
+        val startAt = PointF()
+        driver.runOnMainSync {
+            if (point == null) {
+                // A rotated View's transformed origin can be its bottom-right
+                // corner. Its visible bounds still describe the real target.
+                val rect = Rect()
+                check(view.getGlobalVisibleRect(rect)) { "No visible target: ${view.contentDescription}" }
+                startAt.set(rect.exactCenterX(), rect.exactCenterY())
+            } else {
+                val pos = IntArray(2)
+                view.getLocationOnScreen(pos)
+                startAt.set(pos[0] + point.x, pos[1] + point.y)
+            }
+        }
+        val x = startAt.x
+        val y = startAt.y
         val start = SystemClock.uptimeMillis()
         fun send(action: Int, at: Float) {
             val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x, at, 0)
@@ -621,7 +633,8 @@ class MapFlowTest {
         tapLabel("לפי מרחק")
         await("storage order") { savedList.getItemIdAtPosition(0) == 2L }
         tapLabel("הרחבת רשימת השמורים")
-        await("full saved list") { root.descendants.any { it.isShown && it.contentDescription == "הצגת השמורים במפה" } }
+        await("full saved list without a second sort") { savedList.getItemIdAtPosition(0) == 2L &&
+            root.descendants.any { it.isShown && it.contentDescription == "הצגת השמורים במפה" } }
         capture("saved_full")
         back()
         await("back restores the saved map") { root.descendants.any { it.isShown && it.contentDescription == "הרחבת רשימת השמורים" } }
