@@ -111,10 +111,13 @@ class MapController(
             m.uiSettings.isCompassEnabled = true
             m.uiSettings.logoGravity = Gravity.START or Gravity.BOTTOM
             m.uiSettings.attributionGravity = Gravity.START or Gravity.BOTTOM
+            m.uiSettings.setAttributionDialogManager(OfflineMapCredits(context, m))
             m.uiSettings.compassGravity = Gravity.START or Gravity.TOP
             if (!restoreCamera) {
                 val fix = location.deviceLocation
-                m.moveCamera(CameraUpdateFactory.newLatLngZoom(fix ?: refPoint(), if (fix == null) 7.0 else 14.0))
+                // A new MapLibre camera can report (0, 0) before any interaction.
+                m.moveCamera(CameraUpdateFactory.newLatLngZoom(fix ?: LatLng(31.5, 34.9),
+                    if (fix == null) 7.0 else 14.0))
             }
 
             m.addOnCameraMoveStartedListener { reason ->

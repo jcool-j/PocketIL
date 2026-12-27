@@ -1,5 +1,6 @@
 package io.github.jcool_j.pocketil.ui
 
+import android.app.Activity
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -13,10 +14,12 @@ import androidx.core.view.children
 import androidx.test.core.app.ApplicationProvider
 import io.github.jcool_j.pocketil.R
 import io.github.jcool_j.pocketil.map.MapStyleManager
+import io.github.jcool_j.pocketil.map.OfflineMapCredits
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -81,6 +84,37 @@ class MapAppearanceTest {
             val background = style.getJSONArray("layers").getJSONObject(0).getJSONObject("paint")
                 .getString("background-color")
             assertEquals(style === night, ColorUtils.calculateLuminance(Color.parseColor(background)) < .1)
+        }
+    }
+
+    @Test fun incompletePmtilesMetadataKeepsExistingCreditsAndSupplementsOnlyMissingSources() {
+        val entries = OfflineMapCredits.missingFrom(emptyList())
+        assertEquals(listOf("© OpenMapTiles", "© OpenStreetMap contributors"), entries.map { it.title })
+        assertEquals(listOf(entries[0]), OfflineMapCredits.missingFrom(listOf("OpenStreetMap", "Other")))
+        assertEquals(listOf(entries[1]), OfflineMapCredits.missingFrom(listOf("© OpenMapTiles")))
+        assertTrue(OfflineMapCredits.missingFrom(entries.map { it.title }).isEmpty())
+    }
+
+    @Test @Config(sdk = [26, 33])
+    fun startupAndReturningFocusDoNotEnterSearch() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val host = activity.mapOverlayHost()
+            val bar = MapSearchBar(activity, Fonts(activity.assets), {}, {})
+            host.addView(bar)
+            var entries = 0
+            bar.input.setOnFocusChangeListener { _, focused -> if (focused) entries++ }
+            activity.setContentView(host)
+            assertTrue(host.requestFocus())
+            assertTrue(host.restoreDefaultFocus())
+            assertFalse(bar.input.hasFocus())
+            assertEquals(0, entries)
+            assertTrue(bar.input.requestFocus())
+            assertTrue(bar.input.hasFocus())
+            bar.input.clearFocus()
+            assertTrue(host.restoreDefaultFocus())
+            assertFalse(bar.input.hasFocus())
+            assertEquals(1, entries)
         }
     }
 

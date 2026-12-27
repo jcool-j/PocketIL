@@ -58,6 +58,7 @@ import io.github.jcool_j.pocketil.ui.sectionHeader
 import io.github.jcool_j.pocketil.ui.MapControls
 import io.github.jcool_j.pocketil.ui.rounded
 import io.github.jcool_j.pocketil.ui.MapSearchBar
+import io.github.jcool_j.pocketil.ui.mapOverlayHost
 import io.github.jcool_j.pocketil.ui.MapSystemBars
 import io.github.jcool_j.pocketil.ui.searchColumnWidth
 import kotlinx.coroutines.launch
@@ -159,17 +160,20 @@ class MainActivity : ComponentActivity() {
 
         fonts = Fonts(assets)
         locationController = LocationController(this)
-        locationController.onLocationFix = {
+        // A grant can deliver the first usable GPS fix after the map is ready.
+        // Once the camera has moved, resuming or receiving GPS must not hijack it.
+        var awaitingFirstFix = savedInstanceState == null
+        locationController.onLocationFix = { fix ->
             if (::mapControls.isInitialized) mapControls.locationButton.setColorFilter(palette.accent)
-        }
-        // The initial fix may arrive before MapLibre is ready. A return from
-        // an external app must not override a pan or an active search.
-        if (savedInstanceState == null) locationController.onLastKnown = { loc ->
-            mapController.centerOn(loc, 14.0, animate = false)
+            if (awaitingFirstFix && screenState.top == ScreenState.Layer.MAP) {
+                mapController.centerOn(fix, 14.0, animate = false)
+            }
+            awaitingFirstFix = false
         }
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+            android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = !isNight
             isAppearanceLightNavigationBars = !isNight
@@ -179,10 +183,7 @@ class MainActivity : ComponentActivity() {
         windowRoot.addView(mapView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         systemBars = MapSystemBars(this)
         windowRoot.addView(systemBars, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        val root = FrameLayout(this).apply {
-            isFocusableInTouchMode = true
-            descendantFocusability = android.view.ViewGroup.FOCUS_BEFORE_DESCENDANTS
-        }
+        val root = mapOverlayHost()
         chromeRoot = root
         windowRoot.addView(root, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         ViewCompat.setOnApplyWindowInsetsListener(windowRoot) { _, insets ->
@@ -442,7 +443,10 @@ class MainActivity : ComponentActivity() {
             updateMapChrome()
         }
         mapController.onEmptyMapTap = searchController::dismissForEmptyMapTap
-        mapController.onViewportMoving = { searchController.onMapMoved(false) }
+        mapController.onViewportMoving = {
+            awaitingFirstFix = false
+            searchController.onMapMoved(false)
+        }
         mapController.onViewportChangedByGesture = {
             searchController.onMapMoved(searchAreaAvailable())
         }
@@ -551,7 +555,6 @@ class MainActivity : ComponentActivity() {
 
         setContentView(windowRoot)
         root.requestFocus()
-        root.descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
         ViewCompat.requestApplyInsets(windowRoot)
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
         mapView.onCreate(savedInstanceState)
@@ -1103,7 +1106,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
-        locationController.onLastKnown = null
         mapView.onPause()
         locationController.stop()
     }

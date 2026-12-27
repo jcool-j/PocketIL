@@ -202,6 +202,10 @@ class MapFlowTest {
         capture("saved")
         back()
         await("map after saved") { visibleControls() }
+        driver.runOnMainSync {
+            check(abs(map.cameraPosition.zoom - 15.8) < .01)
+            check(LatLng(32.081, 34.781).distanceTo(checkNotNull(map.cameraPosition.target)) < 2.0)
+        }
         touch(input)
         driver.runOnMainSync { input.setText("סופר") }
         await("suggestions") { sheet.descendants.filterIsInstance<TextView>().any { it.text.contains("סופר דוד") } }

@@ -37,7 +37,7 @@ class MapStyleManager(private val context: Context) {
         "israel": {
           "type": "vector",
           "url": "$sourceUrl",
-          "attribution": "<a href='https://openmaptiles.org/'>© OpenMapTiles</a> <a href='https://www.openstreetmap.org/copyright'>© OpenStreetMap contributors</a>"
+          "attribution": "${OfflineMapCredits.html}"
         }
       },
       "layers": [

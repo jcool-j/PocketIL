@@ -74,16 +74,10 @@ PY
 }
 open_update() {
     adb shell am start -W -n "$pkg/.MainActivity"
-    # The focused search field can show the keyboard after a cold launch,
-    # temporarily hiding the bottom navigation.
-    for ((attempt=0; attempt<4; attempt++)); do
-        if adb shell dumpsys input_method | grep -E 'mInputShown=true|mShowRequested=true|mWindowVisible=true' >/dev/null; then
-            adb shell input keyevent KEYCODE_BACK
-            break
-        fi
-        sleep .5
-    done
+    # Assert a real cold start. Sending Back to dismiss an unexpected IME
+    # would hide regressions in the first-run surface.
     if [[ ! -s "$out/welcome.png" ]]; then
+        node 'ברוכים הבאים ל-PocketIL'
         adb exec-out screencap -p > "$out/welcome.png"
     fi
     node 'הגדרות' tap

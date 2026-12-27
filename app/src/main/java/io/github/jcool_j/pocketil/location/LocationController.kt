@@ -31,9 +31,6 @@ class LocationController(private val activity: ComponentActivity) : LocationList
      * immediately instead of waiting up to 10 s for the first live update. */
     var onLocationFixRaw: ((Location) -> Unit)? = null
 
-    /** Called by start() with the last known fix, so callers can center the camera. */
-    var onLastKnown: ((LatLng) -> Unit)? = null
-
     /** Every accepted fix, for live guidance (separate from the map puck callback). */
     var onGuidanceFix: ((Location) -> Unit)? = null
 
@@ -95,7 +92,7 @@ class LocationController(private val activity: ComponentActivity) : LocationList
                     lm.requestLocationUpdates(provider, intervalMs, minDistanceM, this)
                 } catch (_: Exception) {}
             }
-            if (cached?.let(::acceptFix) == true) deviceLocation?.let { onLastKnown?.invoke(it) }
+            cached?.let(::acceptFix)
         } catch (_: Exception) {}
     }
 

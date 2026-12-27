@@ -5,11 +5,20 @@ import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.core.widget.doAfterTextChanged
 import io.github.jcool_j.pocketil.R
+
+/** Android restores default focus on first traversal and when an editor clears.
+ * Anchor it on the map host. Touch and directional focus can still enter the field. */
+internal fun Context.mapOverlayHost() = FrameLayout(this).apply {
+    isFocusableInTouchMode = true
+    isFocusedByDefault = true
+    descendantFocusability = android.view.ViewGroup.FOCUS_BEFORE_DESCENDANTS
+}
 
 /** The offline shortcut occupies the same end slot as Clear, never a second slot. */
 internal class MapSearchBar(
