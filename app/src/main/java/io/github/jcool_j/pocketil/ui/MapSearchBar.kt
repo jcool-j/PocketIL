@@ -14,7 +14,20 @@ import io.github.jcool_j.pocketil.R
 
 /** Android restores default focus on first traversal and when an editor clears.
  * Anchor it on the map host. Touch and directional focus can still enter the field. */
-internal fun Context.mapOverlayHost() = FrameLayout(this).apply {
+internal fun Context.mapOverlayHost(
+    beforeMeasure: ((width: Int, height: Int) -> Unit)? = null,
+) = object : FrameLayout(this) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        // Child layout listeners can run during an already repeated layout.
+        // Size the saved pane from this traversal's inset host bounds before
+        // FrameLayout measures it, including the very first rotated frame.
+        if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY &&
+            MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY) {
+            beforeMeasure?.invoke(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.getSize(heightMeasureSpec))
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+}.apply {
     isFocusableInTouchMode = true
     isFocusedByDefault = true
     descendantFocusability = android.view.ViewGroup.FOCUS_BEFORE_DESCENDANTS

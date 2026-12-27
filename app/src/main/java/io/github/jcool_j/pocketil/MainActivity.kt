@@ -187,7 +187,9 @@ class MainActivity : ComponentActivity() {
         windowRoot.addView(mapView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         systemBars = MapSystemBars(this)
         windowRoot.addView(systemBars, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        val root = mapOverlayHost()
+        val root = mapOverlayHost { width, height ->
+            if (::savedPanel.isInitialized) savedPanel.placeInHost(width, height)
+        }
         chromeRoot = root
         windowRoot.addView(root, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         ViewCompat.setOnApplyWindowInsetsListener(windowRoot) { _, insets ->

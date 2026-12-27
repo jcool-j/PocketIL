@@ -30,20 +30,21 @@ class SavedMapTest {
         val selected = mutableListOf<Place>()
         val panel = SavedPanel(activity, Fonts(activity.assets), store, onOpen = { selected.add(it) },
             refPoint = { LatLng(32.08, 34.78) })
-        val root = FrameLayout(activity).apply {
+        val root = activity.mapOverlayHost(panel::placeInHost).apply {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             addView(panel.buildView(), FrameLayout.LayoutParams(-1, -1))
         }
         val list get() = panel.panel.descendants.filterIsInstance<ListView>().single()
         init {
             activity.setContentView(root)
+            panel.onResize = { root.requestLayout() }
+            panel.onContentsChanged = { root.requestLayout() }
             panel.panel.setPadding(0, 0, 0, 66)
             for (i in 1L..9L) store.toggle(Place(i, "מקום $i", "cafe", "עיר", null, null, null,
                 32.08 + i * .001, 34.78, 0.0))
             panel.open()
         }
         fun layout(w: Int = 360, h: Int = 640) {
-            panel.placeInHost(w, h)
             root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
             root.layout(0, 0, w, h)
@@ -85,6 +86,28 @@ class SavedMapTest {
         assertTrue(panel.exposesMap && panel.isOpen)
         panel.back()
         assertFalse(panel.isOpen)
+    }
+
+    @Test fun backThenRotateMeasuresTheNewHostBeforeLayingOutTheList() = verify {
+        layout(360, 592)
+        action("לפי מרחק").performClick()
+        action("הרחבת רשימת השמורים").performClick()
+        layout(360, 592)
+        assertFalse(panel.exposesMap)
+        panel.back()
+        // No intermediate layout or explicit placeInHost call. The platform
+        // may rotate before it has drawn the restored portrait card.
+        layout(640, 312)
+        assertEquals(320, list.width)
+        assertEquals(320, panel.panel.left)
+        assertEquals(0, panel.panel.top)
+        assertEquals(312, panel.panel.height)
+        assertTrue(panel.exposesMap)
+        assertEquals(9L, list.getItemIdAtPosition(0))
+        layout(360, 592)
+        assertEquals(360, list.width)
+        assertTrue(panel.panel.top > 0)
+        assertEquals(9L, list.getItemIdAtPosition(0))
     }
 
     @Test fun cancelRemovalKeepsEveryPlaceAndUnreadableFileClearsDisplayOnly() = verify {
