@@ -42,6 +42,15 @@ class CategoryChipsView(context: Context, private val fonts: Fonts) {
 
     init {
         view.addView(row)
+        // HorizontalScrollView stores the distance from the physical left.
+        // Preserve the reader's position from START when the column resizes.
+        view.addOnLayoutChangeListener { _, l, _, r, _, oldL, _, oldR, _ ->
+            val oldWidth = oldR - oldL
+            val delta = oldWidth - (r - l)
+            if (oldWidth > 0 && delta != 0 && view.layoutDirection == View.LAYOUT_DIRECTION_RTL) {
+                view.scrollTo((view.scrollX + delta).coerceAtLeast(0), 0)
+            }
+        }
     }
 
     fun setCategories(categories: List<Category>) {

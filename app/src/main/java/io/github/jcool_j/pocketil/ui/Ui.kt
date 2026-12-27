@@ -143,3 +143,21 @@ internal fun Context.mapControlButton(icon: Int, label: String, onTap: () -> Uni
             }, null)
         setOnClickListener { onTap() }
     }
+
+/** A small tonal dismiss affordance with a full-sized hit rectangle. */
+internal fun Context.sheetCloseButton(label: String, onClose: () -> Unit) =
+    android.widget.ImageButton(this).apply {
+        contentDescription = label
+        tooltipText = label
+        setImageResource(io.github.jcool_j.pocketil.R.drawable.ic_close_24)
+        setColorFilter(palette.textPrimary)
+        scaleType = ImageView.ScaleType.CENTER
+        minimumWidth = dp(48)
+        minimumHeight = dp(48)
+        background = android.graphics.drawable.InsetDrawable(
+            android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(palette.ripple),
+                rounded(palette.menuSurface, 24f), null), dp(6))
+        setPadding(0, 0, 0, 0)
+        isFocusable = true
+        setOnClickListener { onClose() }
+    }

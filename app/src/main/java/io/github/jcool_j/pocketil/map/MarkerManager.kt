@@ -87,6 +87,7 @@ class MarkerManager(private val night: Boolean = false) {
     fun showResults(map: MapLibreMap, places: List<Place>) = guard {
         val features = places.map { p ->
             Feature.fromGeometry(Point.fromLngLat(p.lon, p.lat)).apply {
+                addNumberProperty(PROP_ID, p.id)
                 addStringProperty(PROP_NAME, p.name)
             }
         }

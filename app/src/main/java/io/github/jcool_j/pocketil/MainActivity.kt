@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var systemBars: MapSystemBars
     private lateinit var chromeRoot: FrameLayout
     private lateinit var topChrome: View
+    private lateinit var searchBar: MapSearchBar
     private lateinit var searchBox: EditText
     private lateinit var resultsScroll: ResultsViewport
     private lateinit var resultsList: LinearLayout
@@ -194,6 +195,7 @@ class MainActivity : ComponentActivity() {
             val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
             if (isImeVisible != imeVisible) {
                 isImeVisible = imeVisible
+                if (!imeVisible) searchController.keyboardDismissed()
                 updateChrome()
                 if (!imeVisible) revealPendingMarker()
             }
@@ -219,10 +221,11 @@ class MainActivity : ComponentActivity() {
                 params.width = column
                 topContainer.layoutParams = params
             }
+            updateResultsPlacement()
             updateFabOffset()
             updateMapChrome()
         }
-        val searchBar = MapSearchBar(this, fonts, { searchController.dismiss() }, ::openOfflineData)
+        searchBar = MapSearchBar(this, fonts, { searchController.dismiss() }, ::openOfflineData)
         searchBox = searchBar.input
         topContainer.addView(searchBar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
@@ -404,16 +407,8 @@ class MainActivity : ComponentActivity() {
         mapController = MapController(this, lifecycleScope, mapView, directory,
             styleManager, markerManager, locationController)
         resultsView = ResultsListView(resultsScroll, resultsList, fonts)
-        resultsView.onPlaceSelected = { place ->
-            ++resultFrameId
-            val restore = resultsView.pauseForPlace()
-            returnToList = {
-                screenState.enter(ScreenState.Layer.RESULTS)
-                restore()
-                chips.view.visibility = if (resultsView.categoryLabel != null) View.VISIBLE else View.GONE
-            }
-            placeCard.showPlace(place)
-        }
+        resultsScroll.onClose = { searchController.dismiss() }
+        resultsView.onPlaceSelected = { place -> openSearchResult(place, focus = true) }
         searchController = SearchController(lifecycleScope, directory,
             refPoint = { mapController.refPoint() }, resultsView = resultsView)
         placeCard.onFocusPlace = { pl ->
@@ -458,9 +453,15 @@ class MainActivity : ComponentActivity() {
             mapController.centerOn(point, if (address.number == null) 15.0 else 16.0, animate = true)
         }
         mapController.onPlaceSelected = { place ->
-            returnToList = null
-            placeCard.showPlace(place, focus = false)
-            pendingMarker = place
+            val match = mappedResults.firstOrNull { it.id == place.id }
+            if (match != null && (resultsScroll.isShown || returnToList != null)) {
+                if (resultsScroll.isShown) openSearchResult(match, focus = false)
+                else placeCard.showPlace(match, focus = false)
+            } else {
+                returnToList = null
+                placeCard.showPlace(place, focus = false)
+            }
+            pendingMarker = placeCard.shownBusiness
             revealPendingMarker()
         }
         mapController.onPointSelected = { point ->
@@ -481,7 +482,11 @@ class MainActivity : ComponentActivity() {
         resultsView.onPlacesShown = { places ->
             mappedResults = places
             mapController.showResultPins(places)
-            if (!resultsView.keepCamera) frameResultsOnMap(places)
+            if (!resultsView.keepCamera && resultsView.isDocked) frameResultsOnMap(places)
+        }
+        resultsView.onOptionsApplied = { places ->
+            mappedResults = places
+            mapController.showResultPins(places)
         }
         resultsView.onVisibilityChanged = { visible ->
             returnToList = null
@@ -561,7 +566,7 @@ class MainActivity : ComponentActivity() {
         mapController.setup(restoreCamera = savedInstanceState != null)
         searchController.attach(searchBox)
         searchController.onFocusChanged = { focused ->
-            searchBar.setEditing(focused)
+            searchBar.setEditing(focused || screenState.top == ScreenState.Layer.RESULTS)
             updateResultsPlacement()
         }
         installBackHandling()
@@ -581,6 +586,21 @@ class MainActivity : ComponentActivity() {
     // ---- First-run prompt: check only, never auto-download ---------------------
 
     // ---- Stage 3 shell: category chips, layers FAB, sheet-aware buttons -----
+
+    /** List rows and map pins share an origin. Preserve the exact sheet,
+     * scroll offset and viewport. A later gesture on the card wins. */
+    private fun openSearchResult(place: Place, focus: Boolean) {
+        ++resultFrameId
+        val restoreCamera = if (resultsView.isDocked) mapController.rememberCamera() else null
+        val restore = resultsView.pauseForPlace()
+        returnToList = {
+            screenState.enter(ScreenState.Layer.RESULTS)
+            restore()
+            chips.view.visibility = if (resultsView.categoryLabel != null) View.VISIBLE else View.GONE
+            restoreCamera?.invoke()
+        }
+        placeCard.showPlace(place, focus)
+    }
 
     private fun discardPlaceOrigin() {
         returnToList = null
@@ -648,6 +668,7 @@ class MainActivity : ComponentActivity() {
      * modal sheets. Also re-parks the floating buttons. */
     private fun updateChrome() {
         val panel = screenState.top == ScreenState.Layer.SAVED || screenState.top == ScreenState.Layer.SETTINGS
+        searchBar.setEditing(searchBox.hasFocus() || screenState.top == ScreenState.Layer.RESULTS)
         topChrome.visibility = if (panel || navActive()) View.GONE else View.VISIBLE
         val modal = layersSheet.isShowing || moreSheet.isShowing || routePanel.isShowing
         val behind = if (panel || modal) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -684,8 +705,18 @@ class MainActivity : ComponentActivity() {
         val justDocked = dock && !resultsView.isDocked
         val top = topChrome.bottom + dp(8)
         val params = resultsScroll.layoutParams as FrameLayout.LayoutParams
-        val gravity = (if (dock) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
-        if (params.gravity != gravity || params.topMargin != top) {
+        val side = chromeRoot.width >= dp(520) && (mapView.width > mapView.height || chromeRoot.width >= dp(760))
+        resultsScroll.sidePanel = side
+        val width = if (side) searchColumnWidth(chromeRoot.width, mapView.width > mapView.height)
+            else if (dock) MATCH_PARENT else searchColumnWidth(chromeRoot.width, false)
+        val gravity = (if (dock && !side) Gravity.BOTTOM else Gravity.TOP) or
+            (if (side) Gravity.START else Gravity.CENTER_HORIZONTAL)
+        val margin = if (dock && !side) 0 else dp(12)
+        val bottomMargin = if (dock && !side) 0 else dp(8)
+        if (params.gravity != gravity || params.topMargin != top || params.width != width ||
+            params.leftMargin != margin || params.bottomMargin != bottomMargin) {
+            params.width = width
+            params.setMargins(margin, top, margin, bottomMargin)
             params.gravity = gravity
             params.topMargin = top
             resultsScroll.layoutParams = params
@@ -696,12 +727,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun resultsOnSide() = resultsScroll.visibility == View.VISIBLE && resultsScroll.sidePanel
+
+    private fun reserveResultsColumn(insets: android.graphics.Rect) {
+        if (!resultsOnSide()) return
+        val occupied = resultsScroll.width + dp(12)
+        if (chromeRoot.layoutDirection == View.LAYOUT_DIRECTION_RTL) insets.right += occupied
+        else insets.left += occupied
+    }
+
     private fun topResultsOcclusion(): Int =
-        if (resultsScroll.visibility == View.VISIBLE && !resultsView.isDocked) resultsScroll.bottom else 0
+        if (resultsScroll.visibility == View.VISIBLE && !resultsView.isDocked && !resultsOnSide()) resultsScroll.bottom else 0
 
     private fun bottomResultsOcclusion(): Int =
-        if (resultsScroll.visibility == View.VISIBLE && resultsView.isDocked)
-            resultsScroll.height + dp(8) else 0
+        if (resultsScroll.visibility == View.VISIBLE && resultsView.isDocked && !resultsOnSide())
+            resultsScroll.height else 0
 
     /** Google-Maps-style chip categories, mapped to the category ids stored
      * in israel_directory.db (data-2026-12). */
@@ -976,7 +1016,8 @@ class MainActivity : ComponentActivity() {
         // The floating action sits below the chips and above a small portion
         // of the map. It does not make that entire horizontal strip invisible.
         val lastBar = if (chips.view.visibility == View.VISIBLE) chips.view else searchBox.parent as View
-        top += topChrome.top + lastBar.bottom
+        if (resultsOnSide()) reserveResultsColumn(this)
+        else top += topChrome.top + lastBar.bottom
         if (bottomBar.view.visibility == View.VISIBLE) bottom += bottomBar.view.height
         bottom += bottomResultsOcclusion()
     }
@@ -1004,7 +1045,8 @@ class MainActivity : ComponentActivity() {
         if (!::mapController.isInitialized || !::topChrome.isInitialized || !::bottomBar.isInitialized ||
             !::resultsView.isInitialized) return
         val edge = mapBaseInsets()
-        val top = maxOf(if (topChrome.visibility == View.VISIBLE) topChrome.bottom else 0,
+        reserveResultsColumn(edge)
+        val top = maxOf(if (topChrome.visibility == View.VISIBLE && !resultsOnSide()) topChrome.bottom else 0,
             topResultsOcclusion())
         val side = placeCardOnSide()
         if (placeCard.layoutInHost(chromeRoot.width, top, side)) updateFabOffset()
@@ -1049,16 +1091,18 @@ class MainActivity : ComponentActivity() {
         chromeRoot.doOnPreDraw {
             if (frameId != resultFrameId || isFinishing || isDestroyed) return@doOnPreDraw
             val edge = mapBaseInsets()
+            reserveResultsColumn(edge)
             val side = dp(32)
-            val top = edge.top + maxOf(topResultsOcclusion() + dp(8), topChrome.bottom + dp(12))
-            val bottom = edge.bottom + dp(16) + maxOf(bottomResultsOcclusion(),
+            val top = edge.top + if (resultsOnSide()) dp(24) else maxOf(topResultsOcclusion() + dp(8), topChrome.bottom + dp(24))
+            val bottom = edge.bottom + dp(32) + maxOf(bottomResultsOcclusion(),
                 if (bottomBar.view.visibility == View.VISIBLE) bottomBar.view.height else 0)
             if (mapView.width <= edge.left + edge.right + side * 2 ||
                 mapView.height <= top + bottom + dp(48)) return@doOnPreDraw
             when (val target = io.github.jcool_j.pocketil.map.ResultPins.targetFor(places)) {
                 null -> Unit
                 is io.github.jcool_j.pocketil.map.ResultPins.Target.Center ->
-                    mapController.centerOn(target.point, target.zoom, animate = true)
+                    mapController.centerInViewport(target.point, target.zoom,
+                        android.graphics.Rect(edge.left + side, top, edge.right + side, bottom))
                 is io.github.jcool_j.pocketil.map.ResultPins.Target.Box ->
                     mapController.frameBounds(target.bounds, edge.left + side, top, edge.right + side, bottom)
             }

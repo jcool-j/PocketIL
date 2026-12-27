@@ -39,12 +39,13 @@ internal class MapSearchBar(
         setPaddingRelative(0, context.dp(4), context.dp(4), context.dp(4))
         minimumHeight = context.dp(52)
     }
+    private var searchActive = false
     private val leading = ImageButton(context).apply {
         scaleType = ImageView.ScaleType.CENTER
         setColorFilter(context.palette.textPrimary)
         background = context.ripple()
         setOnClickListener {
-            if (input.hasFocus()) dismiss()
+            if (searchActive) dismiss()
             else if (input.requestFocus()) {
                 context.getSystemService(InputMethodManager::class.java)
                     ?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
@@ -74,11 +75,12 @@ internal class MapSearchBar(
         addView(leading, LayoutParams(size, size))
         addView(input, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         addView(offline, LayoutParams(size, size))
-        input.doAfterTextChanged { updateShortcut(input.hasFocus()) }
+        input.doAfterTextChanged { updateShortcut(searchActive) }
         setEditing(false)
     }
 
     fun setEditing(editing: Boolean) {
+        searchActive = editing
         leading.setImageResource(if (editing) R.drawable.ic_arrow_back_24 else R.drawable.ic_search_24)
         leading.contentDescription = if (editing) "חזרה למפה" else null
         leading.isFocusable = editing
