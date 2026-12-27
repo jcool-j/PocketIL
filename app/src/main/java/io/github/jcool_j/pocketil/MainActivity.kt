@@ -125,7 +125,8 @@ class MainActivity : ComponentActivity() {
     private var navRerouting = false
     private var navLastReroute = 0L
     private var isImeVisible = false
-    private var pendingMarker: Place? = null
+    private class PendingMarker(val place: Place, val focus: Boolean)
+    private var pendingMarker: PendingMarker? = null
     private var returnToList: (() -> Unit)? = null
     private var offlineDataMissing = false
     private lateinit var settings: SettingsPanel
@@ -411,12 +412,14 @@ class MainActivity : ComponentActivity() {
         resultsView.onPlaceSelected = { place -> openSearchResult(place, focus = true) }
         searchController = SearchController(lifecycleScope, directory,
             refPoint = { mapController.refPoint() }, resultsView = resultsView)
-        placeCard.onFocusPlace = { pl ->
-            mapController.centerOn(LatLng(pl.lat, pl.lon), 16.0, animate = true)
+        placeCard.onFocusPlace = { place ->
+            pendingMarker = PendingMarker(place, focus = true)
+            revealPendingMarker()
         }
         placeCard.onShown = {
             pendingMarker = null
             if (returnToList == null) searchController.dismiss()
+            mapController.selectMarker(placeCard.shownBusiness)
             chips.view.visibility = View.GONE
             screenState.enter(ScreenState.Layer.PLACE)
             updateChrome()
@@ -425,6 +428,7 @@ class MainActivity : ComponentActivity() {
         placeCard.onDismissed = {
             pendingMarker = null
             val restore = returnToList
+            if (restore != null) mapController.selectMarker(null)
             returnToList = null
             if (screenState.top == ScreenState.Layer.PLACE) {
                 screenState.exit(ScreenState.Layer.PLACE)
@@ -461,7 +465,7 @@ class MainActivity : ComponentActivity() {
                 returnToList = null
                 placeCard.showPlace(place, focus = false)
             }
-            pendingMarker = placeCard.shownBusiness
+            pendingMarker = placeCard.shownBusiness?.let { PendingMarker(it, focus = false) }
             revealPendingMarker()
         }
         mapController.onPointSelected = { point ->
@@ -489,6 +493,7 @@ class MainActivity : ComponentActivity() {
             mapController.showResultPins(places)
         }
         resultsView.onVisibilityChanged = { visible ->
+            if (visible && resultsView.content != ResultsListView.Content.GENERIC) mapController.selectMarker(null)
             returnToList = null
             if (visible && resultsView.content != ResultsListView.Content.GENERIC) placeCard.hide()
             ++resultFrameId
@@ -603,6 +608,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun discardPlaceOrigin() {
+        if (returnToList != null) mapController.selectMarker(null)
         returnToList = null
         searchController.dismiss()
         placeCard.hide()
@@ -653,13 +659,15 @@ class MainActivity : ComponentActivity() {
     // Closing the IME is asynchronous. The first frame with a place card can
     // still have keyboard-sized insets, making a visible marker appear covered.
     private fun revealPendingMarker() {
-        val place = pendingMarker ?: return
+        val request = pendingMarker ?: return
         if (isImeVisible) return
         chromeRoot.doOnPreDraw {
-            if (pendingMarker !== place || isImeVisible) return@doOnPreDraw
+            if (pendingMarker !== request || isImeVisible) return@doOnPreDraw
             pendingMarker = null
+            val place = request.place
             if (placeCard.shownBusiness === place && placeCard.card.isShown) {
-                mapController.revealMarker(LatLng(place.lat, place.lon))
+                updateMapChrome()
+                mapController.revealMarker(LatLng(place.lat, place.lon), request.focus)
             }
         }
     }
@@ -683,7 +691,6 @@ class MainActivity : ComponentActivity() {
         }
         bottomBar.view.visibility =
             if (tabLayer && !isImeVisible && !modal && !navActive()) View.VISIBLE else View.GONE
-        systemBars.setSurfaces(panel, bottomBar.view.visibility == View.VISIBLE)
         when (screenState.top) {
             ScreenState.Layer.MAP -> bottomBar.setSelected(BottomNavBar.Tab.EXPLORE)
             ScreenState.Layer.SETTINGS -> bottomBar.setSelected(BottomNavBar.Tab.SETTINGS)
@@ -1049,6 +1056,9 @@ class MainActivity : ComponentActivity() {
         val top = maxOf(if (topChrome.visibility == View.VISIBLE && !resultsOnSide()) topChrome.bottom else 0,
             topResultsOcclusion())
         val side = placeCardOnSide()
+        val panel = screenState.top == ScreenState.Layer.SAVED || screenState.top == ScreenState.Layer.SETTINGS
+        systemBars.setSurfaces(panel, bottomBar.view.visibility == View.VISIBLE,
+            dockedSheet = placeCard.card.visibility == View.VISIBLE && !side)
         if (placeCard.layoutInHost(chromeRoot.width, top, side)) updateFabOffset()
         var bottom = if (bottomBar.view.visibility == View.VISIBLE) bottomBar.view.height else 0
         bottom = maxOf(bottom, bottomResultsOcclusion())

@@ -166,13 +166,13 @@ class MarkerManager(private val night: Boolean = false) {
         if (style.getSource(SRC_RESULTS) == null) {
             style.addSource(GeoJsonSource(SRC_RESULTS,
                 FeatureCollection.fromFeatures(emptyArray())))
-            style.addLayer(CircleLayer(LAYER_RESULTS, SRC_RESULTS)
+            val circles = CircleLayer(LAYER_RESULTS, SRC_RESULTS)
                 .withProperties(
                     circleColor(RESULT_COLOR),
                     circleStrokeColor("#ffffff"),
                     circleStrokeWidth(2.5f),
-                    circleRadius(9f)))
-            style.addLayer(SymbolLayer(LAYER_RESULT_LABEL, SRC_RESULTS)
+                    circleRadius(9f))
+            val labels = SymbolLayer(LAYER_RESULT_LABEL, SRC_RESULTS)
                 .withProperties(
                     textField("{$PROP_NAME}"),
                     textFont(arrayOf("NotoSans-Bold")),
@@ -181,7 +181,13 @@ class MarkerManager(private val night: Boolean = false) {
                     textColor(if (night) "#ffb7aa" else RESULT_LABEL_COLOR),
                     textHaloColor(if (night) "#17232c" else "#ffffff"),
                     textHaloWidth(1.5f),
-                    textOffset(arrayOf(0f, 1.4f))))
+                    textOffset(arrayOf(0f, 1.4f)))
+            // A selected row can share its coordinates with a result circle.
+            // Keep the larger highlighted marker above both result layers.
+            for (layer in listOf(circles, labels)) {
+                if (style.getLayer(LAYER_SELECTED) != null) style.addLayerBelow(layer, LAYER_SELECTED)
+                else style.addLayer(layer)
+            }
         }
     }
 
@@ -267,7 +273,9 @@ class MarkerManager(private val night: Boolean = false) {
                     circleColor(SELECTED_COLOR),
                     circleStrokeColor("#ffffff"),
                     circleStrokeWidth(3f),
-                    circleRadius(11f)))
+                    circleRadius(13f)))
+            style.addLayer(CircleLayer("biz-selected-center", SRC_SELECTED)
+                .withProperties(circleColor("#83170f"), circleRadius(5f)))
         }
     }
 

@@ -14,6 +14,7 @@ import android.widget.EditText
 import android.widget.TextView
 import androidx.core.view.descendants
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.jcool_j.pocketil.data.Place
 import io.github.jcool_j.pocketil.ui.ResultsViewport
 import org.junit.Test
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -132,6 +133,27 @@ class MapFlowTest {
         send(MotionEvent.ACTION_UP, 1, .15f, 288)
     }
 
+    private fun selectedIds(mapView: MapView): Set<Long> {
+        val frame = android.graphics.RectF(0f, 0f, mapView.width.toFloat(), mapView.height.toFloat())
+        return map.queryRenderedFeatures(frame, "biz-selected")
+            .mapNotNull { it.getNumberProperty("place_id")?.toLong() }.toSet()
+    }
+
+    private fun selectedInMap(place: Place, input: EditText, mapView: MapView): Boolean {
+        if (selectedIds(mapView) != setOf(place.id)) return false
+        val bounds = Rect()
+        if (!input.getGlobalVisibleRect(bounds)) return false
+        val top = bounds.bottom
+        val close = content.descendants.firstOrNull {
+            it.isShown && it.contentDescription == "סגירת כרטיס מקום"
+        } ?: return false
+        if (!close.getGlobalVisibleRect(bounds)) return false
+        val marker = map.projection.toScreenLocation(LatLng(place.lat, place.lon))
+        val clearance = 16 * mapView.resources.displayMetrics.density
+        return marker.x in clearance..(mapView.width - clearance) &&
+            marker.y in (top + clearance)..(bounds.top - 2 * clearance)
+    }
+
     /** Reopen the exact map, query and scrolled list after choosing a later
      * result. The eight businesses all have the same city in the test DB. */
     private fun checkSearchRoundTrip(
@@ -142,13 +164,13 @@ class MapFlowTest {
         val rows = sheet.getChildAt(1) as android.widget.ScrollView
         val log = File(driver.targetContext.filesDir, "search-state.tsv")
         log.writeText("state\tquery\tstage\theight\tscrollY\tzoom\trows\tdensity\tpadding\tpin_ids\n")
-        fun businesses() = sheet.descendants.filter { it.tag is io.github.jcool_j.pocketil.data.Place }.toList()
+        fun businesses() = sheet.descendants.filter { it.tag is Place }.toList()
         fun pinIds(): Set<Long> {
             val frame = android.graphics.RectF(0f, 0f, mapView.width.toFloat(), mapView.height.toFloat())
             return map.queryRenderedFeatures(frame, "result-pins")
                 .mapNotNull { it.getNumberProperty("place_id")?.toLong() }.toSortedSet()
         }
-        fun samePins() = pinIds() == businesses().map { (it.tag as io.github.jcool_j.pocketil.data.Place).id }.toSet()
+        fun samePins() = pinIds() == businesses().map { (it.tag as Place).id }.toSet()
         fun record(state: String) {
             var line = ""
             driver.runOnMainSync {
@@ -190,6 +212,36 @@ class MapFlowTest {
             check(input.getGlobalVisibleRect(bounds))
             mapY = (bounds.bottom + sheetTop) / 2f
         }
+        // Use the same rendered geometry the user touches. Select an interior
+        // pin, away from the toolbar, map controls and sheet.
+        await("all eight result pins rendered") { samePins() }
+        lateinit var pinned: Place
+        lateinit var tap: PointF
+        lateinit var beforePin: LatLng
+        driver.runOnMainSync {
+            beforePin = checkNotNull(map.cameraPosition.target)
+            val candidate = businesses().map {
+                val row = it.tag as Place
+                row to map.projection.toScreenLocation(LatLng(row.lat, row.lon))
+            }.filter { (_, p) -> p.x in (mapView.width * .25f)..(mapView.width * .75f) }
+                .minBy { (_, p) -> abs(p.y - mapY) }
+            pinned = candidate.first
+            tap = candidate.second
+        }
+        touch(mapView, point = tap)
+        await("tapped pin opens its own business without zooming") {
+            !sheet.isShown && abs(map.cameraPosition.zoom - zoom) < .01 &&
+                selectedInMap(pinned, input, mapView) && content.descendants.filterIsInstance<TextView>()
+                    .any { it.isShown && it.text.toString() == pinned.name }
+        }
+        capture("pin_card")
+        back()
+        await("Back from a map result preserves the dock and removes the highlight") {
+            sheet.isShown && sheet.docked && input.text.toString() == query && samePins() &&
+                selectedIds(mapView).isEmpty() && abs(map.cameraPosition.zoom - zoom) < .01 &&
+                beforePin.distanceTo(checkNotNull(map.cameraPosition.target)) < 2.0
+        }
+        record("pin_return")
         pinchToWiderArea(mapView, mapY)
         await("two-finger zoom changed") { map.cameraPosition.zoom < zoom - .2 }
         await("search this area after pinch") { areaAction() != null }
@@ -217,7 +269,7 @@ class MapFlowTest {
         val filter = sheet.descendants.filterIsInstance<TextView>().first { it.isShown && it.text.toString() == "עם טלפון" }
         touch(filter)
         await("local phone filter") { businesses().size in 1 until count && businesses().all {
-            !(it.tag as io.github.jcool_j.pocketil.data.Place).phone.isNullOrBlank()
+            !(it.tag as Place).phone.isNullOrBlank()
         } }
         await("phone filter changes the pins as well as the rows") { samePins() }
         record("filtered")
@@ -245,7 +297,7 @@ class MapFlowTest {
                 v.getGlobalVisibleRect(bounds) && bounds.height() == v.height
             }
         }
-        val place = later.tag as io.github.jcool_j.pocketil.data.Place
+        val place = later.tag as Place
         record("before_open")
         capture("scrolled")
         touch(later)
@@ -253,6 +305,9 @@ class MapFlowTest {
             !sheet.isShown && content.descendants.filterIsInstance<TextView>().any {
                 it.isShown && it.text.toString() == place.name
             }
+        }
+        await("scrolled selection above the card") {
+            abs(map.cameraPosition.zoom - 16.0) < .01 && selectedInMap(place, input, mapView)
         }
         capture("later_place")
         back()
@@ -263,7 +318,7 @@ class MapFlowTest {
                 abs(camera.zoom - map.cameraPosition.zoom) < .01 &&
                 checkNotNull(camera.target).distanceTo(checkNotNull(map.cameraPosition.target)) < 2.0
         }
-        await("Back restores the pin set") { samePins() }
+        await("Back restores the pin set") { samePins() && selectedIds(mapView).isEmpty() }
         capture("restored")
         record("restored")
         driver.runOnMainSync { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
@@ -520,6 +575,11 @@ class MapFlowTest {
         await("landscape location alongside card") {
             visibleControls() && locate.x + locate.width < mapView.width / 2f
         }
+        await("external directions inside the wide card") { root.descendants.any {
+            val rect = Rect()
+            it.isShown && it.contentDescription == "פתיחת היעד באפליקציית ניווט חיצונית" &&
+                it.getGlobalVisibleRect(rect) && rect.width() == it.width && rect.height() == it.height
+        } }
         capture("landscape")
         await("map credits outside side card") {
             val info = Rect()

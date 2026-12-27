@@ -202,18 +202,26 @@ class MapController(
         }
     }
 
-    /** A direct tap must never inherit the search result zoom. Move just the
-     * covered axis, with clearance for the pin once it enters the visible map. */
-    internal fun revealMarker(point: LatLng) {
+    internal fun selectMarker(place: Place?) {
+        val m = map ?: return
+        if (place == null) markerManager.clearSelection(m) else markerManager.select(m, place)
+    }
+
+    /** The card and keyboard have settled. Center list selections in the
+     * exposed map. A direct tap keeps its zoom and only clears covered edges. */
+    internal fun revealMarker(point: LatLng, focus: Boolean) {
         val m = map ?: return
         val (left, top, right, bottom) = chromeInsets ?: return
+        if (focus) {
+            centerInViewport(point, 16.0, Rect(left, top, right, bottom))
+            return
+        }
         val xMax = mapView.width - right
         val yMax = mapView.height - bottom
         if (xMax <= left || yMax <= top) return
         val pin = m.projection.toScreenLocation(point)
         fun overflow(value: Float, low: Int, high: Int): Float {
-            if (value >= low && value <= high) return 0f
-            val clearance = minOf(context.dp(24), (high - low) / 2)
+            val clearance = minOf(context.dp(16), (high - low) / 2)
             return value - value.coerceIn((low + clearance).toFloat(), (high - clearance).toFloat())
         }
         val dx = overflow(pin.x, left, xMax)
@@ -456,7 +464,6 @@ class MapController(
             }
             if (!isActive) return@launch
             if (nearest != null && nearest.distanceMeters <= 60.0) {
-                map?.let { markerManager.select(it, nearest) }
                 onPlaceSelected?.invoke(nearest)
                 return@launch
             }

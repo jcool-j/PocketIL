@@ -154,7 +154,7 @@ if [[ -f "$in/map-test.apk" ]]; then
     fi
     for screen in home layers search results collapsed business details location_before location_after \
         initial map landscape home_wide credits saved settings offline saved_place saved_card route guidance \
-        history hebrew query_docked pan area expanded filtered scrolled later_place restored results_wide \
+        history hebrew query_docked pin_card pan area expanded filtered scrolled later_place restored results_wide \
         compact compact_wide compact_layers timeout; do
         if adb shell "run-as $pkg test -s files/$screen.png"; then
             adb exec-out run-as "$pkg" cat "files/$screen.png" > "$out/$screen.png"
