@@ -14,8 +14,6 @@ internal fun Context.buildDownloadPrompt(fonts: Fonts, confirm: () -> Unit, opti
     orientation = LinearLayout.VERTICAL
     layoutDirection = View.LAYOUT_DIRECTION_RTL
     setPadding(dp(16), dp(14), dp(16), dp(12))
-    background = rounded(palette.surface, 28f)
-    elevation = dp(6).toFloat()
     addView(TextView(context).apply {
         text = "ברוכים הבאים ל-PocketIL"
         textSize = 17f; typeface = fonts.bold; setTextColor(palette.textPrimary)
@@ -23,7 +21,7 @@ internal fun Context.buildDownloadPrompt(fonts: Fonts, confirm: () -> Unit, opti
         ViewCompat.setAccessibilityHeading(this, true)
     })
     addView(TextView(context).apply {
-        text = "לשימוש באפליקציה צריך להוריד פעם אחת את קבצי הנתונים (עסקים, מפה וניווט), או לייבא אותם מהמכשיר. שום דבר לא יורד לפני שתאשרו."
+        text = "כדי לחפש ולנווט בלי אינטרנט, הורידו חבילת נתונים או ייבאו קובץ מהמכשיר. ההורדה תתחיל רק לאחר אישור."
         textSize = 14f; typeface = fonts.regular; setTextColor(palette.textSecondary)
         textDirection = View.TEXT_DIRECTION_RTL
         setPadding(0, dp(4), 0, 0)

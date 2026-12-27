@@ -13,6 +13,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.doOnPreDraw
@@ -89,7 +90,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var resultsScroll: ResultsViewport
     private lateinit var resultsList: LinearLayout
     private lateinit var centerProgress: ProgressBar
-    private lateinit var downloadPromptCard: LinearLayout
+    private lateinit var downloadPromptCard: ScrollView
     private lateinit var mapControls: MapControls
     private lateinit var chips: CategoryChipsView
     private lateinit var bottomBar: BottomNavBar
@@ -314,11 +315,20 @@ class MainActivity : ComponentActivity() {
         })
 
         // ---- First-run card: data missing (NO auto-download - user chooses)
-        downloadPromptCard = this.buildDownloadPrompt(fonts, ::confirmFirstRunDownload, ::openOfflineData)
+        val prompt = buildDownloadPrompt(fonts, ::confirmFirstRunDownload, ::openOfflineData)
+        downloadPromptCard = ScrollView(this).apply {
+            background = rounded(palette.surface, 24f)
+            clipToOutline = true
+            elevation = dp(6).toFloat()
+            addView(prompt, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
         downloadPromptCard.visibility = View.GONE
-        downloadPromptCard.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateFabOffset() }
+        downloadPromptCard.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            updateFabOffset()
+            updateMapChrome()
+        }
         root.addView(downloadPromptCard, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply {
-            setMargins(dp(12), 0, dp(12), dp(82))
+            setMargins(dp(12), dp(72), dp(12), dp(82))
         })
 
         appUpdater = AppUpdater(this, appInstallPermission::launch) {
@@ -327,7 +337,7 @@ class MainActivity : ComponentActivity() {
         }
         // ---- Settings panel (full screen, own "tab" for data downloads)
         settings = SettingsPanel(this, fonts, screenState,
-            statusText = { dataManager.statusText() },
+            installedFiles = { dataManager.installedFiles() },
             onDownload = { dataManager.startDownload() },
             onImportPack = { importPackLauncher.launch(arrayOf("*/*")) },
             onCheckDataUpdate = {

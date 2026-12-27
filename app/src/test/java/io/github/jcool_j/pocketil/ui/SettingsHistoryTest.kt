@@ -10,6 +10,7 @@ import android.widget.FrameLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import io.github.jcool_j.pocketil.data.AppUpdateState
+import io.github.jcool_j.pocketil.data.OfflineFiles
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Test
@@ -28,7 +29,7 @@ class SettingsHistoryTest {
             val context = controller.get()
             var cleared = 0
             val panel = SettingsPanel(context, Fonts(context.assets), ScreenState(),
-                statusText = { "מוכן" },
+                installedFiles = { OfflineFiles() },
                 onDownload = {}, onImportPack = {}, onDelete = {},
                 onClearSearchHistory = { cleared++ })
             val view = panel.buildView()
@@ -65,7 +66,7 @@ class SettingsHistoryTest {
             val context = controller.get()
             var updates = 0
             var state = AppUpdateState()
-            val panel = SettingsPanel(context, Fonts(context.assets), ScreenState(), { "מוכן" },
+            val panel = SettingsPanel(context, Fonts(context.assets), ScreenState(), { OfflineFiles() },
                 {}, {}, {}, onCheckAppUpdate = { updates++ }, appUpdateState = { state })
             val view = panel.buildView()
             context.setContentView(view)
@@ -78,10 +79,16 @@ class SettingsHistoryTest {
             assertEquals(View.GONE, bar.visibility)
             row.performClick()
             assertEquals(1, updates)
+            state = AppUpdateState("בודק עדכון…", busy = true)
+            panel.refreshMain()
+            assertTrue(bar.isIndeterminate)
+            assertEquals(View.VISIBLE, bar.visibility)
+            assertFalse(row.isEnabled)
             state = AppUpdateState("מוריד עדכון", "51%", busy = true, progress = 51)
             panel.refreshMain()
             assertFalse(row.isEnabled)
             assertEquals(View.VISIBLE, bar.visibility)
+            assertFalse(bar.isIndeterminate)
             assertEquals(51, bar.progress)
             state = AppUpdateState("התקנת העדכון", waiting = true)
             panel.refreshMain()

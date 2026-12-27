@@ -20,6 +20,7 @@ import android.widget.Toast
 import androidx.core.view.ViewCompat
 import io.github.jcool_j.pocketil.R
 import io.github.jcool_j.pocketil.data.AppUpdateState
+import io.github.jcool_j.pocketil.data.OfflineFiles
 import java.text.NumberFormat
 
 /** Settings and offline data. Data work remains owned by the host. */
@@ -27,7 +28,7 @@ class SettingsPanel(
     private val context: Context,
     private val fonts: Fonts,
     private val screenState: ScreenState,
-    private val statusText: () -> String,
+    private val installedFiles: () -> OfflineFiles,
     private val onDownload: () -> Unit,
     private val onImportPack: () -> Unit,
     private val onDelete: () -> Unit,
@@ -47,7 +48,7 @@ class SettingsPanel(
     private lateinit var titleView: TextView
     private var page: Page = Page.MAIN
     private var mainScrollY = 0
-    private var statusView: TextView? = null
+    private var renderFiles: ((OfflineFiles) -> Unit)? = null
     private var updateRow: UpdateRow? = null
     private var appUpdateRow: AppUpdateRow? = null
     private var transferView: TransferView? = null
@@ -116,7 +117,7 @@ class SettingsPanel(
     }
 
     fun refreshStatus() {
-        statusView?.text = statusText().split('·').joinToString("\n") { it.trim() }
+        renderFiles?.invoke(installedFiles())
     }
 
     /** Safe before build or while the panel is closed or on another subpage. */
@@ -159,7 +160,7 @@ class SettingsPanel(
         titleView.text = next.title
         ViewCompat.setAccessibilityPaneTitle(panel, next.title)
         content.removeAllViews()
-        statusView = null
+        renderFiles = null
         updateRow = null
         appUpdateRow = null
         transferView = null
@@ -195,8 +196,17 @@ class SettingsPanel(
 
     private fun showMain() {
         val offline = settingsGroup("שימוש ללא אינטרנט")
-        offline.addView(settingsRow(R.drawable.ic_download_24, "מפות ונתוני אופליין",
-            "מצב ההתקנה, הורדה, ייבוא ועדכון נתונים", subpage = true) { show(Page.OFFLINE) })
+        val local = createRow(R.drawable.ic_layers_24, "מפות ונתוני אופליין", "",
+            context.palette.textPrimary, true) { show(Page.OFFLINE) }
+        offline.addView(local.row)
+        renderFiles = { files ->
+            local.subtitle.text = when (files.count) {
+                0 -> "אין קבצים במכשיר · הורדה או ייבוא"
+                3 -> "מפה, עסקים וניווט במכשיר · ניהול ועדכון"
+                else -> "${files.count} מתוך 3 רכיבים במכשיר · ניהול הנתונים"
+            }
+        }
+        refreshStatus()
 
         val app = settingsGroup("אפליקציה")
         val fallback = "גרסה מותקנת: ${versionName()}"
@@ -208,6 +218,7 @@ class SettingsPanel(
             max = 100
             contentDescription = "התקדמות הורדת העדכון"
             progressTintList = ColorStateList.valueOf(context.palette.accent)
+            indeterminateTintList = progressTintList
         }
         app.addView(progress, LinearLayout.LayoutParams(MATCH_PARENT, context.dp(12)).apply {
             setMargins(context.dp(16), 0, context.dp(16), context.dp(10))
@@ -244,11 +255,33 @@ class SettingsPanel(
             typeface = fonts.bold
             ViewCompat.setAccessibilityHeading(this, true)
         })
-        statusView = context.panelText(fonts, "", 14f, context.palette.textSecondary).apply {
-            setPadding(0, context.dp(4), 0, 0)
-            setLineSpacing(context.dp(3).toFloat(), 1f)
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-            card.addView(this)
+        fun component(icon: Int): TextView {
+            val row = LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, context.dp(6), 0, context.dp(2))
+                addView(context.iconView(icon, context.palette.accent, 20).apply {
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                })
+            }
+            val description = context.panelText(fonts, "", 14f, context.palette.textPrimary)
+            row.addView(description, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = context.dp(10) })
+            card.addView(row)
+            return description
+        }
+        val map = component(R.drawable.ic_layers_24)
+        val directory = component(R.drawable.ic_search_24)
+        val routing = component(R.drawable.ic_route_24)
+        val version = context.panelText(fonts, "", 13f, context.palette.textSecondary).apply {
+            setPadding(0, context.dp(8), 0, 0)
+        }
+        card.addView(version)
+        card.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        renderFiles = { files ->
+            map.text = "מפה · " + (files.mapBytes?.let { "במכשיר, ${fileSize(it)}" } ?: "חסרה")
+            directory.text = "מאגר עסקים · " + (files.directoryBytes?.let { "במכשיר, ${fileSize(it)}" } ?: "חסר")
+            routing.text = if (files.routingPresent) "נתוני ניווט · במכשיר" else "נתוני ניווט · חסרים"
+            version.visibility = if (files.version != null && files.count > 0) View.VISIBLE else View.GONE
+            version.text = files.version?.let { "גרסת נתונים · ${BidiFormatter.getInstance(true).unicodeWrap(it)}" }.orEmpty()
         }
         content.addView(card, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             marginStart = context.dp(16)
@@ -273,11 +306,11 @@ class SettingsPanel(
             addView(transferLabel)
             addView(progress, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
-        content.addView(transferContainer)
+        content.addView(transferContainer, 0)
 
-        heading("הורדה ועדכון")
+        val actions = settingsGroup("הורדה ועדכון")
         updateRow = updateCheck("בדיקת עדכון נתונים", "בדיקה בלבד, ללא הורדה",
-            dataUpdateText(), onCheckDataUpdate)
+            dataUpdateText(), onCheckDataUpdate, parent = actions)
         val downloadAction = settingsRow(R.drawable.ic_download_24, "הורדת חבילת הנתונים",
             "מפה, מאגר עסקים וניווט. נדרש חיבור לאינטרנט.", titleColor = context.palette.accent) {
             if (!transferBusy) {
@@ -285,7 +318,7 @@ class SettingsPanel(
                 onDownload()
             }
         }
-        content.addView(downloadAction)
+        actions.addView(downloadAction)
         val importAction = settingsRow(R.drawable.ic_import_24, "ייבוא חבילה מהמכשיר",
             "בחירת קובץ החבילה, ללא אינטרנט") {
             if (!transferBusy) {
@@ -293,18 +326,29 @@ class SettingsPanel(
                 onImportPack()
             }
         }
-        content.addView(importAction)
+        actions.addView(importAction)
 
-        content.addView(context.divider())
-        heading("ניהול אחסון")
+        val storage = settingsGroup("ניהול אחסון")
         val deleteAction = settingsRow(R.drawable.ic_delete_24, "מחיקת הנתונים מהמכשיר",
             "מסירה את חבילת האופליין. מקומות שמורים לא יימחקו.", titleColor = context.palette.destructive) {
             confirmDelete()
         }
-        content.addView(deleteAction)
+        storage.addView(deleteAction)
         transferView = TransferView(downloadAction, importAction, deleteAction,
             transferContainer, transferLabel, progress)
         renderTransfer()
+    }
+
+    private fun fileSize(bytes: Long): String {
+        val (divisor, unit) = when {
+            bytes >= (1L shl 30) -> (1L shl 30) to "ג״ב"
+            bytes >= (1L shl 20) -> (1L shl 20) to "מ״ב"
+            bytes >= 1024 -> 1024L to "ק״ב"
+            else -> 1L to "בתים"
+        }
+        val number = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }
+            .format(bytes.toDouble() / divisor)
+        return "${BidiFormatter.getInstance(true).unicodeWrap(number)} $unit"
     }
 
     private val transferBusy: Boolean get() = download != null || importing
@@ -328,7 +372,12 @@ class SettingsPanel(
                 "בהורדה: ${operation.label} ($isolatedPct)"
             }
         }
+        val firstFeedback = label != null && (ui.container.visibility != View.VISIBLE ||
+            (!busy && ui.label.text.toString() != label))
         ui.container.visibility = if (label == null) View.GONE else View.VISIBLE
+        if (firstFeedback && isOpen) scroll.post {
+            if (transferView === ui && ui.container.isShown) scroll.scrollTo(0, 0)
+        }
         ui.progress.visibility = if (busy) View.VISIBLE else View.GONE
         ui.label.setTextColor(if (busy) context.palette.textPrimary else context.palette.destructive)
         // TalkBack should announce phase/error changes, not every incoming percentage.
@@ -388,6 +437,7 @@ class SettingsPanel(
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 })
             }
+            isFocusable = true
             setOnClickListener { onTap() }
         }
         return Row(row, titleView, subtitleView)
@@ -424,14 +474,22 @@ class SettingsPanel(
     ) {
         fun show(state: AppUpdateState) {
             row.isEnabled = !state.busy
-            title.text = state.title
+            if (title.text != state.title) title.text = state.title
+            val colors = row.context.palette
+            title.setTextColor(when {
+                state.error -> colors.destructive
+                state.waiting -> colors.accent
+                else -> colors.textPrimary
+            })
+            title.paint.isFakeBoldText = state.waiting
             subtitle.text = state.message ?: fallback
             // Announce state changes, not every single percentage tick.
             subtitle.accessibilityLiveRegion = if (state.progress == null)
                 View.ACCESSIBILITY_LIVE_REGION_POLITE else View.ACCESSIBILITY_LIVE_REGION_NONE
             subtitle.setTextColor(if (state.error) row.context.palette.destructive else row.context.palette.textSecondary)
-            bar.visibility = if (state.progress == null) View.GONE else View.VISIBLE
-            bar.progress = state.progress ?: 0
+            bar.visibility = if (state.progress != null || state.busy) View.VISIBLE else View.GONE
+            bar.isIndeterminate = state.busy && state.progress == null
+            if (!bar.isIndeterminate) bar.progress = state.progress?.coerceIn(0, 100) ?: 0
         }
     }
 
