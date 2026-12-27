@@ -124,8 +124,8 @@ class ResultsListView(
     }
 
     internal fun showOnMap(header: String, places: List<Place>, categoryLabel: String? = null,
-                           query: String = "", onPlace: ((Place) -> Unit)? = null) {
-        showPlaces(header, places, Content.ON_MAP, categoryLabel, query, onPlace)
+                           query: String = "", fromAreaCenter: Boolean = false, onPlace: ((Place) -> Unit)? = null) {
+        showPlaces(header, places, Content.ON_MAP, categoryLabel, query, onPlace, fromAreaCenter)
     }
 
     fun showHistory(entries: List<String>) {
@@ -215,7 +215,7 @@ class ResultsListView(
 
     private fun showPlaces(
         header: String?, places: List<Place>, tag: Content, categoryLabel: String? = null,
-        query: String = "", onSelected: ((Place) -> Unit)? = null,
+        query: String = "", onSelected: ((Place) -> Unit)? = null, fromAreaCenter: Boolean = false,
     ) {
         if (places.isEmpty()) { hide(); return }
         begin(tag, categoryLabel)
@@ -225,14 +225,18 @@ class ResultsListView(
             expandedInfo.clear()
             list.removeAllViews()
             val count = if (matches.size == 1) "תוצאה אחת" else "${matches.size} תוצאות"
-            title = if (header == null) count else "$header · $count"
+            title = when {
+                fromAreaCenter && categoryLabel == null -> "$count באזור המוצג"
+                header == null -> count
+                else -> "$header · $count"
+            }
             if (header != null && tag == Content.GENERIC) list.addView(headerView(header))
             scroll.heading.text = title
             scroll.syncHeading()
             if (matches.isEmpty()) list.addView(headerView("אין תוצאות עם הסינון שנבחר. אפשר להסיר מסנן."))
             matches.forEachIndexed { i, place ->
                 if (i > 0) list.addView(rowDivider())
-                list.addView(placeRow(place, emphasize) { (onSelected ?: onPlaceSelected)?.invoke(place) })
+                list.addView(placeRow(place, emphasize, fromAreaCenter) { (onSelected ?: onPlaceSelected)?.invoke(place) })
             }
         }
         if (tag != Content.GENERIC && places.size > 1) {
@@ -291,12 +295,15 @@ class ResultsListView(
         }
     }
 
-    private fun placeRow(place: Place, emphasize: (String) -> CharSequence, onClick: () -> Unit): View {
+    private fun placeRow(place: Place, emphasize: (String) -> CharSequence,
+                         fromAreaCenter: Boolean = false, onClick: () -> Unit): View {
         val details = PlaceDetails(place)
         val category = details.category
         val address = listOfNotNull(place.street, place.city).map { it.trim() }.filter { it.isNotEmpty() }
             .distinct().joinToString(", ") { bidi.unicodeWrap(it) }
-        val distance = place.distanceMeters.takeIf { it.isFinite() && it >= 0 }?.let(::distanceText)
+        val distance = place.distanceMeters.takeIf { it.isFinite() && it >= 0 }?.let {
+            if (fromAreaCenter) "${distanceText(it)} ממרכז האזור" else distanceText(it)
+        }
         return LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL

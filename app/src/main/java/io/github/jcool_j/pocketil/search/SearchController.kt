@@ -272,7 +272,7 @@ class SearchController internal constructor(
                     val text = (request.filter as? Request.Text)?.query.orEmpty()
                     if (places.isEmpty()) resultsView.showEmptyArea(categoryLabel)
                     else resultsView.showOnMap(categoryLabel?.let { "$it באזור המוצג" } ?: "תוצאות באזור המוצג",
-                        places, categoryLabel, text)
+                        places, categoryLabel, text, fromAreaCenter = true)
                 }
                 is Request.Text -> when {
                     addresses.isNotEmpty() -> resultsView.showAddressChoices(addresses, places, request.query,

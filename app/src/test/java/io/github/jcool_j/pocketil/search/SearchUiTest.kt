@@ -11,6 +11,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.view.descendants
 import androidx.test.core.app.ApplicationProvider
 import io.github.jcool_j.pocketil.data.Place
 import io.github.jcool_j.pocketil.data.VisibleMapArea
@@ -273,10 +274,12 @@ class SearchUiTest {
         controller.onMapMoved(true)
         assertEquals(ResultsListView.Content.CATEGORY, result.content)
         assertEquals(coffee.label, result.categoryLabel)
+        assertFalse(list.descendants.filterIsInstance<TextView>().any { it.text.contains("ממרכז האזור") })
         assertTrue(controller.canSearchArea)
         controller.searchArea(bounds, center)
         assertEquals(listOf(null to coffee.dbCategories), source.areaCalls)
         assertEquals(ResultsListView.Content.ON_MAP, result.content)
+        assertTrue(list.descendants.filterIsInstance<TextView>().any { it.text.contains("ממרכז האזור") })
         assertTrue(result.keepCamera)
         assertFalse(controller.canSearchArea)
         val late = CompletableDeferred<List<Place>>()
