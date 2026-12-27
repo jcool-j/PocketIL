@@ -79,8 +79,25 @@ open_update() {
     if [[ ! -s "$out/welcome.png" ]]; then
         node 'ברוכים הבאים ל-PocketIL'
         adb exec-out screencap -p > "$out/welcome.png"
+        # Stop before confirmation. Exercise the actual alternatives with an
+        # empty files directory before the synthetic pack is staged.
+        node 'הורדת הנתונים' tap
+        node 'להוריד את נתוני המפה?'
+        adb exec-out screencap -p > "$out/download_confirmation.png"
+        node 'ביטול' tap
+        node 'ייבוא מהמכשיר ואפשרויות נוספות' tap
+        node 'מפה · חסרה'
+        adb exec-out screencap -p > "$out/missing_data.png"
+        adb shell input keyevent KEYCODE_BACK
+        node 'מפות ונתוני אופליין'
+        adb shell input keyevent KEYCODE_BACK
+        node 'ברוכים הבאים ל-PocketIL'
     fi
     node 'הגדרות' tap
+    if [[ ! -s "$out/update_ready.png" ]]; then
+        node 'התקנת העדכון'
+        adb exec-out screencap -p > "$out/update_ready.png"
+    fi
     node 'התקנת העדכון' tap
 }
 # The staged files were written while the app process was not running. A cold
