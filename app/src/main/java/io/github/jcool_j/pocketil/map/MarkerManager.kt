@@ -44,9 +44,7 @@ import org.maplibre.geojson.Point
  * coordinates. */
 class MarkerManager(private val night: Boolean = false) {
 
-    /** Category marker bitmaps, loaded by MapController from the map_marker_*
-     * drawables. When null (or empty) the points layer falls back to plain
-     * colored circles, the pre-icon look. */
+    /** Optional category artwork, layered above the geographic point. */
     var categoryIcons: CategoryIcons.CategoryIconSet? = null
 
     /** Last places shown, kept so a style reload can restore them. */
@@ -239,22 +237,26 @@ class MarkerManager(private val night: Boolean = false) {
                 }
             }
 
-            // Individual businesses: category glyph marker (colored circle
-            // fallback when no icons were loaded) + name.
+            // Icon collision and text placement are independent of whether a
+            // shop exists. Keep a small center below the 26 dp Maki artwork,
+            // sharing the same clustered source and visibility switch. An
+            // ordinary point stays smaller than a result or selected pin.
+            val unclustered = Expression.not(Expression.has("point_count"))
+            style.addLayer(CircleLayer(LAYER_POINTS, SRC_BUSINESSES)
+                .withProperties(
+                    circleColor(Expression.get(PROP_COLOR)),
+                    circleStrokeColor(if (night) "#17232c" else "#ffffff"),
+                    circleStrokeWidth(1.5f),
+                    circleRadius(Expression.interpolate(Expression.linear(), Expression.zoom(),
+                        Expression.stop(12, 3f), Expression.stop(15, 4.5f), Expression.stop(18, 7f))))
+                .withFilter(unclustered))
+
             if (categoryIcons != null) {
-                style.addLayer(SymbolLayer(LAYER_POINTS, SRC_BUSINESSES)
+                style.addLayer(SymbolLayer(LAYER_POINT_ICONS, SRC_BUSINESSES)
                     .withProperties(
                         iconImage(Expression.get(PROP_ICON)),
                         iconSize(1f))
-                    .withFilter(Expression.not(Expression.has("point_count"))))
-            } else {
-                style.addLayer(CircleLayer(LAYER_POINTS, SRC_BUSINESSES)
-                    .withProperties(
-                        circleColor(Expression.get(PROP_COLOR)),
-                        circleStrokeColor("#ffffff"),
-                        circleStrokeWidth(1.5f),
-                        circleRadius(7f))
-                    .withFilter(Expression.not(Expression.has("point_count"))))
+                    .withFilter(unclustered))
             }
 
             style.addLayer(SymbolLayer(LAYER_POINT_LABEL, SRC_BUSINESSES)
@@ -267,7 +269,7 @@ class MarkerManager(private val night: Boolean = false) {
                     textHaloColor(if (night) "#17232c" else "#ffffff"),
                     textHaloWidth(1.2f),
                     textOffset(arrayOf(0f, 1.3f)))
-                .withFilter(Expression.not(Expression.has("point_count"))))
+                .withFilter(unclustered))
         }
         if (style.getSource(SRC_SELECTED) == null) {
             style.addSource(GeoJsonSource(SRC_SELECTED,
@@ -290,6 +292,7 @@ class MarkerManager(private val night: Boolean = false) {
         private const val LAYER_CLUSTERS = "biz-clusters"
         private const val LAYER_CLUSTER_COUNT = "biz-cluster-count"
         private const val LAYER_POINTS = "biz-points"
+        private const val LAYER_POINT_ICONS = "biz-point-icons"
         private const val LAYER_POINT_LABEL = "biz-point-label"
         private const val LAYER_SELECTED = "biz-selected"
         private const val LAYER_RESULTS = "result-pins"

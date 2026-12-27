@@ -79,7 +79,7 @@ class MapFlowTest {
             driver.runOnMainSync {
                 val viewport = android.graphics.RectF(0f, 0f, content.width.toFloat(), content.height.toFloat())
                 val counts = listOf("building", "road-label-major", "road-label-minor", "biz-points",
-                    "biz-selected", "biz-point-label", "biz-clusters", "result-pin-label")
+                    "biz-selected", "biz-point-label", "biz-clusters", "result-pin-label", "biz-point-icons")
                     .map { map.queryRenderedFeatures(viewport, it).size }
                 // A populated source, a placed symbol and visible pixels are
                 // different checks. Record only counts for the fixture.
@@ -431,7 +431,7 @@ class MapFlowTest {
         await("map") { ready != null && mapView.width > 0 }
         map = checkNotNull(ready)
         if (!compact) File(driver.targetContext.filesDir, "renderer.tsv")
-            .writeText("screen\tzoom\tbuildings\tmajor_labels\tminor_labels\tmarkers\tselected\tbusiness_labels\tclusters\tresult_labels\tloaded_business_features\n")
+            .writeText("screen\tzoom\tbuildings\tmajor_labels\tminor_labels\tmarkers\tselected\tbusiness_labels\tclusters\tresult_labels\tbusiness_icons\tloaded_business_features\n")
         check(sheet.layoutDirection == View.LAYOUT_DIRECTION_RTL)
         val locate = root.descendants.first { it.contentDescription == "המיקום שלי" }
         val layers = root.descendants.first { it.contentDescription == "שכבות מפה" }
@@ -479,6 +479,14 @@ class MapFlowTest {
             abs(map.cameraPosition.zoom - 15.8) < .01 &&
                 map.queryRenderedFeatures(frame, "building").isNotEmpty()
         }
+        fun nearbyIds(): Set<Long> {
+            val frame = android.graphics.RectF(0f, 0f, mapView.width.toFloat(), mapView.height.toFloat())
+            return map.queryRenderedFeatures(frame, "biz-points").map {
+                check(!it.hasProperty("point_count")) { "A cluster was also drawn as a business" }
+                it.getNumberProperty("place_id").toLong()
+            }.toSet()
+        }
+        await("local business at the district center") { 1L in nearbyIds() }
         capture(if (compact) "compact" else "home")
         captureMapFrame(if (compact) "native_compact" else "native_home")
         touch(layers)
@@ -487,13 +495,13 @@ class MapFlowTest {
         val toggle = root.descendants.filterIsInstance<android.widget.Switch>().first { it.isShown }
         val original = toggle.isChecked
         touch(toggle)
-        await("toggle local markers") { toggle.isChecked != original }
+        await("toggle local markers") { toggle.isChecked != original && nearbyIds().isEmpty() }
         if (!compact) {
             capture("layers_off")
             captureMapFrame("native_off")
         }
         touch(toggle)
-        await("restore markers") { toggle.isChecked == original }
+        await("restore markers") { toggle.isChecked == original && 1L in nearbyIds() }
         back()
         await("layers dismissed") { visibleControls() }
         if (compact) {
@@ -632,42 +640,29 @@ class MapFlowTest {
             val center = map.projection.fromScreenLocation(PointF(mapView.width / 2f, mapView.height * .65f))
             map.easeCamera(CameraUpdateFactory.newLatLng(center), 300)
         }
-        // Some offline styles do not place a category glyph at startup.
-        // Select the fixture by touch, then require an actual rendered marker
-        // with its database ID before measuring a second, direct tap.
-        SystemClock.sleep(1000)
         await("fixture in the visible map") {
             location = map.projection.toScreenLocation(pin)
             abs(location.y - mapView.height * .35f) < 4 && abs(location.x - mapView.width / 2f) < 4
         }
-        capture("initial")
-        captureMapFrame("native_initial")
         fun rendered(): Boolean {
             location = map.projection.toScreenLocation(pin)
             val area = android.graphics.RectF(location.x - 18, location.y - 18,
                 location.x + 18, location.y + 18)
-            return map.queryRenderedFeatures(area, "biz-points", "biz-selected")
+            return map.queryRenderedFeatures(area, "biz-points")
                 .any { it.getNumberProperty("place_id")?.toLong() == 2L }
         }
-        var categoryVisible = false
-        driver.runOnMainSync { categoryVisible = rendered() }
-        if (!categoryVisible) {
-            touch(mapView, point = location)
-            await("initial selection") { close() != null }
-            SystemClock.sleep(800)
-            touch(checkNotNull(close()))
-            await("dismiss initial selection") { close() == null }
-            SystemClock.sleep(600)
-        }
-        await("rendered business marker", ::rendered)
+        // No priming selection. The first touch must hit a rendered local
+        // business before the map has a highlight for this fixture.
+        await("unselected business marker", ::rendered)
+        capture("initial")
+        captureMapFrame("native_initial")
         driver.runOnMainSync {
             before = checkNotNull(map.cameraPosition.target)
         }
-        capture("map")
         touch(mapView, point = location)
-        await("marker card") { close() != null && root.descendants.filterIsInstance<TextView>()
-            .any { it.isShown && it.text.toString() == "סופר דוד" } }
-        SystemClock.sleep(800)
+        await("marker card") { close() != null && selectedIds(mapView) == setOf(2L) &&
+            root.descendants.filterIsInstance<TextView>().any { it.isShown && it.text.toString() == "סופר דוד" } }
+        capture("map")
         driver.runOnMainSync {
             check(abs(map.cameraPosition.zoom - 17.5) < .001)
             check(before.distanceTo(checkNotNull(map.cameraPosition.target)) < 1.0)
