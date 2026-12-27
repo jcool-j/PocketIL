@@ -24,7 +24,7 @@ internal class PlaceDetails(place: Place, distanceMeters: Double? = null) {
 
     // Translate only simple OSM intervals. Preserve source text for holidays, comments or other rules.
     private fun formatHours(value: String): String {
-        if (value == "24/7") return "פתוח 24 שעות ביממה"
+        if (value == "24/7") return "24 שעות ביממה, כל השבוע"
         return value.split(';').map { rule ->
             val (days, intervals) = simpleHours.matchEntire(rule.trim())?.destructured ?: return value
             val friendlyDays = days.split(',').joinToString(", ") { group ->

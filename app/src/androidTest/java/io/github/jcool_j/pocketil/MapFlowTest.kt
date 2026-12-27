@@ -414,7 +414,10 @@ class MapFlowTest {
         await("business") { close() != null && !sheet.isShown && abs(map.cameraPosition.zoom - 16) < .01 }
         await("location with place card") { visibleControls() }
         capture("business")
-        tapLabel("הצגת פרטי המקום")
+        tapLabel(name.text.toString())
+        await("listed hours") { root.descendants.filterIsInstance<TextView>().any {
+            it.isShown && it.text.toString() == "שעות פתיחה במאגר" && it.getGlobalVisibleRect(Rect())
+        } }
         capture("details")
         tapLabel("שמירת מקום")
         await("saved in the offline card") { root.descendants.any {

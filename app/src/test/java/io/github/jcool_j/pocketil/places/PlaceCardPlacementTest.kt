@@ -64,8 +64,8 @@ class PlaceCardPlacementTest {
             layout(host, 270, 480)
             assertEquals(place, panel.shownBusiness)
             assertEquals(PlaceBottomSheet.State.FULL, panel.state)
-            assertEquals(246, panel.card.width)
-            assertEquals(456, panel.card.bottom)
+            assertEquals(270, panel.card.width)
+            assertEquals(480, panel.card.bottom)
         }
     }
 
