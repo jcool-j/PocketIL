@@ -15,13 +15,13 @@ internal fun Context.buildDownloadPrompt(fonts: Fonts, confirm: () -> Unit, opti
     layoutDirection = View.LAYOUT_DIRECTION_RTL
     setPadding(dp(16), dp(14), dp(16), dp(12))
     addView(TextView(context).apply {
-        text = "ברוכים הבאים ל-PocketIL"
+        setText(R.string.welcome_title)
         textSize = 17f; typeface = fonts.bold; setTextColor(palette.textPrimary)
         textDirection = View.TEXT_DIRECTION_RTL
         ViewCompat.setAccessibilityHeading(this, true)
     })
     addView(TextView(context).apply {
-        text = "כדי לחפש ולנווט בלי אינטרנט, הורידו חבילת נתונים או ייבאו קובץ מהמכשיר. ההורדה תתחיל רק לאחר אישור."
+        setText(R.string.welcome_body)
         textSize = 14f; typeface = fonts.regular; setTextColor(palette.textSecondary)
         textDirection = View.TEXT_DIRECTION_RTL
         setPadding(0, dp(4), 0, 0)

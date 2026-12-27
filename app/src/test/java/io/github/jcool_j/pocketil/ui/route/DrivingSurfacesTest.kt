@@ -53,6 +53,8 @@ class DrivingSurfacesTest {
             panel.onOverview = { actions.add("overview") }
             panel.show(trip)
             root.layoutAt(360, 640)
+            val destination = "נהיגה אופליין · יעד: \u2068הספרייה · Library\u2069"
+            assertTrue(root.label(destination).isShown)
             val collapsed = panel.visibleSheetHeight
             assertTrue(collapsed in 100..235)
             visible(root.label("התחלת ניווט"))
@@ -71,6 +73,7 @@ class DrivingSurfacesTest {
             panel.back()
             assertEquals(listOf("overview", "dismiss"), actions)
             panel.show(trip)
+            assertTrue(root.label(destination).isShown)
             root.label("התחלת ניווט").performClick()
             assertEquals(listOf("dismiss", "start"), actions.takeLast(2))
             panel.show(trip)

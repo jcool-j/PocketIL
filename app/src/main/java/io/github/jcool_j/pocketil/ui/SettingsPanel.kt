@@ -277,11 +277,15 @@ class SettingsPanel(
         card.addView(version)
         card.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         renderFiles = { files ->
-            map.text = "מפה · " + (files.mapBytes?.let { "במכשיר, ${fileSize(it)}" } ?: "חסרה")
-            directory.text = "מאגר עסקים · " + (files.directoryBytes?.let { "במכשיר, ${fileSize(it)}" } ?: "חסר")
-            routing.text = if (files.routingPresent) "נתוני ניווט · במכשיר" else "נתוני ניווט · חסרים"
+            map.text = files.mapBytes?.let { context.getString(R.string.offline_map_present, fileSize(it)) }
+                ?: context.getString(R.string.offline_map_missing)
+            directory.text = files.directoryBytes?.let { context.getString(R.string.offline_directory_present, fileSize(it)) }
+                ?: context.getString(R.string.offline_directory_missing)
+            routing.setText(if (files.routingPresent) R.string.offline_routing_present else R.string.offline_routing_missing)
             version.visibility = if (files.version != null && files.count > 0) View.VISIBLE else View.GONE
-            version.text = files.version?.let { "גרסת נתונים · ${BidiFormatter.getInstance(true).unicodeWrap(it)}" }.orEmpty()
+            version.text = files.version?.let {
+                context.getString(R.string.offline_pack_version, BidiFormatter.getInstance(true).unicodeWrap(it))
+            }.orEmpty()
         }
         content.addView(card, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             marginStart = context.dp(16)
@@ -547,7 +551,7 @@ class SettingsPanel(
             "האפליקציה: קוד פתוח, רישיון GPL-3.0",
         ).forEach {
             content.addView(TextView(context).apply {
-                text = "• $it"
+                text = context.getString(R.string.about_credit, it)
                 textSize = 14f; typeface = fonts.regular; setTextColor(context.palette.textSecondary)
                 textDirection = View.TEXT_DIRECTION_RTL
                 setPadding(context.dp(16), context.dp(4), context.dp(16), 0)

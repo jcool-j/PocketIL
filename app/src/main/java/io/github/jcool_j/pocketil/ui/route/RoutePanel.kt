@@ -139,7 +139,8 @@ class RoutePanel(private val context: Context, private val fonts: Fonts) {
         toggleSteps = null
         overview.visibility = View.GONE
         val name = state.destination.trim().ifEmpty { "יעד במפה" }
-        destination.text = "יעד: \u2068$name\u2069"
+        val label = if (state is RouteUiState.Ready) R.string.route_driving_destination else R.string.route_destination
+        destination.text = context.getString(label, name)
         content.removeAllViews()
         when (state) {
             is RouteUiState.Loading -> bindLoading(state)
@@ -176,7 +177,6 @@ class RoutePanel(private val context: Context, private val fonts: Fonts) {
     private fun bindReady(state: RouteUiState.Ready) {
         val metrics = listOf(state.duration, state.distance).map(String::trim).filter(String::isNotEmpty)
         title.text = metrics.joinToString(" · ") { "\u2068$it\u2069" }.ifEmpty { "מסלול נסיעה" }
-        destination.text = "נהיגה אופליין · ${destination.text}"
         val actions = LinearLayout(context).apply { isBaselineAligned = false }
         val wideLabels = context.resources.configuration.fontScale > 1.2f ||
             context.resources.configuration.screenWidthDp < 320
