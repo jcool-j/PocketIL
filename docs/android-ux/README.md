@@ -15,10 +15,11 @@ Review `ux/integration-review` directly against `main`. It includes the followin
 | 5 | [#20](https://github.com/jcool-j/PocketIL/pull/20) · `ux/saved-places` | Saved pins, order, resizing and Back |
 | 6 | [#21](https://github.com/jcool-j/PocketIL/pull/21) · `ux/offline-settings` | Local status, explicit download choices and installer feedback |
 | 7 | [#22](https://github.com/jcool-j/PocketIL/pull/22) · `ux/camera-insets` | Keep both route ends in the exposed region after rotation |
+| 8 | [#23](https://github.com/jcool-j/PocketIL/pull/23) · `ux/compact-actions` | Compact contact rows and the landscape saved-list controls |
 | From #13 | [#16](https://github.com/jcool-j/PocketIL/pull/16) · `ux/about-support` | Optional link in About |
 | From #13 | [#17](https://github.com/jcool-j/PocketIL/pull/17) · `ux/road-hierarchy` | Road widths and colors in light and dark mode |
 
-The cumulative branch keeps all three sets of emulator captures and adapts the About test to the typed file snapshot. Destination names are isolated inside Hebrew string resources, even for mixed-script places. Neither the independent F-Droid proposal nor any change to release automation is included.
+The cumulative branch keeps the emulator captures from all three lines of work and adapts the About test to the typed file snapshot. Destination names are isolated inside Hebrew string resources, even for mixed-script places. The independent F-Droid proposal and release automation remain outside this review.
 
 ## What was observed
 
@@ -167,3 +168,31 @@ The earlier #19 sample contains one saved record. The revised sample uses two to
 ![Same 640 × 360 dp phone after Back and rotation, clipped header above, corrected right pane below](images/saved-wide.png)
 
 The [earlier frame](https://github.com/jcool-j/PocketIL/actions/runs/52151978492/artifacts/17993616106) exposed only 12.5 dp of the header target after expanding, pressing Back and rotating. The overlay now measures the saved pane against the new window before laying out its children. The right pane occupies 320 dp, both pins are visible on the left and the Back target is 48 × 48 dp. The list scrolls when more rows extend below it. The test harness also targets the visible center of rotated controls, so the expansion tap cannot inadvertently hit Sort a second time.
+
+## Offline status and installation · draft [#21](https://github.com/jcool-j/PocketIL/pull/21)
+
+[Android Offline Maps help](https://support.google.com/maps/answer/6291838?co=GENIE.Platform%3DAndroid&hl=en) documents downloads, updates and managing stored data. PocketIL uses one local package. It has no region selection or cloud account. The welcome panel can scroll in a short window. The two choices lead to an explicit download confirmation or local file management. The settings row reports local files and keeps the Android app update separate.
+
+![Welcome, Settings, installed files, earlier view left and revised view right](images/offline-settings.png)
+
+The left column comes from [#20](https://github.com/jcool-j/PocketIL/actions/runs/52184787897/artifacts/18007160140). The right column and next three states use the [#21 UI as tested in #22](https://github.com/jcool-j/PocketIL/actions/runs/52185577483/artifacts/18005289492). The 360 × 640 dp emulator first has no files. With fixtures installed, a 7,613 byte map and 81,920 byte directory now read 7.4 and 80 KB. Previously each rounded to zero MB. The routing indicator checks the existing properties marker. File presence neither guarantees integrity nor establishes that the package is current. The settings snapshot does not alter the storage, update or recovery path.
+
+![First-run confirmation, missing files and the staged APK waiting for installation](images/offline-choices.png)
+
+The script cancels the data download. A staged, local debug APK then tests permission denial, cancellation and retry through the system installer. The version increase from 18 to 19 in test captures is specific to this disposable emulator. A race in an [earlier run](https://github.com/jcool-j/PocketIL/actions/runs/52185570555/artifacts/18006472528) showed the installer still closing when the test attempted another cold start. The script now waits for the Settings retry row after Cancel before stopping the app.
+
+[UpdateConsentTest](../../app/src/test/java/io/github/jcool_j/pocketil/ui/UpdateConsentTest.kt) taps the Settings row on the host with release lookup and file operations isolated. A silent check offers no dialog. Cancel makes zero transfer attempts. A changed universal APK requires new consent. An exact device asset is selected directly. The fake transfer fails before any network or installer action, exercising retry feedback. The existing parser tests separately verify supported ABI order and validated metadata. The production updater, file selection and atomic pack swap sources are unchanged. Physical ARM devices and a production download were not exercised.
+
+## Route bounds after rotation · draft [#22](https://github.com/jcool-j/PocketIL/pull/22)
+
+![Above, first route preview after rotation with the start clipped. Below, revised view including both ends](images/route-rotation.png)
+
+The earlier [#19 capture](https://github.com/jcool-j/PocketIL/actions/runs/52149963802/artifacts/17992113136) and [#22 camera check](https://github.com/jcool-j/PocketIL/actions/runs/52185577483/artifacts/18005289492) use the same 640 × 360 dp phone. A small change in synthetic GPS origin between runs changes trip distance. In the revised preview, the start of the blue route and the red destination both fit left of the card. At zero tilt the camera now applies the insets at the requested zoom, pixel ratio and bearing, avoiding a stale projection mid-transition. Tilted fits continue to use MapLibre. The app coalesces duplicate fit requests in the same frame.
+
+| State | GPS origin in dp | Route endpoint in dp | Zoom |
+| --- | --- | --- | --- |
+| Portrait | 327.9, 110.7 | 32.0, 363.0 | 15.180 |
+| Landscape | 287.9, 62.9 | 32.0, 281.1 | 14.970 |
+| Return to portrait | 327.9, 110.7 | 32.0, 363.0 | 15.180 |
+
+The measured positions in `route-bounds.tsv` are relative to the full MapView. The check repeats after each screenshot. In landscape the 320 dp right pane leaves about 32 dp between the GPS fix and its edge. A separate movement test verifies following the mock GPS fix again after a pan during navigation.
