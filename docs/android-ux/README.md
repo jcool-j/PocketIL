@@ -115,3 +115,25 @@ Play 1 and 3 show a dark teal instruction banner, a physical turn direction, tim
 On the emulator, guidance survived a real pan and the 48 dp recenter action restored camera follow. The emulator advanced via three synthetic GPS coordinates on the test grid. The arrival message replaced the old estimates and tapping the 76.5 × 48 dp exit button cleared the line and endpoint. This does not verify driving on a real road, phone sensors, a full national graph or distracting environments.
 
 A manual review of the initial landscape capture found a problem missed by the original assertion. The destination was visible, but the start of the line crossed behind the right-hand card after a rapid Back and rotation. The camera follow-up checks **both** ends, including after returning to portrait.
+
+## Optional support · draft [#16](https://github.com/jcool-j/PocketIL/pull/16)
+
+The owner chose the wording and placement. PocketIL keeps the invitation inside Settings → About, below the community links and above the existing credits. The coffee icon uses the app's own resource. There is no new map entry, pop-up or change to data access.
+
+![About before, after and with enlarged dark text](images/about-support.png)
+
+These are host renders of the real panel. Left and middle are 360 × 640 dp. Right is 320 × 568 dp with 1.6× type and night mode. Host checks cover the exact copy, a 48 dp or taller button, a missing browser and a refused launch.
+
+![Settings and About on the API 35 emulator](images/about-native.png)
+
+In the [emulator run](https://github.com/jcool-j/PocketIL/actions/runs/52115133883/artifacts/17978308072), the test opened Settings, scrolled to אודות PocketIL and tapped תמיכה בפרויקט. Android instrumentation intercepted the browsable VIEW intent for `https://buymeacoffee.com/pocketil` with a browser selector before dispatch. No website, payment screen or donation was initiated. The left Settings screenshot predates the file summary in #21.
+
+## Reading major roads · draft [#17](https://github.com/jcool-j/PocketIL/pull/17)
+
+[Issue #14](https://github.com/jcool-j/PocketIL/issues/14) remains open for visual review. See the [road samples and method](road-hierarchy.md). The Play driving examples show a strongly legible path over a quieter base. They do not specify a road classification palette. PocketIL restores its orange motorways and trunks and yellow primary roads, while retaining the new surroundings, route contrast and night mode. A separate width for primary roads adds a second cue.
+
+| Day | Night |
+| --- | --- |
+| ![Pale and warm day road samples](images/roads-light.png) | ![Pale and warm night road samples](images/roads-dark.png) |
+
+In each pair the left side is the [earlier #13 style](https://github.com/jcool-j/PocketIL/actions/runs/52113860980/artifacts/17978536465) and the right side is the [#17 revision](https://github.com/jcool-j/PocketIL/actions/runs/52114858676/artifacts/17978667509). Top to bottom, zoom 9.5, 12.5 and 15.5. Each camera saw all five major classes. The measured fill colors for motorway and primary produce ΔE76 of 8.3 → 24.4 by day and 10.4 → 30.6 by night. These are color differences on a fictional grid. Real interchanges, individual color vision and glare still need human assessment.
