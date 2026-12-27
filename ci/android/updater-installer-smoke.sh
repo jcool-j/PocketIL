@@ -119,14 +119,32 @@ if [[ -f "$in/map-test.apk" ]]; then
     adb shell "run-as $pkg mkdir -p files"
     write_file app/src/test/resources/israel_directory_fixture.db files/israel_directory.db
     write_file app/src/test/resources/district.pmtiles files/israel_map.pmtiles
+    unzip -q app/src/test/resources/tiny_routing_graph.zip -d "$in/grid"
+    adb shell "run-as $pkg mkdir -p files/israel_routing"
+    for part in "$in"/grid/*; do
+        write_file "$part" "files/israel_routing/${part##*/}"
+    done
     adb install -r "$in/map-test.apk" | grep -Fx Success
+    # Both exercises use only the staged fixtures on this disposable emulator.
+    adb shell svc wifi disable
+    adb shell svc data disable
     # Supply a synthetic GPS fix while the PR test is listening for location.
     adb emu geo fix 34.786608 32.0856
     (sleep 4; adb emu geo fix 34.786608 32.0856) &
     timeout 120 adb shell am instrument -w -e class "$pkg.MapFlowTest" \
         "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/map-flow.txt"
+    if grep -Fq 'OK (1 test)' "$out/map-flow.txt"; then
+        adb shell am force-stop "$pkg"
+        adb shell wm density 360
+        adb shell settings put system font_scale 1.4
+        adb shell cmd uimode night yes
+        adb emu geo fix 34.786608 32.0856
+        timeout 60 adb shell am instrument -w -e sample compact -e class "$pkg.MapFlowTest" \
+            "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/compact-flow.txt"
+    fi
     for screen in home layers search results collapsed business details location_before location_after \
-        initial map landscape home_wide saved settings offline; do
+        initial map landscape home_wide saved settings offline saved_place saved_card route guidance \
+        compact compact_wide compact_layers; do
         if adb shell "run-as $pkg test -s files/$screen.png"; then
             adb exec-out run-as "$pkg" cat "files/$screen.png" > "$out/$screen.png"
         fi
@@ -135,4 +153,5 @@ if [[ -f "$in/map-test.apk" ]]; then
         adb exec-out run-as "$pkg" cat files/layout.tsv > "$out/layout.tsv"
     fi
     grep -F 'OK (1 test)' "$out/map-flow.txt"
+    grep -F 'OK (1 test)' "$out/compact-flow.txt"
 fi

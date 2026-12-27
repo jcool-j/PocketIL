@@ -26,6 +26,7 @@ import kotlin.math.abs
 /** Runs against the fixture installed by the disposable emulator script. */
 class MapFlowTest {
     private val driver = InstrumentationRegistry.getInstrumentation()
+    private val compact = InstrumentationRegistry.getArguments().getString("sample") == "compact"
 
     private fun await(label: String, condition: () -> Boolean) {
         repeat(100) {
@@ -42,7 +43,9 @@ class MapFlowTest {
 
     // Record actual clipped bounds of the fixture controls, never user data.
     private fun capture(name: String) {
-        SystemClock.sleep(350)
+        driver.waitForIdleSync()
+        // The SwiftShader surface can trail Android's View layout by several frames.
+        SystemClock.sleep(750)
         val bitmap = checkNotNull(driver.uiAutomation.takeScreenshot())
         File(driver.targetContext.filesDir, "$name.png").outputStream().use {
             check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
@@ -89,7 +92,7 @@ class MapFlowTest {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
         val root = checkNotNull(activity.findViewById<android.view.ViewGroup>(android.R.id.content))
         content = root
-        measurements.writeText("screen\tcontrol\twidth\theight\tvisible\tleft\ttop\tright\tbottom\tdensity\n")
+        if (!compact) measurements.writeText("screen\tcontrol\twidth\theight\tvisible\tleft\ttop\tright\tbottom\tdensity\n")
         val mapView = root.descendants.filterIsInstance<MapView>().first()
         val input = root.descendants.filterIsInstance<EditText>().first()
         val sheet = root.descendants.filterIsInstance<ResultsViewport>().first()
@@ -128,13 +131,24 @@ class MapFlowTest {
         driver.runOnMainSync {
             map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(32.081, 34.781), 15.8))
         }
-        await("home camera") { abs(map.cameraPosition.zoom - 15.8) < .01 }
-        capture("home")
+        await("district buildings rendered") {
+            val frame = android.graphics.RectF(0f, 0f, mapView.width.toFloat(), mapView.height.toFloat())
+            abs(map.cameraPosition.zoom - 15.8) < .01 &&
+                map.queryRenderedFeatures(frame, "building").isNotEmpty()
+        }
+        capture(if (compact) "compact" else "home")
         touch(layers)
         await("layers switch") { root.descendants.any { it.isShown && it is android.widget.Switch } }
-        capture("layers")
+        capture(if (compact) "compact_layers" else "layers")
         back()
         await("layers dismissed") { visibleControls() }
+        if (compact) {
+            driver.runOnMainSync { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            await("compact wide") { mapView.width > mapView.height }
+            capture("compact_wide")
+            driver.runOnMainSync { activity.finish() }
+            return
+        }
         tapLabel("הגדרות")
         await("offline settings link") { root.descendants.filterIsInstance<TextView>()
             .any { it.isShown && it.text.toString() == "מפות ונתוני אופליין" } }
@@ -183,6 +197,10 @@ class MapFlowTest {
         capture("business")
         tapLabel("הצגת פרטי המקום")
         capture("details")
+        tapLabel("שמירת מקום")
+        await("saved in the offline card") { root.descendants.any {
+            it.isShown && it.contentDescription == "הסרה מהמקומות השמורים"
+        } }
         touch(checkNotNull(close()))
         await("close restores same row") {
             close() == null && name.isShown && sheet.docked && sheet.stage == ResultsViewport.Stage.HALF &&
@@ -281,6 +299,32 @@ class MapFlowTest {
         touch(checkNotNull(close()))
         await("direct marker closes to map") { close() == null && !sheet.isShown }
         capture("home_wide")
+        driver.runOnMainSync { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+        await("portrait again") { mapView.width < mapView.height && visibleControls() }
+        tapLabel("שמורים")
+        await("saved row") { root.descendants.filterIsInstance<TextView>().any {
+            it.isShown && it.text.toString() == name.text.toString()
+        } }
+        capture("saved_place")
+        tapLabel(name.text.toString())
+        await("saved place card") { close() != null }
+        capture("saved_card")
+        back()
+        await("saved list restored") { close() == null && root.descendants.filterIsInstance<TextView>()
+            .any { it.isShown && it.text.toString() == name.text.toString() } }
+        tapLabel(name.text.toString())
+        await("reopened saved place card") { close() != null }
+        tapLabel("חישוב מסלול אופליין")
+        await("offline route response") { root.descendants.filterIsInstance<TextView>().any {
+            it.isShown && it.text.toString() in setOf("התחלת ניווט", "ניסיון חוזר", "פתיחת ההגדרות")
+        } }
+        capture("route")
+        tapLabel("התחלת ניווט")
+        await("guidance") { root.descendants.filterIsInstance<TextView>()
+            .any { it.isShown && it.text.toString() == "סיום" } }
+        capture("guidance")
+        tapLabel("סיום")
+        await("map after driving") { visibleControls() && input.isShown }
         driver.runOnMainSync { activity.finish() }
     }
 }
