@@ -33,7 +33,7 @@ class AboutSupportTest {
     private val body = "PocketIL היא אפליקציה חינמית בקוד פתוח. אם היא שימושית לכם, תוכלו לתמוך בהמשך הפיתוח והשיפור שלה באמצעות תרומה לבחירתכם. תודה על התמיכה!"
     private val button = "תמיכה בפרויקט"
 
-    private fun render(w: Int, h: Int, scale: Float, night: Boolean, noBrowser: Boolean = false) {
+    private fun render(w: Int, h: Int, scale: Float, night: Boolean, error: RuntimeException? = null) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()
             val config = Configuration(activity.resources.configuration).apply {
@@ -43,7 +43,7 @@ class AboutSupportTest {
             }
             val c = object : ContextThemeWrapper(activity, R.style.Theme_PocketIL) {
                 override fun startActivity(intent: Intent) {
-                    if (noBrowser) throw ActivityNotFoundException()
+                    if (error != null) throw error
                     super.startActivity(intent)
                 }
             }
@@ -96,12 +96,16 @@ class AboutSupportTest {
             }
             assertTrue(action.performClick())
             val outgoing = shadowOf(activity).nextStartedActivity
-            if (noBrowser) {
+            if (error != null) {
                 assertNull(outgoing)
-                assertEquals("אין אפליקציה לפתיחת הקישור", ShadowToast.getTextOfLatestToast())
+                val feedback = if (error is SecurityException) "לא ניתן לפתוח את הקישור במכשיר זה"
+                    else "אין אפליקציה לפתיחת הקישור"
+                assertEquals(feedback, ShadowToast.getTextOfLatestToast())
             } else {
                 assertEquals(Intent.ACTION_VIEW, outgoing.action)
                 assertTrue(outgoing.hasCategory(Intent.CATEGORY_BROWSABLE))
+                assertEquals(Intent.ACTION_MAIN, outgoing.selector?.action)
+                assertTrue(outgoing.selector?.hasCategory(Intent.CATEGORY_APP_BROWSER) == true)
                 assertEquals("https://buymeacoffee.com/pocketil", outgoing.dataString)
                 assertNull(outgoing.extras)
                 assertNull(shadowOf(activity).nextStartedActivity)
@@ -114,6 +118,7 @@ class AboutSupportTest {
     }
 
     @Test fun aboutViaSettings() = render(360, 640, 1f, false)
-    @Test fun noExternalHandler() = render(360, 640, 1f, false, noBrowser = true)
+    @Test fun noExternalHandler() = render(360, 640, 1f, false, ActivityNotFoundException())
+    @Test fun restrictedDevice() = render(360, 640, 1f, false, SecurityException())
     @Test fun enlargedNightAbout() = render(320, 568, 1.6f, true)
 }

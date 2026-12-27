@@ -512,18 +512,22 @@ class SettingsPanel(
             setLineSpacing(context.dp(2).toFloat(), 1f)
         })
         addView(context.pillButton(fonts, "תמיכה בפרויקט", R.drawable.ic_category_coffee, filled = false) {
-            openBrowser("https://buymeacoffee.com/pocketil")
+            // Use the same browser selector as the business website action.
+            openAboutLink(Intent(Intent.ACTION_VIEW, Uri.parse("https://buymeacoffee.com/pocketil")).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                selector = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER)
+            })
         }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
     }
 
     private fun linkRow(title: String, url: String): View =
         context.listRow(fonts, R.drawable.ic_share_24, title, titleColor = context.palette.accent) {
-            openBrowser(url)
+            openAboutLink(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         }
 
-    private fun openBrowser(url: String) {
+    private fun openAboutLink(intent: Intent) {
         try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
+            context.startActivity(intent)
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(context, "אין אפליקציה לפתיחת הקישור", Toast.LENGTH_SHORT).show()
         } catch (_: SecurityException) {

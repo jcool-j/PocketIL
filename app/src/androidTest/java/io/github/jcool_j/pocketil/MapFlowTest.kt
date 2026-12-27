@@ -122,6 +122,7 @@ class MapFlowTest {
             await("external support link") { monitor.observed != null }
             val outgoing = checkNotNull(monitor.observed)
             check(outgoing.action == Intent.ACTION_VIEW && outgoing.hasCategory(Intent.CATEGORY_BROWSABLE))
+            check(outgoing.selector?.hasCategory(Intent.CATEGORY_APP_BROWSER) == true)
             check(outgoing.dataString == "https://buymeacoffee.com/pocketil" && outgoing.extras == null)
         } finally {
             driver.removeMonitor(monitor)
