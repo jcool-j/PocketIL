@@ -67,6 +67,20 @@ class PlaceDisclosureTest {
         Robolectric.buildActivity(Activity::class.java).setup().use { Fixture(it.get()).block() }
     }
 
+    @Test fun compactExpandedCardShowsTheLastContactWithoutScrolling() = verify {
+        val name = "סופר פארם תל אביב"
+        panel.showPlace(shop.copy(name = name, category = "supermarket", street = "דיזנגוף", city = "תל אביב",
+            phone = "03-5551234", openingHours = "Mo-Su 07:00-23:00", website = null))
+        // A 360 × 640 dp display with 24 dp status and navigation insets.
+        layout(360, 592)
+        (text(name).parent as View).performClick()
+        layout(360, 592)
+        assertEquals(PlaceBottomSheet.State.HALF, panel.state)
+        fullyVisible(action("טלפון: 03-5551234"))
+        fullyVisible(action("חיוג לעסק"))
+        assertTrue(panel.card.top >= 260)
+    }
+
     @Test fun accessibilityClickExpandsNameAndShowsOnlyRecordedDetails() = verify {
         val name = "מאפיית השכונה • Bread & Coffee סניף מרכז העיר ירושלים"
         panel.showPlace(shop.copy(name = name))

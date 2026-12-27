@@ -183,7 +183,9 @@ if [[ -f "$in/map-test.apk" ]]; then
             "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/compact-flow.txt"
     fi
     for screen in home layers search results collapsed business details location_before location_after \
-        initial map landscape home_wide credits saved settings about offline saved_place saved_card saved_full saved_wide saved_sorted route route_steps route_wide route_return guidance guidance_pan arrival \
+        initial map landscape home_wide credits saved settings about offline saved_place saved_card \
+        saved_full saved_wide saved_scroll saved_confirm saved_sorted \
+        route route_steps route_wide route_return guidance guidance_pan arrival \
         history hebrew query_docked pin_card pan area expanded filtered scrolled later_place restored results_wide \
         layers_off native_home native_compact native_off native_initial \
         compact compact_wide compact_layers timeout; do
