@@ -141,13 +141,20 @@ class MapFlowTest {
         val query = "תל אביב"
         val rows = sheet.getChildAt(1) as android.widget.ScrollView
         val log = File(driver.targetContext.filesDir, "search-state.tsv")
-        log.writeText("state\tquery\tstage\theight\tscrollY\tzoom\trows\tdensity\n")
+        log.writeText("state\tquery\tstage\theight\tscrollY\tzoom\trows\tdensity\tpadding\tpin_ids\n")
         fun businesses() = sheet.descendants.filter { it.tag is io.github.jcool_j.pocketil.data.Place }.toList()
+        fun pinIds(): Set<Long> {
+            val frame = android.graphics.RectF(0f, 0f, mapView.width.toFloat(), mapView.height.toFloat())
+            return map.queryRenderedFeatures(frame, "result-pins")
+                .mapNotNull { it.getNumberProperty("place_id")?.toLong() }.toSortedSet()
+        }
+        fun samePins() = pinIds() == businesses().map { (it.tag as io.github.jcool_j.pocketil.data.Place).id }.toSet()
         fun record(state: String) {
             var line = ""
             driver.runOnMainSync {
                 line = listOf(state, input.text, sheet.stage, sheet.height, rows.scrollY,
-                    map.cameraPosition.zoom, businesses().size, input.resources.displayMetrics.density).joinToString("\t")
+                    map.cameraPosition.zoom, businesses().size, input.resources.displayMetrics.density,
+                    map.cameraPosition.padding?.joinToString(","), pinIds().joinToString(",")).joinToString("\t")
             }
             log.appendText("$line\n")
         }
@@ -200,6 +207,7 @@ class MapFlowTest {
             areaAction() == null && sheet.docked && sheet.heading.text.contains("באזור המוצג") &&
                 businesses().size >= 5 && input.text.toString() == query
         }
+        await("visible-area rows and pins match") { samePins() }
         capture("area")
         record("area")
         touch(rows, -150f, PointF(rows.width * .56f, rows.height * .68f))
@@ -211,10 +219,12 @@ class MapFlowTest {
         await("local phone filter") { businesses().size in 1 until count && businesses().all {
             !(it.tag as io.github.jcool_j.pocketil.data.Place).phone.isNullOrBlank()
         } }
+        await("phone filter changes the pins as well as the rows") { samePins() }
         record("filtered")
         capture("filtered")
         touch(filter)
         await("all area results restored") { businesses().size == count && !filter.isSelected }
+        await("all pins restored") { samePins() }
         touch(rows, -380f, PointF(rows.width * .65f, rows.height * .80f))
         var previous = -1
         var stable = 0
@@ -253,6 +263,7 @@ class MapFlowTest {
                 abs(camera.zoom - map.cameraPosition.zoom) < .01 &&
                 checkNotNull(camera.target).distanceTo(checkNotNull(map.cameraPosition.target)) < 2.0
         }
+        await("Back restores the pin set") { samePins() }
         capture("restored")
         record("restored")
         driver.runOnMainSync { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
@@ -443,8 +454,10 @@ class MapFlowTest {
         }
         capture("location_before")
         touch(locate)
-        await("location tap recenters camera") {
-            abs(map.cameraPosition.zoom - 15.5) < .001 &&
+        await("location tap recenters camera without previous result padding") {
+            val projected = map.projection.toScreenLocation(fix)
+            abs(projected.x - mapView.width / 2f) < 3 && abs(projected.y - mapView.height / 2f) < 3 &&
+                abs(map.cameraPosition.zoom - 15.5) < .001 &&
                 fix.distanceTo(checkNotNull(map.cameraPosition.target)) < 2.0
         }
         capture("location_after")

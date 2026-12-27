@@ -18,6 +18,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
@@ -194,7 +195,7 @@ class MapController(
                 Toast.makeText(context, "המיקום עדיין לא זמין", Toast.LENGTH_SHORT).show()
                 return
             }
-            map?.animateCamera(CameraUpdateFactory.newLatLngZoom(loc, 15.5))
+            centerOn(loc, 15.5, animate = true)
         } catch (e: Exception) {
             io.github.jcool_j.pocketil.CrashReporter.logNonFatal("MapController.goToMyLocation", e)
             Toast.makeText(context, "לא ניתן לגשת למיקום כרגע", Toast.LENGTH_SHORT).show()
@@ -224,8 +225,11 @@ class MapController(
 
     fun centerOn(point: LatLng, zoom: Double, animate: Boolean) {
         val m = map ?: return
-        if (animate) m.animateCamera(CameraUpdateFactory.newLatLngZoom(point, zoom))
-        else m.moveCamera(CameraUpdateFactory.newLatLngZoom(point, zoom))
+        // newLatLngZoom retains native padding from an earlier bounds fit.
+        // Absolute targets (including GPS) belong in the physical viewport.
+        val update = CameraUpdateFactory.newCameraPosition(CameraPosition.Builder()
+            .target(point).zoom(zoom).padding(0.0, 0.0, 0.0, 0.0).build())
+        if (animate) m.animateCamera(update) else m.moveCamera(update)
     }
 
     /** A user pan or pinch on the place card owns the camera from then on. */
@@ -239,9 +243,9 @@ class MapController(
         }
     }
 
-    /** Center a single hit in the visible map without changing MapLibre's
-     * persistent padding. Scale the screen offset to the current zoom. */
-    internal fun centerInViewport(point: LatLng, zoom: Double, insets: Rect) {
+    /** Shift the target into the visible map without persisting the sheet
+     * as camera padding. Project the offset at the current zoom. */
+    internal fun centerInViewport(point: LatLng, zoom: Double, insets: Rect, animate: Boolean = true) {
         val m = map ?: return
         val camera = m.cameraPosition
         val scale = Math.pow(2.0, camera.zoom - zoom)
@@ -251,7 +255,7 @@ class MapController(
         val target = if (camera.tilt == 0.0 && projected.x.isFinite() && projected.y.isFinite())
             m.projection.fromScreenLocation(PointF(projected.x + dx, projected.y + dy))
         else point
-        centerOn(target, zoom, animate = true)
+        centerOn(target, zoom, animate)
     }
 
     /** Re-applies the style, e.g. after the PMTiles file was installed. */
@@ -307,9 +311,21 @@ class MapController(
                     paddingRight: Int, paddingBottom: Int, animate: Boolean = true) {
         val m = map ?: return
         try {
-            val update = CameraUpdateFactory.newLatLngBounds(bounds,
-                paddingLeft, paddingTop, paddingRight, paddingBottom)
-            if (animate) m.animateCamera(update) else m.moveCamera(update)
+            if (m.cameraPosition.tilt == 0.0) {
+                // A native asymmetric fit leaves the optical center shifted
+                // even after results close or the device rotates. Fit the same
+                // usable size symmetrically, then shift only the target.
+                val x = (paddingLeft + paddingRight + 1) / 2
+                val y = (paddingTop + paddingBottom + 1) / 2
+                val fit = m.getCameraForLatLngBounds(bounds, intArrayOf(x, y, x, y)) ?: return
+                centerInViewport(fit.target ?: return, fit.zoom,
+                    Rect(paddingLeft, paddingTop, paddingRight, paddingBottom), animate)
+            } else {
+                // A perspective view needs the native fit for its four corners.
+                val update = CameraUpdateFactory.newLatLngBounds(bounds,
+                    paddingLeft, paddingTop, paddingRight, paddingBottom)
+                if (animate) m.animateCamera(update) else m.moveCamera(update)
+            }
         } catch (e: Exception) {
             io.github.jcool_j.pocketil.CrashReporter.logNonFatal("MapController.frameBounds", e)
         }
