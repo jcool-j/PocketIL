@@ -15,6 +15,7 @@ import androidx.test.core.app.ApplicationProvider
 import io.github.jcool_j.pocketil.R
 import io.github.jcool_j.pocketil.map.MapStyleManager
 import io.github.jcool_j.pocketil.map.OfflineMapCredits
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -84,6 +85,53 @@ class MapAppearanceTest {
             val background = style.getJSONArray("layers").getJSONObject(0).getJSONObject("paint")
                 .getString("background-color")
             assertEquals(style === night, ColorUtils.calculateLuminance(Color.parseColor(background)) < .1)
+        }
+    }
+
+    @Test fun arterialClassesDifferByWidthAndColorInBothThemes() {
+        fun groups(match: JSONArray) {
+            assertEquals("match", match.getString(0))
+            assertEquals("class", match.getJSONArray(1).getString(1))
+            assertEquals(listOf("motorway", "trunk"), List(2) { match.getJSONArray(2).getString(it) })
+            assertEquals("primary", match.getString(4))
+        }
+        for (night in listOf(false, true)) {
+            val style = MapStyleManager(themed(night)).buildStyleJson("pmtiles://file:///roads.pmtiles")
+            val layers = JSONObject(style).getJSONArray("layers")
+            fun road(id: String) = (0 until layers.length()).map(layers::getJSONObject)
+                .single { it.getString("id") == id }
+            val fill = road("road-fill-major")
+            val casing = road("road-casing-major")
+            for (layer in listOf(fill, casing)) {
+                assertEquals("transportation", layer.getString("source-layer"))
+                assertEquals(5, layer.getInt("minzoom"))
+                val paint = layer.getJSONObject("paint")
+                val widths = paint.getJSONArray("line-width")
+                assertEquals("interpolate", widths.getString(0))
+                assertEquals("linear", widths.getJSONArray(1).getString(0))
+                assertEquals("zoom", widths.getJSONArray(2).getString(0))
+                for (i in 4 until widths.length() step 2) {
+                    val stop = widths.getJSONArray(i)
+                    groups(stop)
+                    assertTrue(stop.getDouble(3) > stop.getDouble(5) && stop.getDouble(5) > stop.getDouble(6))
+                }
+                val colors = paint.getJSONArray("line-color")
+                groups(colors)
+                if (layer === fill) {
+                    val values = listOf(3, 5, 6).map { colors.getString(it) }
+                    if (!night) assertEquals(listOf("#fca94c", "#fdd663", "#ffffff"), values)
+                    val labs = values.map { value ->
+                        DoubleArray(3).also { ColorUtils.colorToLAB(Color.parseColor(value), it) }
+                    }
+                    // Regression guard on solid colors only. The emulator
+                    // separately samples the rendered roads at three zooms.
+                    labs.zipWithNext().forEach { (a, b) ->
+                        assertTrue(ColorUtils.distanceEuclidean(a, b) >= 20)
+                    }
+                    assertTrue(if (night) labs[0][0] > labs[1][0] else labs[0][0] < labs[1][0])
+                }
+            }
+            assertEquals(13, road("road-fill-minor").getInt("minzoom"))
         }
     }
 

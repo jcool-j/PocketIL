@@ -199,4 +199,24 @@ if [[ -f "$in/map-test.apk" ]]; then
     adb logcat -d -v brief '*:W' | grep -Ei 'glyph|mbgl|MapLibre' | tail -100 > "$out/renderer-warnings.txt" || true
     grep -F 'OK (1 test)' "$out/map-flow.txt"
     grep -F 'OK (1 test)' "$out/compact-flow.txt"
+
+    # Run last, on the same disposable emulator, with a controlled road
+    # fixture at identical resolution and density for both appearances.
+    adb shell am force-stop "$pkg"
+    adb shell wm density 320
+    adb shell settings put system font_scale 1.0
+    write_file app/src/test/resources/roads.pmtiles files/israel_map.pmtiles
+    for appearance in light dark; do
+        adb shell am force-stop "$pkg"
+        if [[ $appearance == dark ]]; then adb shell cmd uimode night yes
+        else adb shell cmd uimode night no; fi
+        timeout 70 adb shell am instrument -w -e appearance "$appearance" -e class "$pkg.RoadHierarchyTest" \
+            "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/roads-$appearance.txt"
+        for name in "roads-$appearance.tsv" "roads-$appearance-"{9,12,15}.png; do
+            if adb shell "run-as $pkg test -s files/$name"; then
+                adb exec-out run-as "$pkg" cat "files/$name" > "$out/$name"
+            fi
+        done
+        grep -F 'OK (1 test)' "$out/roads-$appearance.txt"
+    done
 fi

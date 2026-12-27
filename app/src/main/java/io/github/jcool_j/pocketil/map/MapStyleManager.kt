@@ -26,6 +26,10 @@ class MapStyleManager(private val context: Context) {
 
     internal fun buildStyleJson(sourceUrl: String, night: Boolean = context.isNight): String {
         fun tone(light: String, dark: String) = if (night) dark else light
+        // Keep zoom as the outer interpolation. At each stop use width
+        // alongside color so an arterial remains distinct in grayscale.
+        fun roadWidth(motorway: Number, primary: Number, other: Number) =
+            """["match", ["get", "class"], ["motorway", "trunk"], $motorway, "primary", $primary, $other]"""
         val halo = tone("#ffffff", "#17232c")
         val poiColors = poiColors(night)
         return """
@@ -111,10 +115,12 @@ class MapStyleManager(private val context: Context) {
           "layout": { "line-cap": "round", "line-join": "round" },
           "paint": {
             "line-color": ["match", ["get", "class"],
-              ["motorway", "trunk"], "${tone("#98abbc", "#677d90")}",
-              "primary", "${tone("#aabecb", "#596d80")}",
+              ["motorway", "trunk"], "${tone("#e89234", "#975326")}",
+              "primary", "${tone("#d9b95c", "#71602d")}",
               "${tone("#c9d2d9", "#435362")}"],
-            "line-width": ["interpolate", ["linear"], ["zoom"], 5, 1.2, 10, 2.5, 14, 9, 20, 26] } },
+            "line-width": ["interpolate", ["linear"], ["zoom"],
+              5, ${roadWidth(1.8, 1.5, 1.2)}, 10, ${roadWidth(3.8, 3.1, 2.5)},
+              14, ${roadWidth(11, 10, 9)}, 20, ${roadWidth(30, 28, 26)}] } },
         { "id": "road-fill-minor", "type": "line", "source": "israel", "source-layer": "transportation",
           "minzoom": 13,
           "filter": ["in", ["get", "class"], ["literal", ["minor", "service", "track", "pedestrian", "path", "living_street"]]],
@@ -127,10 +133,13 @@ class MapStyleManager(private val context: Context) {
           "layout": { "line-cap": "round", "line-join": "round" },
           "paint": {
             "line-color": ["match", ["get", "class"],
-              ["motorway", "trunk"], "${tone("#bccede", "#8199ab")}",
-              "primary", "${tone("#d4e1e9", "#667e90")}",
+              ["motorway", "trunk"], "${tone("#fca94c", "#d5844b")}",
+              "primary", "${tone("#fdd663", "#968748")}",
               "${tone("#ffffff", "#425361")}"],
-            "line-width": ["interpolate", ["linear"], ["zoom"], 5, 0.6, 8, 1.1, 12, 3, 16, 11, 20, 20] } },
+            "line-width": ["interpolate", ["linear"], ["zoom"],
+              5, ${roadWidth(1, 0.8, 0.6)}, 8, ${roadWidth(1.8, 1.4, 1.1)},
+              12, ${roadWidth(3.9, 3.4, 3)}, 16, ${roadWidth(13, 12, 11)},
+              20, ${roadWidth(23, 21.5, 20)}] } },
         { "id": "road-rail", "type": "line", "source": "israel", "source-layer": "transportation",
           "minzoom": 10,
           "filter": ["==", ["get", "class"], "rail"],
