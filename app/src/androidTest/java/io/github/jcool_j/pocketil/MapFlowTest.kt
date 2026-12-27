@@ -486,6 +486,16 @@ class MapFlowTest {
             it.isShown && it.text.toString() == "שעות פתיחה במאגר" && it.getGlobalVisibleRect(Rect())
         } }
         capture("details")
+        fun fullTarget(view: View): Boolean {
+            val bounds = Rect()
+            val minimum = 48 * view.resources.displayMetrics.density
+            return view.isShown && view.getGlobalVisibleRect(bounds) &&
+                bounds.height() == view.height && bounds.width() == view.width &&
+                bounds.height() >= minimum && bounds.width() >= minimum
+        }
+        await("last phone row fits without scrolling") {
+            root.descendants.any { it.contentDescription?.startsWith("טלפון: ") == true && fullTarget(it) }
+        }
         tapLabel("שמירת מקום")
         await("saved in the offline card") { root.descendants.any {
             it.isShown && it.contentDescription == "הסרה מהמקומות השמורים"
@@ -650,6 +660,26 @@ class MapFlowTest {
                 savedList.getItemIdAtPosition(0) == 2L && savedHeaderVisible() && savedPins()
         }
         capture("saved_wide")
+        // The second saved row begins below the fold on a short phone.
+        // Scroll the actual list and cancel the confirmation without removing it.
+        touch(savedList, -savedList.height * .7f)
+        lateinit var remove: View
+        await("second removal target is fully exposed") {
+            val target = savedList.descendants.firstOrNull {
+                val label = it.contentDescription?.toString().orEmpty()
+                label.startsWith("הסרת ") && label.contains(name.text) && fullTarget(it)
+            }
+            if (target != null) remove = target
+            target != null && !savedList.canScrollVertically(1)
+        }
+        capture("saved_scroll")
+        touch(remove)
+        await("saved removal confirmation") { !root.hasWindowFocus() }
+        capture("saved_confirm")
+        back()
+        await("cancel retains both saved rows and pins") {
+            root.hasWindowFocus() && savedList.count == 2 && savedList.getItemIdAtPosition(0) == 2L && savedPins()
+        }
         driver.runOnMainSync { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
         await("portrait saved map again") { mapView.width < mapView.height && savedList.width == mapView.width && savedPins() }
         capture("saved_sorted")

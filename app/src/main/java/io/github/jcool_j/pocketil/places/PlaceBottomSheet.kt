@@ -180,7 +180,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         body.addView(actions)
         details = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, context.dp(16), 0, 0)
+            setPadding(0, context.dp(8), 0, 0)
             visibility = View.GONE
         }
         body.addView(details)
@@ -486,10 +486,12 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
             if (ltr) textDirection = View.TEXT_DIRECTION_LTR
         }
         details.addView(LinearLayout(context).apply {
-            minimumHeight = context.dp(56)
+            // Keep three short fields above the compact sheet's lower edge.
+            // Taller or wrapped text can still grow and scroll naturally.
+            minimumHeight = context.dp(52)
             gravity = Gravity.CENTER_VERTICAL
             isBaselineAligned = false
-            setPadding(0, context.dp(8), 0, context.dp(8))
+            setPadding(0, context.dp(4), 0, context.dp(4))
             if (onTap != null) {
                 contentDescription = "$label: $value"
                 foreground = context.ripple()
