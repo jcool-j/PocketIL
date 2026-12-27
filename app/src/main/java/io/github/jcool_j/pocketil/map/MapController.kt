@@ -262,17 +262,13 @@ class MapController(
     }
 
     /** Shift the target into the visible map without persisting the sheet
-     * as camera padding. Project the offset at the current zoom. */
+     * as camera padding. Use the final zoom even during another animation. */
     internal fun centerInViewport(point: LatLng, zoom: Double, insets: Rect, animate: Boolean = true) {
         val m = map ?: return
         val camera = m.cameraPosition
-        val scale = Math.pow(2.0, camera.zoom - zoom)
-        val projected = m.projection.toScreenLocation(point)
-        val dx = ((insets.right - insets.left) / 2.0 * scale).toFloat()
-        val dy = ((insets.bottom - insets.top) / 2.0 * scale).toFloat()
-        val target = if (camera.tilt == 0.0 && projected.x.isFinite() && projected.y.isFinite())
-            m.projection.fromScreenLocation(PointF(projected.x + dx, projected.y + dy))
-        else point
+        val target = if (camera.tilt == 0.0) ViewportCenter.offset(point, zoom,
+            mapView.pixelRatio, camera.bearing, (insets.right - insets.left) / 2.0,
+            (insets.bottom - insets.top) / 2.0) else point
         centerOn(target, zoom, animate)
     }
 

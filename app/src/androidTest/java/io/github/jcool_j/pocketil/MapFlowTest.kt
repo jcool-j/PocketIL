@@ -658,25 +658,49 @@ class MapFlowTest {
         fun routeTarget() = root.descendants.filterIsInstance<TextView>()
             .firstOrNull { it.isShown && it.text.toString() == "התחלת ניווט" }
         fun hasAction(label: String) = root.descendants.any { it.isShown && it.contentDescription == label }
-        fun destinationVisible(wide: Boolean): Boolean {
+        fun routeVisible(wide: Boolean): Boolean {
             val start = routeTarget() ?: return false
             val rect = Rect()
             if (!start.getGlobalVisibleRect(rect) || rect.height() != start.height || rect.width() != start.width) return false
             val region = android.graphics.RectF(0f, 0f, mapView.width.toFloat(), mapView.height.toFloat())
             val endpoint = map.queryRenderedFeatures(region, "route-end").firstOrNull()
                 ?.geometry() as? org.maplibre.geojson.Point ?: return false
-            val pos = map.projection.toScreenLocation(LatLng(endpoint.latitude(), endpoint.longitude()))
+            val destination = map.projection.toScreenLocation(LatLng(endpoint.latitude(), endpoint.longitude()))
+            // Check the opposite end too. The destination alone used to pass
+            // even while rotation clipped the start behind the right panel.
+            val startFix = map.locationComponent.lastKnownLocation ?: return false
+            val origin = map.projection.toScreenLocation(LatLng(startFix.latitude, startFix.longitude))
             val padding = 12 * mapView.resources.displayMetrics.density
-            if (pos.x < padding || pos.y < padding || pos.y > mapView.height - padding) return false
-            return if (wide) pos.x < mapView.width / 2f && rect.left >= mapView.width / 2
-                else pos.y + padding < rect.top
+            val right = (if (wide) mapView.width / 2 else mapView.width) - padding
+            val bottom = (if (wide) mapView.height else rect.top) - padding
+            if (wide && rect.left < mapView.width / 2) return false
+            return listOf(destination, origin).all { pos ->
+                pos.x in padding..right && pos.y in padding..bottom
+            }
         }
-        await("driving route and exposed destination") { destinationVisible(false) && !input.isShown }
-        capture("route")
+        val routePixels = File(activity.filesDir, "route-bounds.tsv")
+        routePixels.writeText("state\twidth\theight\tdensity\torigin_x\torigin_y\tend_x\tend_y\tzoom\n")
+        fun captureRoute(state: String, wide: Boolean) {
+            capture(state)
+            var values = ""
+            driver.runOnMainSync {
+                check(routeVisible(wide)) { "Clipped route on $state" }
+                val fix = checkNotNull(map.locationComponent.lastKnownLocation)
+                val origin = map.projection.toScreenLocation(LatLng(fix.latitude, fix.longitude))
+                val region = android.graphics.RectF(0f, 0f, mapView.width.toFloat(), mapView.height.toFloat())
+                val endpoint = map.queryRenderedFeatures(region, "route-end").first().geometry() as org.maplibre.geojson.Point
+                val dest = map.projection.toScreenLocation(LatLng(endpoint.latitude(), endpoint.longitude()))
+                values = listOf(state, mapView.width, mapView.height, mapView.resources.displayMetrics.density,
+                    origin.x, origin.y, dest.x, dest.y, map.cameraPosition.zoom).joinToString("\t")
+            }
+            routePixels.appendText("$values\n")
+        }
+        await("driving route and exposed destination") { routeVisible(false) && !input.isShown }
+        captureRoute("route", false)
         touch(mapView, 92f, PointF(mapView.width * .39f, mapView.height * .32f))
         await("swipe leaves route open") { routeTarget() != null && hasAction("הצגת כל המסלול") }
         tapLabel("הצגת כל המסלול")
-        await("route overview again") { destinationVisible(false) && !hasAction("הצגת כל המסלול") }
+        await("route overview again") { routeVisible(false) && !hasAction("הצגת כל המסלול") }
         tapLabel("הוראות")
         await("GraphHopper instructions") { root.descendants.filterIsInstance<TextView>().any {
             it.isShown && it.text.toString() == "הוראות נסיעה" && it.getGlobalVisibleRect(Rect())
@@ -686,13 +710,14 @@ class MapFlowTest {
         await("Back collapses steps") { routeTarget() != null && root.descendants.filterIsInstance<TextView>()
             .any { it.isShown && it.text.toString() == "הוראות" } }
         driver.runOnMainSync { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
-        await("side preview with endpoint on map") { mapView.width > mapView.height && destinationVisible(true) }
-        capture("route_wide")
+        await("side preview with endpoint on map") { mapView.width > mapView.height && routeVisible(true) }
+        captureRoute("route_wide", true)
         driver.runOnMainSync { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
-        await("portrait route again") { mapView.width < mapView.height && destinationVisible(false) }
+        await("portrait route again") { mapView.width < mapView.height && routeVisible(false) }
+        captureRoute("route_return", false)
         tapLabel("סגירת המסלול")
         tapLabel("פרטי המסלול")
-        await("same preview can be reopened") { destinationVisible(false) }
+        await("same preview can be reopened") { routeVisible(false) }
         tapLabel("התחלת ניווט")
         await("guidance") { hasAction("סיום הניווט") && abs(map.cameraPosition.zoom - 17.0) < .01 }
         capture("guidance")

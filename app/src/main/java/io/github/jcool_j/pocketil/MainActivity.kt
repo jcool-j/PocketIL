@@ -1178,11 +1178,17 @@ class MainActivity : ComponentActivity() {
             edge.right + dp(8), edge.bottom + bottom + dp(8))
     }
 
+    private var routeFrameId = 0L
+
     private fun frameRouteOnMap(points: List<LatLng>) {
         val first = points.firstOrNull() ?: return
         val guard = routeRequestId
+        val frame = ++routeFrameId
         chromeRoot.doOnPreDraw {
-            if (guard != routeRequestId || isFinishing || isDestroyed || navActive()) return@doOnPreDraw
+            // Showing the panel and measuring its final bounds can both
+            // request a fit before this frame. Only apply the latest one.
+            if (guard != routeRequestId || frame != routeFrameId ||
+                isFinishing || isDestroyed || navActive()) return@doOnPreDraw
             val edge = mapBaseInsets()
             val side = dp(32)
             val bar = if (topChrome.visibility == View.VISIBLE) topChrome.bottom else 0
