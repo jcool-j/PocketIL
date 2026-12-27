@@ -8,6 +8,10 @@ Audited 27 December 2026 from [main at 44f5511](https://github.com/jcool-j/Pocke
 - [Nearby search on Android](https://support.google.com/maps/answer/4610185?co=GENIE.Platform%3DAndroid&hl=en) shows a rounded floating search field, a horizontal strip with icon and label chips, a layers button below them, and a distinct location target near the bottom. In the 474 × 1000 help image the visible field spans about 446 × 56 px and chips are about 42 px tall. The image includes instructional highlights and an older five-tab bar. [Current Android home documentation](https://support.google.com/maps/answer/144349?co=GENIE.Platform%3DAndroid&hl=en) instead describes three tabs. Use PocketIL's three working destinations.
 - [Search](https://support.google.com/maps/answer/3092445?co=GENIE.Platform%3DAndroid&hl=en), [saved places](https://support.google.com/maps/answer/3184808?co=GENIE.Platform%3DAndroid&hl=en), [directions](https://support.google.com/maps/answer/144339?co=GENIE.Platform%3DAndroid&hl=en), [navigation](https://support.google.com/maps/answer/3273406?co=GENIE.Platform%3DAndroid&hl=en), [offline maps](https://support.google.com/maps/answer/6291838?co=GENIE.Platform%3DAndroid&hl=en) and [dark theme](https://support.google.com/maps/answer/10189433?co=GENIE.Platform%3DAndroid&hl=en) document interactions. Screenshots cannot establish gesture thresholds, transition curves, timing or dimensions in dp. No interactive Google Maps Android session was available. Landscape phone choices below are adaptations of the wider tablet evidence. No Google images, tiles, logos, fonts or snippets were extracted for use in the app.
 
+### Proportions in the Play examples
+
+The Play listings are marketing images with phone frames. For the 708 × 1258 px versions of screens 6 and 7 the screen inside the frame is approximately 448 px wide (x = 130–578). Screen 6 shows a search field about 420 × 58 px, or 94% of the screen width, a 38 px chip and a 48 px layers button below it. The sheet runs to both edges, has a 50 × 5 px grip, and a circular close affordance. Screen 7 shows the title and close above a row of filters that continues off screen, with directions, call and share below individual matches. Only the visible geometry is observed. The visual bounds do not establish the touch targets. PocketIL uses logical RTL placement, its own imagery and at least 48 dp interactive controls. A single available business layer does not need a grid of unsupported map types.
+
 ## Decision matrix
 
 | State and reference | Starting point in PocketIL | Intended implementation and checks | Evidence and open questions |
@@ -29,8 +33,29 @@ The host-side Robolectric suite separately renders real Views without MapLibre. 
 
 The [OpenMapTiles credit guide](https://openmaptiles.org/docs/terminology/attribution/) and [OpenStreetMap copyright page](https://www.openstreetmap.org/copyright) inform the credit controls. They are independent of the Google Maps references. The rendered counts in `renderer.tsv` are snapshots of specified style layers within the viewport. They count rendered features, not distinct businesses or verified address coverage.
 
+### Baseline
+
+The [extended before run](https://github.com/jcool-j/PocketIL/actions/runs/52079688248) used the app code at 44f5511 with test-only changes through 9f28d73. Its [original evidence](https://github.com/jcool-j/PocketIL/actions/runs/52079688248/artifacts/17964585692) includes the offline route from a saved business and two phone sizes. At 360 × 640 dp the layers and location targets started at y = 408.5 and 472.5 dp. At 640 × 360 dp the side card obscured the native information button. Only 10 of 48 dp of the external directions action fit before scrolling. Even with system night enabled the narrower phone remained light. Changes and measurements below use that extended run as the initial baseline.
+
 ## Integration boundaries
 
 - Build and test on feature branches and draft PRs only. The Android workflow runs a debug build on branch pushes and additionally the installer and map on PRs. Its release job requires a push to main. The data and private signing workflows are separate. No signing, version bump, tag or publication is part of this review.
 - Retain the behavior verified in [#8](https://github.com/jcool-j/PocketIL/pull/8), [#9](https://github.com/jcool-j/PocketIL/pull/9), [#10](https://github.com/jcool-j/PocketIL/pull/10) and [#11](https://github.com/jcool-j/PocketIL/pull/11). [#12](https://github.com/jcool-j/PocketIL/pull/12) is a separate F-Droid draft with changes in MainActivity and SettingsPanel. Reconcile its flavor-specific updater boundaries before combining the work.
 - Baseline Gradle 8.10.2, JDK 17, SDK 35 ran 123 JVM tests, 121 passed and two DirectoryDbDeviceTest variants skipped because the Android SQLite native library is unavailable on the host. The independent database integrity, FTS, R-Tree and category checks and two publication-transaction tests passed.
+
+## Map home · draft [#13](https://github.com/jcool-j/PocketIL/pull/13)
+
+The [API 35 run at 8817a91](https://github.com/jcool-j/PocketIL/actions/runs/52081102841) passed the debug build, cold installer recovery and both emulator samples. The release job was skipped. [Full captures and measured bounds](https://github.com/jcool-j/PocketIL/actions/runs/52081102841/artifacts/17964334624) include Wi-Fi and mobile data disabled during map use, a mock location, the offline shortcut, layer toggle, recenter, search, saving, selection, rotation, GraphHopper preview and entering/exiting guidance. The host suite reported 129 passes and the same two Android native skips.
+
+![Left to right, original and revised home, then original and revised layer chooser](images/map-home.png)
+
+| Measurement | Original | 8817a91 | Reference and decision |
+| --- | --- | --- | --- |
+| Search at 360 × 640 dp | 336 × 52 dp, editor could take focus at startup | 336 × 52 dp, map initially focused, 48 dp PocketIL offline shortcut | 93.3% of width against about 94% on Play 6. The logo opens existing data options. |
+| Layers and recenter | Stacked at y = 408.5 and 472.5 dp | Separated at y = 144 and 480.5 dp. Both have 52 dp targets. | Layers below categories as on Nearby. A row is used when height runs short. |
+| 640 × 360 dp | Search extended across the display | 294 dp RTL column | Wider Play examples reserve space for the map. The phone column is a local adaptation. |
+| Native map information | 21 dp. The side card covered it at x = 611–632 dp. | 48 dp. Now at x = 316–364 dp. A real tap opened both source credits with the card still present. | URL-backed [MapLibre sources](https://github.com/maplibre/maplibre-native/blob/android-v11.13.5/src/mbgl/style/conversion/source.cpp) may lack embedded attribution. The dialog retains native entries and supplements missing ones. |
+
+![Original and revised side card, then the native attribution check and 320 dp wide-axis night sample](images/map-wide.png)
+
+The first row compares the side card on the same phone. The second row shows the attribution test and the narrow phone rotated to 569 × 320 dp with night mode and 1.4× text. The side card still clips the external action before scrolling. Some street labels were reported by the renderer but could not be read in the PNGs. This sample lacks a motorway. The muted primary color is under review in [issue #14](https://github.com/jcool-j/PocketIL/issues/14). The first search test selected a top result and did not establish behavior after a pan, pinch and long scroll.
