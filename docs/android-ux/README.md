@@ -59,3 +59,27 @@ The [API 35 run at 8817a91](https://github.com/jcool-j/PocketIL/actions/runs/520
 ![Original and revised side card, then the native attribution check and 320 dp wide-axis night sample](images/map-wide.png)
 
 The first row compares the side card on the same phone. The second row shows the attribution test and the narrow phone rotated to 569 × 320 dp with night mode and 1.4× text. The side card still clips the external action before scrolling. Some street labels were reported by the renderer but could not be read in the PNGs. This sample lacks a motorway. The muted primary color is under review in [issue #14](https://github.com/jcool-j/PocketIL/issues/14). The first search test selected a top result and did not establish behavior after a pan, pinch and long scroll.
+
+## Search and returning from a result · draft [#15](https://github.com/jcool-j/PocketIL/pull/15)
+
+The [API 35 run at 17ecb81](https://github.com/jcool-j/PocketIL/actions/runs/52114651554) passed the installer, both offline activities and the debug build. [Originals, layout.tsv and search-state.tsv](https://github.com/jcool-j/PocketIL/actions/runs/52114651554/artifacts/17978382372) accompany the contact sheets. The 54 focused host tests included API 26 and 33 gestures. The more extensive Back check below addresses an untested path on #13. It does not establish an earlier loss of state.
+
+![Original and revised suggestions, then original and revised docked results, left to right](images/search-compare.png)
+
+Like Play 7 the full view places filters below the title, with horizontal overflow and separate Close and Back actions. The shorter view leaves more map exposed and omits the extra filter row. PocketIL shows distance and local address data with a direct path to business actions. A recorded schedule is not a live availability check. Filters narrow the matches already returned by the directory. The distance origin switches to the visible area center on a local area search. Compare the two-result fit above. In a separate intermediate build a native bounds fit left 193 px of vertical camera offset after recentering. With a level map the fit now adjusts the projected center without persisting the padding. The test checks the actual GPS position in display pixels.
+
+![Hebrew input, keyboard dismissed, map moved, area search, expanded, phone filter](images/search-flow.png)
+
+| API 35 interaction at 360 × 640 dp | Measured result |
+| --- | --- |
+| Commit תל אביב through the focused Android input connection with the keyboard visible, then press Back | The keyboard closed. Eight matches and eight rendered result IDs, sheet height 236.5 dp. The test does not tap individual IME letters. |
+| Two injected pointers, then a one-finger pan | Zoom 14.798 → 13.882, same dock and matches. A fresh area search became available. |
+| Tap חפש באזור הזה and expand by dragging a row | Eight nearby matches at unchanged zoom. New height 280 dp, then 476 dp expanded. |
+| Filter to businesses with a telephone number | Four rows matched rendered IDs 1, 3, 4, 6. Clearing the filter restored eight. |
+| Fling, tap a later row, press system Back | Same text, eight IDs, expanded height 476 dp, scroll offset 166.5 dp before and after. The center returned within 2 m and zoom remained 13.882. |
+
+![Before opening a later row, the selected business and the actual state after Back](images/search-return.png)
+
+![640 × 360 dp results beside the map](images/search-wide.png)
+
+The 294 dp right column is the phone's adaptation of the wider layouts. A separate place change addresses the space taken by the old action stack and the visibility of the selected marker. Long-list timing and city-scale pin density on a complete data pack still require device validation.
