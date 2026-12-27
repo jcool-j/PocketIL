@@ -131,10 +131,23 @@ if [[ -f "$in/map-test.apk" ]]; then
     adb shell cmd location set-location-enabled true
     adb emu geo fix 34.786608 32.0856
     (
-        for lat in 32.0856 32.08545 32.0856 32.08545 32.0856; do
-            sleep 4
-            adb emu geo fix 34.786608 "$lat" >/dev/null
-            sleep 14
+        # Keep the initial fixture fix fresh until the instrumented test
+        # explicitly starts the last leg. Use the snapped graph endpoint.
+        for (( tick=0; tick<150; tick++ )); do
+            sleep 1
+            if (( tick >= 35 )) && adb shell "run-as $pkg test -s files/drive-fixture"; then
+                adb emu geo fix 34.786608 32.08420 >/dev/null
+                sleep 2
+                adb emu geo fix 34.781652 32.08280 >/dev/null
+                sleep 2
+                adb emu geo fix 34.781000 32.08140 >/dev/null
+                break
+            fi
+            if (( tick % 18 == 3 )); then
+                lat=32.0856
+                if (( tick % 36 == 21 )); then lat=32.08545; fi
+                adb emu geo fix 34.786608 "$lat" >/dev/null
+            fi
         done
     ) &
     gps_pid=$!
@@ -153,7 +166,7 @@ if [[ -f "$in/map-test.apk" ]]; then
             "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/compact-flow.txt"
     fi
     for screen in home layers search results collapsed business details location_before location_after \
-        initial map landscape home_wide credits saved settings offline saved_place saved_card route guidance \
+        initial map landscape home_wide credits saved settings offline saved_place saved_card route route_steps route_wide guidance guidance_pan arrival \
         history hebrew query_docked pin_card pan area expanded filtered scrolled later_place restored results_wide \
         compact compact_wide compact_layers timeout; do
         if adb shell "run-as $pkg test -s files/$screen.png"; then

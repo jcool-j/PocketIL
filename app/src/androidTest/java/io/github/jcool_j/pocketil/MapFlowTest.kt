@@ -618,13 +618,66 @@ class MapFlowTest {
         await("offline route response") { root.descendants.filterIsInstance<TextView>().any {
             it.isShown && it.text.toString() in setOf("התחלת ניווט", "ניסיון חוזר", "פתיחת ההגדרות")
         } }
+        fun routeTarget() = root.descendants.filterIsInstance<TextView>()
+            .firstOrNull { it.isShown && it.text.toString() == "התחלת ניווט" }
+        fun hasAction(label: String) = root.descendants.any { it.isShown && it.contentDescription == label }
+        fun destinationVisible(wide: Boolean): Boolean {
+            val start = routeTarget() ?: return false
+            val rect = Rect()
+            if (!start.getGlobalVisibleRect(rect) || rect.height() != start.height || rect.width() != start.width) return false
+            val region = android.graphics.RectF(0f, 0f, mapView.width.toFloat(), mapView.height.toFloat())
+            val endpoint = map.queryRenderedFeatures(region, "route-end").firstOrNull()
+                ?.geometry() as? org.maplibre.geojson.Point ?: return false
+            val pos = map.projection.toScreenLocation(LatLng(endpoint.latitude(), endpoint.longitude()))
+            val padding = 12 * mapView.resources.displayMetrics.density
+            if (pos.x < padding || pos.y < padding || pos.y > mapView.height - padding) return false
+            return if (wide) pos.x < mapView.width / 2f && rect.left >= mapView.width / 2
+                else pos.y + padding < rect.top
+        }
+        await("driving route and exposed destination") { destinationVisible(false) && !input.isShown }
         capture("route")
+        touch(mapView, 92f, PointF(mapView.width * .39f, mapView.height * .32f))
+        await("swipe leaves route open") { routeTarget() != null && hasAction("הצגת כל המסלול") }
+        tapLabel("הצגת כל המסלול")
+        await("route overview again") { destinationVisible(false) && !hasAction("הצגת כל המסלול") }
+        tapLabel("הוראות")
+        await("GraphHopper instructions") { root.descendants.filterIsInstance<TextView>().any {
+            it.isShown && it.text.toString() == "הוראות נסיעה" && it.getGlobalVisibleRect(Rect())
+        } }
+        capture("route_steps")
+        back()
+        await("Back collapses steps") { routeTarget() != null && root.descendants.filterIsInstance<TextView>()
+            .any { it.isShown && it.text.toString() == "הוראות" } }
+        driver.runOnMainSync { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+        await("side preview with endpoint on map") { mapView.width > mapView.height && destinationVisible(true) }
+        capture("route_wide")
+        driver.runOnMainSync { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+        await("portrait route again") { mapView.width < mapView.height && destinationVisible(false) }
+        tapLabel("סגירת המסלול")
+        tapLabel("פרטי המסלול")
+        await("same preview can be reopened") { destinationVisible(false) }
         tapLabel("התחלת ניווט")
-        await("guidance") { root.descendants.filterIsInstance<TextView>()
-            .any { it.isShown && it.text.toString() == "סיום" } }
+        await("guidance") { hasAction("סיום הניווט") && abs(map.cameraPosition.zoom - 17.0) < .01 }
         capture("guidance")
-        tapLabel("סיום")
-        await("map after driving") { visibleControls() && input.isShown }
+        touch(mapView, 100f, PointF(mapView.width * .54f, mapView.height * .5f))
+        await("guidance pan offers camera follow") { hasAction("חזרה למיקום שלי בניווט") }
+        capture("guidance_pan")
+        tapLabel("חזרה למיקום שלי בניווט")
+        await("following synthetic GPS again") {
+            val loc = map.locationComponent.lastKnownLocation ?: return@await false
+            !hasAction("חזרה למיקום שלי בניווט") &&
+                LatLng(loc.latitude, loc.longitude).distanceTo(checkNotNull(map.cameraPosition.target)) < 20
+        }
+        // Ask the disposable emulator to advance along the local test grid.
+        File(activity.filesDir, "drive-fixture").writeText("advance")
+        await("arrival at the fixture road endpoint") { root.descendants.filterIsInstance<TextView>()
+            .any { it.isShown && it.text.toString() == "הגעתם ליעד" } }
+        capture("arrival")
+        tapLabel("סיום הניווט")
+        await("map after driving") {
+            val frame = android.graphics.RectF(0f, 0f, mapView.width.toFloat(), mapView.height.toFloat())
+            visibleControls() && input.isShown && map.queryRenderedFeatures(frame, "route-end", "route-line").isEmpty()
+        }
         driver.runOnMainSync { activity.finish() }
     }
 }
