@@ -101,6 +101,161 @@ class MapFlowTest {
         send(MotionEvent.ACTION_UP, y + dy)
     }
 
+    /** Genuine two-pointer touch input on the MapLibre surface. */
+    private fun pinchOutToWiderArea(view: View, y: Float) {
+        val t = SystemClock.uptimeMillis()
+        val pointers = Array(2) { index -> MotionEvent.PointerProperties().apply {
+            id = index
+            toolType = MotionEvent.TOOL_TYPE_FINGER
+        } }
+        val points = Array(2) { MotionEvent.PointerCoords().apply { this.y = y; pressure = 1f; size = 1f } }
+        fun send(action: Int, count: Int, spread: Float) {
+            points[0].x = view.width * (0.5f - spread)
+            points[1].x = view.width * (0.5f + spread)
+            val event = MotionEvent.obtain(t, SystemClock.uptimeMillis(), action, count, pointers, points,
+                0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)
+            driver.sendPointerSync(event)
+            event.recycle()
+            SystemClock.sleep(27)
+        }
+        val second = 1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT
+        send(MotionEvent.ACTION_DOWN, 1, .275f)
+        send(MotionEvent.ACTION_POINTER_DOWN or second, 2, .275f)
+        for (step in 1..12) send(MotionEvent.ACTION_MOVE, 2, .275f - .012f * step)
+        send(MotionEvent.ACTION_POINTER_UP or second, 2, .131f)
+        send(MotionEvent.ACTION_UP, 1, .131f)
+    }
+
+    /** Reopen the exact map, query and scrolled list after choosing a later
+     * result. The eight businesses all have the same city in the test DB. */
+    private fun checkSearchRoundTrip(
+        activity: MainActivity, mapView: MapView, input: EditText, sheet: ResultsViewport,
+        tapLabel: (String) -> Unit, back: () -> Unit,
+    ) {
+        val query = "תל אביב"
+        val rows = sheet.getChildAt(1) as android.widget.ScrollView
+        val log = File(driver.targetContext.filesDir, "search-state.tsv")
+        log.writeText("state\tquery\tstage\theight\tscrollY\tzoom\trows\tdensity\n")
+        fun businesses() = sheet.descendants.filter { it.tag is io.github.jcool_j.pocketil.data.Place }.toList()
+        fun record(state: String) {
+            var line = ""
+            driver.runOnMainSync {
+                line = listOf(state, input.text, sheet.stage, sheet.height, rows.scrollY,
+                    map.cameraPosition.zoom, businesses().size, input.resources.displayMetrics.density).joinToString("\t")
+            }
+            log.appendText("$line\n")
+        }
+        fun areaAction() = content.descendants.filterIsInstance<TextView>().firstOrNull {
+            it.isShown && it.text.toString() == "חפש באזור הזה"
+        }
+        fun keyboard() = input.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true
+        touch(input)
+        await("focused editor and system keyboard") { input.hasFocus() && keyboard() }
+        await("local history") { sheet.descendants.filterIsInstance<TextView>().any {
+            it.isShown && it.text.toString() == "סופר"
+        } }
+        capture("history")
+        driver.runOnMainSync {
+            check(input.onCreateInputConnection(EditorInfo())?.commitText(query, 1) == true)
+        }
+        await("eight Hebrew matches") { businesses().size == 8 && !sheet.docked && keyboard() }
+        capture("hebrew")
+        back()
+        await("IME dismissed and same query docked") {
+            !keyboard() && !input.hasFocus() && sheet.docked && businesses().size == 8 && input.text.toString() == query
+        }
+        SystemClock.sleep(650)
+        capture("query_docked")
+        record("docked")
+        var zoom = 0.0
+        var mapY = 0f
+        driver.runOnMainSync {
+            zoom = map.cameraPosition.zoom
+            val bounds = Rect()
+            check(sheet.getGlobalVisibleRect(bounds))
+            mapY = (input.bottom + bounds.top) / 2f
+        }
+        pinchOutToWiderArea(mapView, mapY)
+        await("two-finger zoom changed") { map.cameraPosition.zoom < zoom - .2 && areaAction() != null }
+        record("pinch")
+        lateinit var center: LatLng
+        driver.runOnMainSync { center = checkNotNull(map.cameraPosition.target) }
+        touch(mapView, dy = 73f, point = PointF(mapView.width * .64f, mapY))
+        await("pan with results still docked") {
+            center.distanceTo(checkNotNull(map.cameraPosition.target)) > 10 && areaAction() != null && sheet.docked
+        }
+        capture("pan")
+        record("pan")
+        tapLabel("חפש באזור הזה")
+        await("filtered visible area") {
+            areaAction() == null && sheet.docked && sheet.heading.text.contains("באזור המוצג") &&
+                businesses().size >= 5 && input.text.toString() == query
+        }
+        capture("area")
+        record("area")
+        touch(rows, -150f, PointF(rows.width * .56f, rows.height * .68f))
+        await("expanded from a result") { sheet.stage == ResultsViewport.Stage.FULL && sheet.isShown }
+        capture("expanded")
+        val count = businesses().size
+        val filter = sheet.descendants.filterIsInstance<TextView>().first { it.isShown && it.text.toString() == "עם טלפון" }
+        touch(filter)
+        await("local phone filter") { businesses().size in 1 until count && businesses().all {
+            !(it.tag as io.github.jcool_j.pocketil.data.Place).phone.isNullOrBlank()
+        } }
+        record("filtered")
+        capture("filtered")
+        touch(filter)
+        await("all area results restored") { businesses().size == count && !filter.isSelected }
+        touch(rows, -380f, PointF(rows.width * .65f, rows.height * .80f))
+        var previous = -1
+        var stable = 0
+        await("fling settled beyond first row") {
+            stable = if (previous == rows.scrollY && rows.scrollY > 0) stable + 1 else 0
+            previous = rows.scrollY
+            stable >= 5
+        }
+        val previousHeight = sheet.height
+        val previousStage = sheet.stage
+        val offset = rows.scrollY
+        lateinit var later: View
+        lateinit var camera: org.maplibre.android.camera.CameraPosition
+        driver.runOnMainSync {
+            camera = map.cameraPosition
+            later = businesses().drop(3).last { v ->
+                val bounds = Rect()
+                v.getGlobalVisibleRect(bounds) && bounds.height() == v.height
+            }
+        }
+        val place = later.tag as io.github.jcool_j.pocketil.data.Place
+        record("before_open")
+        capture("scrolled")
+        touch(later)
+        await("later business opened") {
+            !sheet.isShown && content.descendants.filterIsInstance<TextView>().any {
+                it.isShown && it.text.toString() == place.name
+            }
+        }
+        capture("later_place")
+        back()
+        await("Back restores the same query, row, scroll, stage, height and camera") {
+            sheet.isShown && sheet.docked && !keyboard() && input.text.toString() == query &&
+                sheet.stage == previousStage && sheet.height == previousHeight && rows.scrollY == offset &&
+                later.isShown && later.getGlobalVisibleRect(Rect()) &&
+                abs(camera.zoom - map.cameraPosition.zoom) < .01 &&
+                checkNotNull(camera.target).distanceTo(checkNotNull(map.cameraPosition.target)) < 2.0
+        }
+        capture("restored")
+        record("restored")
+        driver.runOnMainSync { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+        await("wide results on RTL side") { mapView.width > mapView.height && sheet.isShown && sheet.sidePanel &&
+            sheet.width <= mapView.width / 2 && sheet.left >= mapView.width / 2 && input.text.toString() == query }
+        capture("results_wide")
+        tapLabel("סגירת התוצאות")
+        await("close clears result context") { !sheet.isShown && input.text.isNullOrEmpty() && !keyboard() }
+        driver.runOnMainSync { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+        await("back to portrait after search") { mapView.width < mapView.height && input.isShown }
+    }
+
     @Test fun searchDrawerBusinessAndDirectTap() {
         val activity = driver.startActivitySync(Intent(driver.targetContext, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
@@ -255,7 +410,8 @@ class MapFlowTest {
         driver.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         await("system back restores results") { close() == null && name.isShown && sheet.docked }
         driver.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-        await("leave results") { !sheet.isShown && close() == null }
+        await("leave results") { !sheet.isShown && close() == null && input.text.isNullOrEmpty() }
+        checkSearchRoundTrip(activity, mapView, input, sheet, ::tapLabel, ::back)
         // Keep the production style, backed by the tiny offline fixture.
         // Wait for the zoom to settle before projecting the second camera move.
         await("offline style") { map.style != null }

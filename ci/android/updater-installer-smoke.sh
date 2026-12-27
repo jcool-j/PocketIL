@@ -123,6 +123,7 @@ if [[ -f "$in/map-test.apk" ]]; then
     done
     adb install -r "$in/map-test.apk" | grep -Fx Success
     # Both exercises use only the staged fixtures on this disposable emulator.
+    adb shell settings put secure show_ime_with_hard_keyboard 1
     adb shell svc wifi disable
     adb shell svc data disable
     # Keep the mock fix fresh for the offline route exercise. Alternate points
@@ -137,7 +138,7 @@ if [[ -f "$in/map-test.apk" ]]; then
         done
     ) &
     gps_pid=$!
-    timeout 120 adb shell am instrument -w -e class "$pkg.MapFlowTest" \
+    timeout 160 adb shell am instrument -w -e class "$pkg.MapFlowTest" \
         "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/map-flow.txt"
     kill "$gps_pid" 2>/dev/null || true
     wait "$gps_pid" 2>/dev/null || true
@@ -153,12 +154,13 @@ if [[ -f "$in/map-test.apk" ]]; then
     fi
     for screen in home layers search results collapsed business details location_before location_after \
         initial map landscape home_wide credits saved settings offline saved_place saved_card route guidance \
+        history hebrew query_docked pan area expanded filtered scrolled later_place restored results_wide \
         compact compact_wide compact_layers timeout; do
         if adb shell "run-as $pkg test -s files/$screen.png"; then
             adb exec-out run-as "$pkg" cat "files/$screen.png" > "$out/$screen.png"
         fi
     done
-    for metric in layout renderer; do
+    for metric in layout renderer search-state; do
         if adb shell "run-as $pkg test -s files/$metric.tsv"; then
             adb exec-out run-as "$pkg" cat "files/$metric.tsv" > "$out/$metric.tsv"
         fi
