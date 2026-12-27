@@ -83,6 +83,9 @@ open_update() {
         fi
         sleep .5
     done
+    if [[ ! -s "$out/welcome.png" ]]; then
+        adb exec-out screencap -p > "$out/welcome.png"
+    fi
     node 'הגדרות' tap
     node 'התקנת העדכון' tap
 }
@@ -115,18 +118,21 @@ if [[ -f "$in/map-test.apk" ]]; then
     adb shell am force-stop "$pkg"
     adb shell "run-as $pkg mkdir -p files"
     write_file app/src/test/resources/israel_directory_fixture.db files/israel_directory.db
-    python3 app/src/test/fixtures/empty_map.py "$in/sample.pmtiles"
-    write_file "$in/sample.pmtiles" files/israel_map.pmtiles
+    write_file app/src/test/resources/district.pmtiles files/israel_map.pmtiles
     adb install -r "$in/map-test.apk" | grep -Fx Success
     # Supply a synthetic GPS fix while the PR test is listening for location.
-    adb emu geo fix 34.81 32.10
-    (sleep 4; adb emu geo fix 34.81 32.10) &
+    adb emu geo fix 34.786608 32.0856
+    (sleep 4; adb emu geo fix 34.786608 32.0856) &
     timeout 120 adb shell am instrument -w -e class "$pkg.MapFlowTest" \
         "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/map-flow.txt"
-    for screen in search results business location_before location_after initial map landscape; do
+    for screen in home layers search results collapsed business details location_before location_after \
+        initial map landscape home_wide saved settings offline; do
         if adb shell "run-as $pkg test -s files/$screen.png"; then
             adb exec-out run-as "$pkg" cat "files/$screen.png" > "$out/$screen.png"
         fi
     done
+    if adb shell "run-as $pkg test -s files/layout.tsv"; then
+        adb exec-out run-as "$pkg" cat files/layout.tsv > "$out/layout.tsv"
+    fi
     grep -F 'OK (1 test)' "$out/map-flow.txt"
 fi

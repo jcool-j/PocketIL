@@ -4,7 +4,9 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.PointF
+import android.graphics.Rect
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -35,6 +37,10 @@ class MapFlowTest {
         error("Timed out waiting for $label")
     }
 
+    private lateinit var content: android.view.ViewGroup
+    private val measurements by lazy { File(driver.targetContext.filesDir, "layout.tsv") }
+
+    // Record actual clipped bounds of the fixture controls, never user data.
     private fun capture(name: String) {
         SystemClock.sleep(350)
         val bitmap = checkNotNull(driver.uiAutomation.takeScreenshot())
@@ -42,6 +48,22 @@ class MapFlowTest {
             check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
         }
         bitmap.recycle()
+        val lines = StringBuilder()
+        driver.runOnMainSync {
+            content.descendants.filter { it.isShown }.forEach { v ->
+                val label = when (v) {
+                    is EditText -> "input"
+                    is ResultsViewport -> "results"
+                    is MapView -> "map"
+                    else -> v.contentDescription?.takeIf { v.isClickable } ?: return@forEach
+                }
+                val rect = Rect()
+                val visible = v.getGlobalVisibleRect(rect)
+                lines.appendLine(listOf(name, label, v.width, v.height, visible, rect.left, rect.top,
+                    rect.right, rect.bottom, v.resources.displayMetrics.density).joinToString("\t"))
+            }
+        }
+        measurements.appendText(lines.toString())
     }
 
     private fun touch(view: View, dy: Float = 0f, point: PointF? = null) {
@@ -66,6 +88,8 @@ class MapFlowTest {
         val activity = driver.startActivitySync(Intent(driver.targetContext, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
         val root = checkNotNull(activity.findViewById<android.view.ViewGroup>(android.R.id.content))
+        content = root
+        measurements.writeText("screen\tcontrol\twidth\theight\tvisible\tleft\ttop\tright\tbottom\tdensity\n")
         val mapView = root.descendants.filterIsInstance<MapView>().first()
         val input = root.descendants.filterIsInstance<EditText>().first()
         val sheet = root.descendants.filterIsInstance<ResultsViewport>().first()
@@ -85,6 +109,45 @@ class MapFlowTest {
                 a.width() >= 48 * locate.resources.displayMetrics.density &&
                 layers.getGlobalVisibleRect(b) && !android.graphics.Rect.intersects(a, b)
         }
+        fun back() = driver.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        fun tapLabel(label: String) {
+            var target: View? = null
+            await("visible $label") {
+                target = root.descendants.firstOrNull {
+                    it.isShown && it.isEnabled && it.getGlobalVisibleRect(Rect()) &&
+                        (it.contentDescription == label || (it as? TextView)?.text?.toString() == label)
+                }
+                target != null
+            }
+            touch(checkNotNull(target))
+        }
+
+        await("map with location") { map.style != null && visibleControls() &&
+            map.locationComponent.isLocationComponentActivated &&
+            map.locationComponent.lastKnownLocation?.let { abs(it.latitude - 32.0856) < .0005 } == true }
+        driver.runOnMainSync {
+            map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(32.081, 34.781), 15.8))
+        }
+        await("home camera") { abs(map.cameraPosition.zoom - 15.8) < .01 }
+        capture("home")
+        touch(layers)
+        await("layers switch") { root.descendants.any { it.isShown && it is android.widget.Switch } }
+        capture("layers")
+        back()
+        await("layers dismissed") { visibleControls() }
+        tapLabel("הגדרות")
+        await("offline settings link") { root.descendants.filterIsInstance<TextView>()
+            .any { it.isShown && it.text.toString() == "מפות ונתוני אופליין" } }
+        capture("settings")
+        tapLabel("מפות ונתוני אופליין")
+        capture("offline")
+        back()
+        back()
+        await("map after settings") { visibleControls() }
+        tapLabel("שמורים")
+        capture("saved")
+        back()
+        await("map after saved") { visibleControls() }
         touch(input)
         driver.runOnMainSync { input.setText("סופר") }
         await("suggestions") { sheet.descendants.filterIsInstance<TextView>().any { it.text.contains("סופר דוד") } }
@@ -110,6 +173,7 @@ class MapFlowTest {
         val initial = sheet.height
         touch(handle, 125f)
         await("collapse") { sheet.stage == ResultsViewport.Stage.PEEK && sheet.height < initial }
+        capture("collapsed")
         touch(handle, -125f)
         await("reopen") { sheet.stage == ResultsViewport.Stage.HALF && sheet.height == initial }
         val name = sheet.descendants.filterIsInstance<TextView>().first { it.text.contains("סופר") }
@@ -117,6 +181,8 @@ class MapFlowTest {
         await("business") { close() != null && !sheet.isShown && abs(map.cameraPosition.zoom - 16) < .01 }
         await("location with place card") { visibleControls() }
         capture("business")
+        tapLabel("הצגת פרטי המקום")
+        capture("details")
         touch(checkNotNull(close()))
         await("close restores same row") {
             close() == null && name.isShown && sheet.docked && sheet.stage == ResultsViewport.Stage.HALF &&
@@ -214,6 +280,7 @@ class MapFlowTest {
         capture("landscape")
         touch(checkNotNull(close()))
         await("direct marker closes to map") { close() == null && !sheet.isShown }
+        capture("home_wide")
         driver.runOnMainSync { activity.finish() }
     }
 }
