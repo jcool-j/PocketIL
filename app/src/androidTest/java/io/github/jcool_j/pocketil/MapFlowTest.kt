@@ -1,5 +1,6 @@
 package io.github.jcool_j.pocketil
 
+import android.app.Instrumentation
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
@@ -81,6 +82,52 @@ class MapFlowTest {
             }
             File(driver.targetContext.filesDir, "renderer.tsv").appendText(snapshot.toString())
         }
+    }
+
+    private fun checkAbout() {
+        fun revealLabel(text: String): TextView {
+            var view: TextView? = null
+            await(text) {
+                view = content.descendants.filterIsInstance<TextView>().firstOrNull {
+                    it.isShown && it.text.toString() == text && it.height > 0
+                }
+                view != null
+            }
+            val target = checkNotNull(view)
+            driver.runOnMainSync {
+                target.requestRectangleOnScreen(Rect(0, 0, target.width, target.height), true)
+            }
+            await("unclipped $text") {
+                val bounds = Rect()
+                target.getGlobalVisibleRect(bounds) && bounds.height() == target.height && bounds.width() == target.width
+            }
+            return target
+        }
+        touch(revealLabel("אודות PocketIL"))
+        revealLabel("תומכים ב־PocketIL ☕")
+        val button = revealLabel("תמיכה בפרויקט")
+        capture("about")
+
+        // Intercept the handoff. Never open a live donation page on the test device.
+        val monitor = object : Instrumentation.ActivityMonitor() {
+            @Volatile var observed: Intent? = null
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult {
+                observed = Intent(intent)
+                return Instrumentation.ActivityResult(android.app.Activity.RESULT_CANCELED, null)
+            }
+        }
+        driver.addMonitor(monitor)
+        try {
+            touch(button)
+            await("external support link") { monitor.observed != null }
+            val outgoing = checkNotNull(monitor.observed)
+            check(outgoing.action == Intent.ACTION_VIEW && outgoing.hasCategory(Intent.CATEGORY_BROWSABLE))
+            check(outgoing.dataString == "https://buymeacoffee.com/pocketil" && outgoing.extras == null)
+        } finally {
+            driver.removeMonitor(monitor)
+        }
+        driver.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        revealLabel("מפות ונתוני אופליין")
     }
 
     private fun touch(view: View, dy: Float = 0f, point: PointF? = null) {
@@ -193,6 +240,7 @@ class MapFlowTest {
         await("offline settings link") { root.descendants.filterIsInstance<TextView>()
             .any { it.isShown && it.text.toString() == "מפות ונתוני אופליין" } }
         capture("settings")
+        checkAbout()
         tapLabel("מפות ונתוני אופליין")
         capture("offline")
         back()

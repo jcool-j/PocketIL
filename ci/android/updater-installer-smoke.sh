@@ -152,7 +152,7 @@ if [[ -f "$in/map-test.apk" ]]; then
             "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/compact-flow.txt"
     fi
     for screen in home layers search results collapsed business details location_before location_after \
-        initial map landscape home_wide credits saved settings offline saved_place saved_card route guidance \
+        initial map landscape home_wide credits saved settings about offline saved_place saved_card route guidance \
         compact compact_wide compact_layers timeout; do
         if adb shell "run-as $pkg test -s files/$screen.png"; then
             adb exec-out run-as "$pkg" cat "files/$screen.png" > "$out/$screen.png"
