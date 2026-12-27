@@ -83,3 +83,19 @@ Like Play 7 the full view places filters below the title, with horizontal overfl
 ![640 × 360 dp results beside the map](images/search-wide.png)
 
 The 294 dp right column is the phone's adaptation of the wider layouts. A separate place change addresses the space taken by the old action stack and the visibility of the selected marker. Long-list timing and city-scale pin density on a complete data pack still require device validation.
+
+## Business and place selection · draft [#18](https://github.com/jcool-j/PocketIL/pull/18)
+
+The [API 35 run at f68bf04](https://github.com/jcool-j/PocketIL/actions/runs/52149017557) passed the offline map interactions, staged installer and build. [Full-size evidence](https://github.com/jcool-j/PocketIL/actions/runs/52149017557/artifacts/17991309071) includes a real pin tap, saved place, later scrolled row and details. Robolectric covered API 26 and 33, including an unavailable saved list, a business without contact details, identical category and name, long bilingual text, expansion through the accessibility action, and a side card in a landscape activity.
+
+![Left to right, opening a place before and after, expanded before and after](images/place-actions.png)
+
+Play 4 puts save, share and close alongside the name, with directions prominent below. The portrait overlay now begins at y = 442.5 dp for the pictured two-line name. Its three 48 dp header targets move actions out of two long rows and make room for the local map. The area above the card shows a selected marker after choosing a result. Tapping the title exposes known data, including the address and listed hours pictured above. A phone row continues below the fold and is scrollable. Tapping Call opens a dialer. The sheet shows neither photos nor a live opening status. A narrow or enlarged-type layout keeps the labeled grid.
+
+![An actual pin tap, a scrolled result and a saved selection](images/place-selection.png)
+
+The rendered red marker has an inner dot and a white outline above the other search pins. Back after the direct pin restored the dock and zoom. The later result test returned to all eight IDs and the same 952 px height and 504 px scroll offset. Fling distance varies between runs. Each assertion compares the offsets within a single run.
+
+![Original and revised landscape place card](images/place-wide.png)
+
+The 640 × 360 dp RTL card occupies 256 dp on the right, inspired by the wider pane in Play 10. At this size, external directions went from 10 visible dp of a 48 dp target to the full 110 × 48 dp target. A fit check and a real tap on the map attribution control passed. Neither a third-party navigation activity nor an outbound call was launched.
