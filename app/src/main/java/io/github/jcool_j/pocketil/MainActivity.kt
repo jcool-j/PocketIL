@@ -4,7 +4,6 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
-import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -29,6 +28,7 @@ import io.github.jcool_j.pocketil.data.DirectoryDb
 import io.github.jcool_j.pocketil.data.SavedStore
 import io.github.jcool_j.pocketil.location.LocationController
 import io.github.jcool_j.pocketil.map.MapController
+import io.github.jcool_j.pocketil.map.OfflineMapView
 import io.github.jcool_j.pocketil.map.MapStyleManager
 import io.github.jcool_j.pocketil.map.MarkerManager
 import io.github.jcool_j.pocketil.data.Place
@@ -49,14 +49,17 @@ import io.github.jcool_j.pocketil.ui.SavedPanel
 import io.github.jcool_j.pocketil.ui.ScreenState
 import io.github.jcool_j.pocketil.ui.SettingsPanel
 import io.github.jcool_j.pocketil.ui.Fonts
-import io.github.jcool_j.pocketil.ui.Palette
+import io.github.jcool_j.pocketil.ui.palette
+import io.github.jcool_j.pocketil.ui.isNight
 import io.github.jcool_j.pocketil.ui.dp
 import io.github.jcool_j.pocketil.ui.iconView
 import io.github.jcool_j.pocketil.ui.listRow
 import io.github.jcool_j.pocketil.ui.sectionHeader
 import io.github.jcool_j.pocketil.ui.MapControls
 import io.github.jcool_j.pocketil.ui.rounded
-import io.github.jcool_j.pocketil.ui.ripple
+import io.github.jcool_j.pocketil.ui.MapSearchBar
+import io.github.jcool_j.pocketil.ui.MapSystemBars
+import io.github.jcool_j.pocketil.ui.searchColumnWidth
 import kotlinx.coroutines.launch
 import org.maplibre.android.MapLibre
 import org.maplibre.android.geometry.LatLng
@@ -77,6 +80,7 @@ import java.util.Locale
 class MainActivity : ComponentActivity() {
 
     private lateinit var mapView: MapView
+    private lateinit var systemBars: MapSystemBars
     private lateinit var chromeRoot: FrameLayout
     private lateinit var topChrome: View
     private lateinit var searchBox: EditText
@@ -156,30 +160,35 @@ class MainActivity : ComponentActivity() {
         fonts = Fonts(assets)
         locationController = LocationController(this)
         locationController.onLocationFix = {
-            if (::mapControls.isInitialized) mapControls.locationButton.setColorFilter(Palette.googleBlue)
+            if (::mapControls.isInitialized) mapControls.locationButton.setColorFilter(palette.accent)
         }
-        locationController.onLastKnown = { loc ->
+        // The initial fix may arrive before MapLibre is ready. A return from
+        // an external app must not override a pan or an active search.
+        if (savedInstanceState == null) locationController.onLastKnown = { loc ->
             mapController.centerOn(loc, 14.0, animate = false)
         }
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = true
-            isAppearanceLightNavigationBars = true
+            isAppearanceLightStatusBars = !isNight
+            isAppearanceLightNavigationBars = !isNight
         }
         val windowRoot = FrameLayout(this)
-        mapView = MapView(this)
+        mapView = OfflineMapView(this)
         windowRoot.addView(mapView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        systemBars = MapSystemBars(this)
+        windowRoot.addView(systemBars, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         val root = FrameLayout(this).apply {
             isFocusableInTouchMode = true
-            descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
+            descendantFocusability = android.view.ViewGroup.FOCUS_BEFORE_DESCENDANTS
         }
         chromeRoot = root
         windowRoot.addView(root, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         ViewCompat.setOnApplyWindowInsetsListener(windowRoot) { _, insets ->
             val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or
                 WindowInsetsCompat.Type.displayCutout())
+            systemBars.safe = safe
             val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
             val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
             if (isImeVisible != imeVisible) {
@@ -197,52 +206,32 @@ class MainActivity : ComponentActivity() {
             insets
         }
 
-        // ---- Top: floating search bar + category chips row (stage 3 shell)
-        val topContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val topContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+        }
         topChrome = topContainer
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            val params = topContainer.layoutParams as FrameLayout.LayoutParams
+            val column = searchColumnWidth(root.width, mapView.width > mapView.height)
+            if (params.width != column) {
+                params.width = column
+                topContainer.layoutParams = params
+            }
             updateFabOffset()
             updateMapChrome()
         }
-        val searchBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = rounded(Color.WHITE, 26f)
-            elevation = dp(4).toFloat()
-            setPaddingRelative(dp(4), 0, dp(4), 0)
-        }
-        val searchLeadingIcon = android.widget.ImageButton(this).apply {
-            setImageResource(R.drawable.ic_search_24)
-            setColorFilter(Palette.googleBlue)
-            scaleType = android.widget.ImageView.ScaleType.CENTER
-            background = ripple()
-            isClickable = false
-            isFocusable = false
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-        searchBar.addView(searchLeadingIcon, LinearLayout.LayoutParams(dp(48), dp(48)))
-        searchBox = EditText(this).apply {
-            hint = "חיפוש ב־PocketIL"
-            typeface = fonts.regular
-            textSize = 16f
-            setTextColor(Palette.textPrimary)
-            setHintTextColor(Palette.textSecondary)
-            setSingleLine()
-            background = null
-            textDirection = View.TEXT_DIRECTION_RTL
-            setPaddingRelative(dp(2), 0, dp(8), 0)
-        }
-        searchBar.addView(searchBox, LinearLayout.LayoutParams(0, dp(52), 1f))
-        // No trailing gear: settings lives in the bottom navigation bar now.
-        topContainer.addView(searchBar, LinearLayout.LayoutParams(MATCH_PARENT, dp(52)))
+        val searchBar = MapSearchBar(this, fonts, { searchController.dismiss() }, ::openOfflineData)
+        searchBox = searchBar.input
+        topContainer.addView(searchBar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         // Category chips under the search bar (hidden while results are up)
         chips = CategoryChipsView(this, fonts)
-        chips.moreIconRes = R.drawable.ic_expand_more_24
+        chips.moreIconRes = R.drawable.ic_more_categories
         chips.onMore = { showMoreCategories() }
         chips.setCategories(defaultCategories())
         topContainer.addView(chips.view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-            topMargin = dp(8)
+            topMargin = dp(4)
         })
         searchAreaButton = pillButton(fonts, "חפש באזור הזה", R.drawable.ic_refresh_24, false) {
             mapController.visibleArea(searchAreaInsets())?.let { (area, center) ->
@@ -258,7 +247,7 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER_HORIZONTAL
             topMargin = dp(8)
         })
-        root.addView(topContainer, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+        root.addView(topContainer, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP or Gravity.START).apply {
             setMargins(dp(12), dp(8), dp(12), 0)
         })
 
@@ -266,7 +255,7 @@ class MainActivity : ComponentActivity() {
         resultsScroll = ResultsViewport(this)
         resultsList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         resultsScroll.setContent(resultsList)
-        resultsScroll.background = rounded(Color.WHITE, 16f)
+        resultsScroll.background = rounded(palette.surface, 16f)
         resultsScroll.elevation = dp(2).toFloat()
         resultsScroll.visibility = View.GONE
         root.addView(resultsScroll, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
@@ -410,7 +399,7 @@ class MainActivity : ComponentActivity() {
         root.addView(centerProgress, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
 
         styleManager = MapStyleManager(this)
-        markerManager = MarkerManager()
+        markerManager = MarkerManager(isNight)
         mapController = MapController(this, lifecycleScope, mapView, directory,
             styleManager, markerManager, locationController)
         resultsView = ResultsListView(resultsScroll, resultsList, fonts)
@@ -562,29 +551,14 @@ class MainActivity : ComponentActivity() {
 
         setContentView(windowRoot)
         root.requestFocus()
+        root.descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
         ViewCompat.requestApplyInsets(windowRoot)
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
         mapView.onCreate(savedInstanceState)
-        mapController.setup()
+        mapController.setup(restoreCamera = savedInstanceState != null)
         searchController.attach(searchBox)
-        // Google-style search mode: the leading magnifier becomes a back
-        // arrow while the box is focused, and tapping it exits search.
         searchController.onFocusChanged = { focused ->
-            if (focused) {
-                searchLeadingIcon.setImageResource(R.drawable.ic_arrow_back_24)
-                searchLeadingIcon.contentDescription = "חזרה למפה"
-                searchLeadingIcon.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-                searchLeadingIcon.isClickable = true
-                searchLeadingIcon.isFocusable = true
-                searchLeadingIcon.setOnClickListener { searchController.dismiss() }
-            } else {
-                searchLeadingIcon.setImageResource(R.drawable.ic_search_24)
-                searchLeadingIcon.contentDescription = null
-                searchLeadingIcon.setOnClickListener(null)
-                searchLeadingIcon.isClickable = false
-                searchLeadingIcon.isFocusable = false
-                searchLeadingIcon.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }
+            searchBar.setEditing(focused)
             updateResultsPlacement()
         }
         installBackHandling()
@@ -640,7 +614,7 @@ class MainActivity : ComponentActivity() {
             panelConfirmation(fonts,
                 "להוריד את נתוני המפה?",
                 "ההורדה חד-פעמית, דורשת חיבור לאינטרנט ותופסת נפח אחסון משמעותי בטלפון. כדאי להתחבר ל-Wi-Fi. אפשר לעקוב אחרי ההתקדמות במסך נתוני אופליין.",
-                "התחלת ההורדה", onDismiss = { firstRunConfirm = null }, positiveColor = Palette.googleBlue) {
+                "התחלת ההורדה", onDismiss = { firstRunConfirm = null }, positiveColor = palette.accent) {
                 openOfflineData(); dataManager.startDownload()
             }
         }
@@ -670,12 +644,22 @@ class MainActivity : ComponentActivity() {
     /** Bar visible on the three tabs; hidden under place sheet / results /
      * modal sheets. Also re-parks the floating buttons. */
     private fun updateChrome() {
+        val panel = screenState.top == ScreenState.Layer.SAVED || screenState.top == ScreenState.Layer.SETTINGS
+        topChrome.visibility = if (panel || navActive()) View.GONE else View.VISIBLE
+        val modal = layersSheet.isShowing || moreSheet.isShowing || routePanel.isShowing
+        val behind = if (panel || modal) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        mapView.importantForAccessibility = behind
+        topChrome.importantForAccessibility = behind
+        resultsScroll.importantForAccessibility = behind
+        placeCard.card.importantForAccessibility = behind
         val tabLayer = when (screenState.top) {
             ScreenState.Layer.MAP, ScreenState.Layer.SETTINGS, ScreenState.Layer.SAVED -> true
             else -> false
         }
         bottomBar.view.visibility =
-            if (tabLayer && !isImeVisible && !layersSheet.isShowing && !routePanel.isShowing && !navActive()) View.VISIBLE else View.GONE
+            if (tabLayer && !isImeVisible && !modal && !navActive()) View.VISIBLE else View.GONE
+        systemBars.setSurfaces(panel, bottomBar.view.visibility == View.VISIBLE)
         when (screenState.top) {
             ScreenState.Layer.MAP -> bottomBar.setSelected(BottomNavBar.Tab.EXPLORE)
             ScreenState.Layer.SETTINGS -> bottomBar.setSelected(BottomNavBar.Tab.SETTINGS)
@@ -683,7 +667,7 @@ class MainActivity : ComponentActivity() {
             else -> Unit
         }
         downloadPromptCard.visibility = if (offlineDataMissing && screenState.top == ScreenState.Layer.MAP &&
-            !isImeVisible && !layersSheet.isShowing && !routePanel.isShowing && !navActive()) View.VISIBLE else View.GONE
+            !isImeVisible && !modal && !navActive()) View.VISIBLE else View.GONE
         updateResultsPlacement()
         updateSearchAreaButton()
         updateFabOffset()
@@ -719,16 +703,16 @@ class MainActivity : ComponentActivity() {
     /** Google-Maps-style chip categories, mapped to the category ids stored
      * in israel_directory.db (data-2026-12). */
     private fun defaultCategories(): List<CategoryChipsView.Category> = listOf(
-        CategoryChipsView.Category("מסעדות", setOf("restaurant", "casual_eatery"), R.drawable.map_marker_food),
-        CategoryChipsView.Category("בתי קפה", setOf("cafe", "coffee_shop"), R.drawable.map_marker_food),
-        CategoryChipsView.Category("תחנות דלק", setOf("gas_station", "fuel", "gas", "fueling_station"), R.drawable.map_marker_transport),
-        CategoryChipsView.Category("בתי מלון", setOf("hotel"), R.drawable.map_marker_lodging),
-        CategoryChipsView.Category("סופרמרקט", setOf("supermarket", "grocery", "greengrocer"), R.drawable.map_marker_retail),
-        CategoryChipsView.Category("בתי מרקחת", setOf("pharmacy", "pharmacy_and_drug_store"), R.drawable.map_marker_health),
-        CategoryChipsView.Category("בנקים וכספומטים", setOf("bank", "bank_or_credit_union", "atm"), R.drawable.map_marker_money),
-        CategoryChipsView.Category("חניה", setOf("parking", "parking_entrance"), R.drawable.map_marker_transport),
-        CategoryChipsView.Category("קניונים", setOf("shopping_mall", "mall"), R.drawable.map_marker_retail),
-        CategoryChipsView.Category("חופים", setOf("beach"), R.drawable.map_marker_leisure),
+        CategoryChipsView.Category("מסעדות", setOf("restaurant", "casual_eatery"), R.drawable.ic_category_restaurant),
+        CategoryChipsView.Category("בתי קפה", setOf("cafe", "coffee_shop"), R.drawable.ic_category_coffee),
+        CategoryChipsView.Category("תחנות דלק", setOf("gas_station", "fuel", "gas", "fueling_station"), R.drawable.ic_category_fuel),
+        CategoryChipsView.Category("בתי מלון", setOf("hotel"), R.drawable.ic_category_hotel),
+        CategoryChipsView.Category("סופרמרקט", setOf("supermarket", "grocery", "greengrocer"), R.drawable.ic_category_market),
+        CategoryChipsView.Category("בתי מרקחת", setOf("pharmacy", "pharmacy_and_drug_store"), R.drawable.ic_category_pharmacy),
+        CategoryChipsView.Category("בנקים וכספומטים", setOf("bank", "bank_or_credit_union", "atm"), R.drawable.ic_category_bank),
+        CategoryChipsView.Category("חניה", setOf("parking", "parking_entrance"), R.drawable.ic_category_parking),
+        CategoryChipsView.Category("קניונים", setOf("shopping_mall", "mall"), R.drawable.ic_category_shopping),
+        CategoryChipsView.Category("חופים", setOf("beach"), R.drawable.ic_category_beach),
     )
 
     /** Extra categories behind the trailing "עוד" chip: ids the Hebrew label
@@ -781,22 +765,12 @@ class MainActivity : ComponentActivity() {
                 })
             }
         }
-        val scroll = android.widget.ScrollView(this).apply {
-            addView(column)
-            // The sheet wraps content; cap very tall lists near half the screen.
-            maximumHeight(dp(420))
-        }
-        moreSheet.show(scroll)
+        moreSheet.onDismiss = ::updateChrome
+        moreSheet.show(column)
+        updateChrome()
     }
 
-    private fun View.maximumHeight(px: Int) {
-        addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-            if (v.height > px) v.layoutParams = v.layoutParams.apply { height = px }
-        }
-    }
-
-    /** Layers bottom sheet: only toggles for layers the data actually has
-     * (report 3.6). Today that is the business-marker layer. */
+    /** Only surface the business layer available in the installed offline map. */
     private fun showLayersDialog() {
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(layersSheet.titleView("שכבות מפה"))
@@ -805,14 +779,16 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(56)
             setPaddingRelative(dp(16), dp(6), dp(16), dp(6))
-            background = rounded(Palette.menuSurface, 16f)
+            background = rounded(palette.menuSurface, 16f)
         }
-        row.addView(iconView(R.drawable.ic_layers_24, Palette.textSecondary).apply {
+        row.addView(iconView(R.drawable.ic_location_on_24, palette.accent, 40).apply {
+            background = rounded(palette.accentSurface, 14f)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         })
         row.addView(TextView(this).apply {
             text = "סמני עסקים על המפה"
-            textSize = 16f; typeface = fonts.regular; setTextColor(Palette.textPrimary)
+            textSize = 16f; typeface = fonts.regular; setTextColor(palette.textPrimary)
             textDirection = View.TEXT_DIRECTION_RTL
             setPaddingRelative(dp(12), 0, dp(12), 0)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -821,6 +797,7 @@ class MainActivity : ComponentActivity() {
             isChecked = markersEnabled
             contentDescription = "סמני עסקים על המפה"
             minHeight = dp(48)
+            minWidth = dp(48)
             setOnCheckedChangeListener { _, checked ->
                 markersEnabled = checked
                 mapController.setMarkersEnabled(checked)
@@ -846,7 +823,7 @@ class MainActivity : ComponentActivity() {
 
     /** Keep controls above bottom overlays, never above a side panel. */
     private fun updateFabOffset() {
-        if (navActive() || isImeVisible || layersSheet.isShowing || routePanel.isShowing ||
+        if (navActive() || isImeVisible || layersSheet.isShowing || moreSheet.isShowing || routePanel.isShowing ||
             screenState.top == ScreenState.Layer.SAVED || screenState.top == ScreenState.Layer.SETTINGS) {
             mapControls.visibility = View.INVISIBLE
             return
@@ -861,7 +838,11 @@ class MainActivity : ComponentActivity() {
         }
         if (cardVisible && !side) bottom = maxOf(bottom, chromeRoot.height - placeCard.card.top)
         if (::resultsView.isInitialized) bottom = maxOf(bottom, bottomResultsOcclusion())
-        mapControls.position(maxOf(topChrome.bottom, topResultsOcclusion()), bottom, side)
+        // A narrow search column leaves the opposite edge usable even in
+        // split-screen. Results still reserve their own measured bounds.
+        val freeEdge = chromeRoot.width - topChrome.width - dp(24)
+        val top = if (freeEdge >= dp(152)) 0 else topChrome.bottom
+        mapControls.position(maxOf(top, topResultsOcclusion()), bottom, side)
     }
 
     // ---- In-app routing (nav/) -----------------------------------------------
@@ -1090,6 +1071,7 @@ class MainActivity : ComponentActivity() {
                     guidanceView.isShowing -> stopNavigation()
                     routePanel.isShowing -> routePanel.dismiss()
                     layersSheet.isShowing -> layersSheet.dismiss()
+                    moreSheet.isShowing -> moreSheet.dismiss()
                     else -> when (screenState.top) {
                         ScreenState.Layer.SETTINGS -> { settings.back(); updateChrome() }
                         ScreenState.Layer.SAVED -> savedPanel.close()
@@ -1121,6 +1103,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        locationController.onLastKnown = null
         mapView.onPause()
         locationController.stop()
     }

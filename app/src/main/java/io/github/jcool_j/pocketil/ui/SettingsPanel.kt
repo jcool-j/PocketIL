@@ -5,7 +5,6 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.net.Uri
 import android.text.BidiFormatter
 import android.view.Gravity
@@ -19,7 +18,6 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import io.github.jcool_j.pocketil.R
 import io.github.jcool_j.pocketil.data.AppUpdateState
 import java.text.NumberFormat
@@ -185,7 +183,7 @@ class SettingsPanel(
         heading(label)
         return LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = context.rounded(Palette.menuSurface, 20f)
+            background = context.rounded(context.palette.menuSurface, 20f)
             clipToOutline = true
             content.addView(this, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
                 marginStart = context.dp(12)
@@ -203,13 +201,13 @@ class SettingsPanel(
         val app = settingsGroup("אפליקציה")
         val fallback = "גרסה מותקנת: ${versionName()}"
         val update = createRow(R.drawable.ic_refresh_24, "עדכון אפליקציה", fallback,
-            Palette.textPrimary, false, onCheckAppUpdate)
+            context.palette.textPrimary, false, onCheckAppUpdate)
         update.subtitle.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         app.addView(update.row)
         val progress = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             contentDescription = "התקדמות הורדת העדכון"
-            progressTintList = ColorStateList.valueOf(Palette.googleBlue)
+            progressTintList = ColorStateList.valueOf(context.palette.accent)
         }
         app.addView(progress, LinearLayout.LayoutParams(MATCH_PARENT, context.dp(12)).apply {
             setMargins(context.dp(16), 0, context.dp(16), context.dp(10))
@@ -239,14 +237,14 @@ class SettingsPanel(
     private fun showOffline() {
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = context.rounded(Palette.activeBlueBg, 20f)
+            background = context.rounded(context.palette.accentSurface, 20f)
             setPadding(context.dp(16), context.dp(14), context.dp(16), context.dp(14))
         }
-        card.addView(context.panelText(fonts, "מצב הנתונים במכשיר", 16f, Palette.textPrimary).apply {
+        card.addView(context.panelText(fonts, "מצב הנתונים במכשיר", 16f, context.palette.textPrimary).apply {
             typeface = fonts.bold
             ViewCompat.setAccessibilityHeading(this, true)
         })
-        statusView = context.panelText(fonts, "", 14f, Palette.textSecondary).apply {
+        statusView = context.panelText(fonts, "", 14f, context.palette.textSecondary).apply {
             setPadding(0, context.dp(4), 0, 0)
             setLineSpacing(context.dp(3).toFloat(), 1f)
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -260,12 +258,12 @@ class SettingsPanel(
         })
         refreshStatus()
 
-        val transferLabel = context.panelText(fonts, "", 14f, Palette.textPrimary).apply {
+        val transferLabel = context.panelText(fonts, "", 14f, context.palette.textPrimary).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         val progress = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
-            progressTintList = ColorStateList.valueOf(Palette.googleBlue)
-            indeterminateTintList = ColorStateList.valueOf(Palette.googleBlue)
+            progressTintList = ColorStateList.valueOf(context.palette.accent)
+            indeterminateTintList = ColorStateList.valueOf(context.palette.accent)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             max = 100
         }
@@ -281,7 +279,7 @@ class SettingsPanel(
         updateRow = updateCheck("בדיקת עדכון נתונים", "בדיקה בלבד, ללא הורדה",
             dataUpdateText(), onCheckDataUpdate)
         val downloadAction = settingsRow(R.drawable.ic_download_24, "הורדת חבילת הנתונים",
-            "מפה, מאגר עסקים וניווט. נדרש חיבור לאינטרנט.", titleColor = Palette.googleBlue) {
+            "מפה, מאגר עסקים וניווט. נדרש חיבור לאינטרנט.", titleColor = context.palette.accent) {
             if (!transferBusy) {
                 setTransferError(null)
                 onDownload()
@@ -300,7 +298,7 @@ class SettingsPanel(
         content.addView(context.divider())
         heading("ניהול אחסון")
         val deleteAction = settingsRow(R.drawable.ic_delete_24, "מחיקת הנתונים מהמכשיר",
-            "מסירה את חבילת האופליין. מקומות שמורים לא יימחקו.", titleColor = Palette.destructive) {
+            "מסירה את חבילת האופליין. מקומות שמורים לא יימחקו.", titleColor = context.palette.destructive) {
             confirmDelete()
         }
         content.addView(deleteAction)
@@ -332,7 +330,7 @@ class SettingsPanel(
         }
         ui.container.visibility = if (label == null) View.GONE else View.VISIBLE
         ui.progress.visibility = if (busy) View.VISIBLE else View.GONE
-        ui.label.setTextColor(if (busy) Palette.textPrimary else Palette.destructive)
+        ui.label.setTextColor(if (busy) context.palette.textPrimary else context.palette.destructive)
         // TalkBack should announce phase/error changes, not every incoming percentage.
         ui.label.accessibilityLiveRegion = if (operation?.label != null && !operation.isFinishing)
             View.ACCESSIBILITY_LIVE_REGION_NONE else View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -360,21 +358,21 @@ class SettingsPanel(
     }
 
     private fun settingsRow(
-        icon: Int, title: String, subtitle: String, titleColor: Int = Palette.textPrimary,
+        icon: Int, title: String, subtitle: String, titleColor: Int = context.palette.textPrimary,
         subpage: Boolean = false, onTap: () -> Unit,
     ): View = createRow(icon, title, subtitle, titleColor, subpage, onTap).row
 
     private fun createRow(icon: Int, title: String, subtitle: String, titleColor: Int,
                           subpage: Boolean, onTap: () -> Unit): Row {
         val titleView = context.panelText(fonts, title, 16f, titleColor)
-        val subtitleView = context.panelText(fonts, subtitle, 13f, Palette.textSecondary)
+        val subtitleView = context.panelText(fonts, subtitle, 13f, context.palette.textSecondary)
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = context.dp(64)
             setPaddingRelative(context.dp(16), context.dp(6), context.dp(16), context.dp(6))
             foreground = context.ripple()
-            addView(context.iconView(icon, Palette.textSecondary).apply {
+            addView(context.iconView(icon, context.palette.textSecondary).apply {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             })
             addView(LinearLayout(context).apply {
@@ -384,7 +382,7 @@ class SettingsPanel(
                 addView(subtitleView)
             }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             if (subpage) {
-                addView(context.iconView(R.drawable.ic_arrow_back_24, Palette.textSecondary, 18).apply {
+                addView(context.iconView(R.drawable.ic_arrow_back_24, context.palette.textSecondary, 18).apply {
                     // The vector auto-mirrors. Rotate a back arrow to point into the subpage.
                     rotation = 180f
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -399,7 +397,7 @@ class SettingsPanel(
 
     private fun updateCheck(title: String, fallback: String, value: String?, onTap: () -> Unit,
                             parent: LinearLayout = content): UpdateRow {
-        val views = createRow(R.drawable.ic_refresh_24, title, fallback, Palette.textPrimary, false, onTap)
+        val views = createRow(R.drawable.ic_refresh_24, title, fallback, context.palette.textPrimary, false, onTap)
         views.subtitle.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         parent.addView(views.row)
         return UpdateRow(views.row, views.title, title, views.subtitle, fallback).also { it.show(value) }
@@ -415,8 +413,8 @@ class SettingsPanel(
                 else -> baseTitle
             }
             subtitle.text = value ?: fallback
-            subtitle.setTextColor(if (state == OfflineUpdateState.ERROR) Palette.destructive
-                else Palette.textSecondary)
+            subtitle.setTextColor(if (state == OfflineUpdateState.ERROR) row.context.palette.destructive
+                else row.context.palette.textSecondary)
         }
     }
 
@@ -431,7 +429,7 @@ class SettingsPanel(
             // Announce state changes, not every single percentage tick.
             subtitle.accessibilityLiveRegion = if (state.progress == null)
                 View.ACCESSIBILITY_LIVE_REGION_POLITE else View.ACCESSIBILITY_LIVE_REGION_NONE
-            subtitle.setTextColor(if (state.error) Palette.destructive else Palette.textSecondary)
+            subtitle.setTextColor(if (state.error) row.context.palette.destructive else row.context.palette.textSecondary)
             bar.visibility = if (state.progress == null) View.GONE else View.VISIBLE
             bar.progress = state.progress ?: 0
         }
@@ -446,7 +444,7 @@ class SettingsPanel(
         } catch (_: Exception) {
             "לא ניתן לקרוא את האבחון. חזרו להגדרות ונסו שוב."
         }
-        content.addView(context.panelText(fonts, text, 15f, Palette.textPrimary).apply {
+        content.addView(context.panelText(fonts, text, 15f, context.palette.textPrimary).apply {
             setPadding(context.dp(16), context.dp(14), context.dp(16), 0)
             setTextIsSelectable(true)
         })
@@ -458,7 +456,7 @@ class SettingsPanel(
 
         fun paragraph(text: String, paddingTop: Int = 10): TextView = TextView(context).apply {
             this.text = text
-            textSize = 15f; typeface = fonts.regular; setTextColor(Palette.textPrimary)
+            textSize = 15f; typeface = fonts.regular; setTextColor(context.palette.textPrimary)
             textDirection = View.TEXT_DIRECTION_RTL
             gravity = Gravity.START
             setPadding(context.dp(16), context.dp(paddingTop), context.dp(16), 0)
@@ -486,7 +484,7 @@ class SettingsPanel(
         ).forEach {
             content.addView(TextView(context).apply {
                 text = "• $it"
-                textSize = 14f; typeface = fonts.regular; setTextColor(Palette.textSecondary)
+                textSize = 14f; typeface = fonts.regular; setTextColor(context.palette.textSecondary)
                 textDirection = View.TEXT_DIRECTION_RTL
                 setPadding(context.dp(16), context.dp(4), context.dp(16), 0)
             })
@@ -494,7 +492,7 @@ class SettingsPanel(
     }
 
     private fun linkRow(title: String, url: String): View =
-        context.listRow(fonts, R.drawable.ic_share_24, title, titleColor = Palette.googleBlue) {
+        context.listRow(fonts, R.drawable.ic_share_24, title, titleColor = context.palette.accent) {
             try {
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
             } catch (_: ActivityNotFoundException) {
@@ -541,7 +539,7 @@ internal fun Context.panelSurface() = object : LinearLayout(this) {
 }.apply {
     orientation = LinearLayout.VERTICAL
     layoutDirection = View.LAYOUT_DIRECTION_RTL
-    setBackgroundColor(Color.WHITE)
+    setBackgroundColor(palette.surface)
     visibility = View.GONE
 }
 
@@ -561,21 +559,15 @@ internal fun Context.panelHeader(fonts: Fonts, title: String, backLabel: String,
         gravity = Gravity.CENTER_VERTICAL
         setPaddingRelative(dp(8), dp(8), dp(16), dp(8))
     }
-    ViewCompat.setOnApplyWindowInsetsListener(header) { view, insets ->
-        val safe = insets.getInsets(WindowInsetsCompat.Type.statusBars() or
-            WindowInsetsCompat.Type.displayCutout())
-        // This panel overlays MainActivity's edge-to-edge map. The host still owns bottom nav insets.
-        view.setPaddingRelative(dp(8) + safe.right, safe.top + dp(8), dp(16) + safe.left, dp(8))
-        insets
-    }
+    // MainActivity already places the panel inside the safe area.
     val button = FrameLayout(this).apply {
         contentDescription = backLabel
         foreground = ripple()
-        addView(iconView(R.drawable.ic_arrow_back_24, Palette.textPrimary),
+        addView(iconView(R.drawable.ic_arrow_back_24, palette.textPrimary),
             FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
         setOnClickListener { onBack() }
     }
-    val heading = panelText(fonts, title, 21f, Palette.textPrimary).apply {
+    val heading = panelText(fonts, title, 21f, palette.textPrimary).apply {
         typeface = fonts.bold
         ViewCompat.setAccessibilityHeading(this, true)
         setPaddingRelative(dp(8), 0, 0, 0)
@@ -586,10 +578,10 @@ internal fun Context.panelHeader(fonts: Fonts, title: String, backLabel: String,
 }
 
 internal fun Context.panelConfirmation(fonts: Fonts, title: String, message: CharSequence, positive: String,
-                                       onDismiss: () -> Unit, positiveColor: Int = Palette.destructive,
+                                       onDismiss: () -> Unit, positiveColor: Int = palette.destructive,
                                        onConfirm: () -> Unit): AlertDialog =
     AlertDialog.Builder(this)
-        .setCustomTitle(panelText(fonts, title, 20f, Palette.textPrimary).apply {
+        .setCustomTitle(panelText(fonts, title, 20f, palette.textPrimary).apply {
             typeface = fonts.bold
             ViewCompat.setAccessibilityHeading(this, true)
             setPaddingRelative(dp(24), dp(20), dp(24), dp(8))
@@ -601,7 +593,7 @@ internal fun Context.panelConfirmation(fonts: Fonts, title: String, message: Cha
             dialog.setOnDismissListener { onDismiss() }
             dialog.show()
             dialog.window?.decorView?.layoutDirection = View.LAYOUT_DIRECTION_RTL
-            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(Palette.googleBlue)
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(palette.accent)
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(positiveColor)
             dialog.findViewById<TextView>(android.R.id.message)?.apply {
                 typeface = fonts.regular

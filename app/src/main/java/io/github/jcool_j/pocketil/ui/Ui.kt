@@ -2,7 +2,6 @@ package io.github.jcool_j.pocketil.ui
 
 import android.content.Context
 import android.content.res.AssetManager
-import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
@@ -12,17 +11,6 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-
-/** Shared colors (Google-Maps palette). Single source for every screen component. */
-object Palette {
-    val googleBlue = Color.rgb(11, 87, 208)
-    val textPrimary = Color.rgb(32, 33, 36)
-    val textSecondary = Color.rgb(95, 99, 104)
-    val hairline = Color.rgb(218, 220, 224)
-    val menuSurface = Color.rgb(246, 248, 252)
-    val activeBlueBg = Color.rgb(211, 227, 253)
-    val destructive = Color.rgb(217, 48, 37)
-}
 
 /** Bundled Heebo faces; loaded once in MainActivity and handed to components. */
 class Fonts(assets: AssetManager) {
@@ -45,8 +33,6 @@ fun Context.iconView(res: Int, tint: Int, sizeDp: Int = 24): ImageView =
         layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
     }
 
-// ---- Google-Maps-style building blocks (stage 3 menu redesign) --------------
-
 /** Standard ripple for tappable rows and buttons. */
 fun Context.ripple(): android.graphics.drawable.Drawable? {
     val tv = TypedValue()
@@ -54,19 +40,19 @@ fun Context.ripple(): android.graphics.drawable.Drawable? {
     return androidx.core.content.ContextCompat.getDrawable(this, tv.resourceId)
 }
 
-/** Hairline divider, full width, 1px tall (Google list separators). */
+/** One physical pixel, including on high density screens. */
 fun Context.divider(): View = View(this).apply {
-    setBackgroundColor(Palette.hairline)
+    setBackgroundColor(palette.hairline)
     layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
 }
 
 /**
- * Google-Maps list row: 24dp leading icon, title (16sp) + optional subtitle
+ * Menu row with a 24dp leading icon, title (16sp) + optional subtitle
  * (13sp), 56dp min height, ripple, RTL. Used by settings, saved places and
  * the layers sheet so every menu in the app shares one look.
  */
 fun Context.listRow(fonts: Fonts, iconRes: Int?, title: String, subtitle: String? = null,
-                    titleColor: Int = Palette.textPrimary, onTap: (() -> Unit)? = null): LinearLayout {
+                    titleColor: Int = palette.textPrimary, onTap: (() -> Unit)? = null): LinearLayout {
     val row = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -79,7 +65,7 @@ fun Context.listRow(fonts: Fonts, iconRes: Int?, title: String, subtitle: String
         }
     }
     if (iconRes != null) {
-        row.addView(iconView(iconRes, Palette.textSecondary))
+        row.addView(iconView(iconRes, palette.textSecondary))
     }
     val texts = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -93,7 +79,7 @@ fun Context.listRow(fonts: Fonts, iconRes: Int?, title: String, subtitle: String
     if (subtitle != null) {
         texts.addView(TextView(this).apply {
             text = subtitle
-            textSize = 13f; typeface = fonts.regular; setTextColor(Palette.textSecondary)
+            textSize = 13f; typeface = fonts.regular; setTextColor(palette.textSecondary)
             textDirection = View.TEXT_DIRECTION_RTL
         })
     }
@@ -101,11 +87,7 @@ fun Context.listRow(fonts: Fonts, iconRes: Int?, title: String, subtitle: String
     return row
 }
 
-/**
- * Google-Maps action pill: 36dp tall, fully rounded, leading 18dp icon.
- * Filled = blue background/white text (primary action); tonal = light blue
- * background, blue text (secondary actions).
- */
+/** Filled or tonal actions grow past 48dp when the label needs more space. */
 fun Context.pillButton(fonts: Fonts, label: String, iconRes: Int?, filled: Boolean,
                        onTap: () -> Unit): TextView =
     TextView(this).apply {
@@ -113,12 +95,11 @@ fun Context.pillButton(fonts: Fonts, label: String, iconRes: Int?, filled: Boole
         gravity = Gravity.CENTER
         textSize = 14f
         typeface = fonts.medium
-        foreground = ripple()
-        background = GradientDrawable().apply {
-            cornerRadius = dp(24).toFloat()
-            setColor(if (filled) Palette.googleBlue else Palette.activeBlueBg)
-        }
-        val fg = if (filled) Color.WHITE else Palette.googleBlue
+        isFocusable = true
+        background = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(palette.ripple),
+            rounded(if (filled) palette.accent else palette.accentSurface, 32f), null)
+        val fg = if (filled) palette.onAccent else palette.accent
         setTextColor(fg)
         if (iconRes != null) {
             setCompoundDrawablesRelativeWithIntrinsicBounds(iconRes, 0, 0, 0)
@@ -127,13 +108,14 @@ fun Context.pillButton(fonts: Fonts, label: String, iconRes: Int?, filled: Boole
         }
         setPadding(dp(14), 0, dp(14), 0)
         minHeight = dp(48)
+        minWidth = dp(48)
         setOnClickListener { onTap() }
     }
 
 /** Section header for menu screens (Google settings style). */
 fun Context.sectionHeader(fonts: Fonts, text: String): TextView = TextView(this).apply {
     this.text = text
-    textSize = 14f; typeface = fonts.medium; setTextColor(Palette.textSecondary)
+    textSize = 14f; typeface = fonts.medium; setTextColor(palette.textSecondary)
     setPadding(dp(16), dp(18), dp(16), dp(6))
     textDirection = View.TEXT_DIRECTION_RTL
 }
@@ -144,20 +126,20 @@ internal fun Context.mapControlButton(icon: Int, label: String, onTap: () -> Uni
         contentDescription = label
         tooltipText = label
         setImageResource(icon)
-        setColorFilter(Palette.textSecondary)
+        setColorFilter(palette.textSecondary)
         scaleType = ImageView.ScaleType.CENTER
         setPadding(0, 0, 0, 0)
         minimumHeight = dp(48)
         minimumWidth = dp(48)
         isFocusable = true
-        elevation = dp(4).toFloat()
+        elevation = dp(3).toFloat()
         background = android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(0x331A73E8),
+            android.content.res.ColorStateList.valueOf(palette.ripple),
             android.graphics.drawable.StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), rounded(Color.WHITE, 28f).apply {
-                    setStroke(dp(2), Palette.googleBlue)
+                addState(intArrayOf(android.R.attr.state_focused), rounded(palette.surface, 28f).apply {
+                    setStroke(dp(2), palette.accent)
                 })
-                addState(intArrayOf(), rounded(Color.WHITE, 28f))
+                addState(intArrayOf(), rounded(palette.surface, 28f))
             }, null)
         setOnClickListener { onTap() }
     }

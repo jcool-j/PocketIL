@@ -26,7 +26,7 @@ class ResultsViewport(context: Context) : LinearLayout(context) {
     internal val heading = TextView(context).apply {
         textSize = 16f
         gravity = Gravity.START or Gravity.CENTER_VERTICAL
-        setTextColor(Palette.textPrimary)
+        setTextColor(context.palette.textPrimary)
         setPaddingRelative(context.dp(18), context.dp(8), context.dp(16), 0)
         maxLines = 1
         textDirection = View.TEXT_DIRECTION_RTL
@@ -39,7 +39,7 @@ class ResultsViewport(context: Context) : LinearLayout(context) {
         isFocusable = true
         addView(heading, FrameLayout.LayoutParams(-1, -1))
         addView(View(context).apply {
-            background = context.rounded(Palette.textSecondary, 2f)
+            background = context.rounded(context.palette.textSecondary, 2f)
         }, FrameLayout.LayoutParams(context.dp(36), context.dp(4), Gravity.TOP or Gravity.CENTER_HORIZONTAL)
             .apply { topMargin = context.dp(6) })
         setOnClickListener {

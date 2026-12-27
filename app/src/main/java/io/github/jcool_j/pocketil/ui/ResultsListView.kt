@@ -40,7 +40,7 @@ class ResultsListView(
 
     fun setDocked(value: Boolean) {
         if (isDocked != value) {
-            scroll.background = ctx.rounded(android.graphics.Color.WHITE, if (value) 24f else 16f)
+            scroll.background = ctx.rounded(ctx.palette.surface, if (value) 24f else 16f)
             scroll.elevation = ctx.dp(if (value) 6 else 2).toFloat()
         }
         scroll.setMode(value, content == Content.ON_MAP)
@@ -249,7 +249,7 @@ class ResultsListView(
             }
             addView(android.widget.ImageView(ctx).apply {
                 setImageResource(markerRes(place.category))
-                background = ctx.rounded(Palette.menuSurface, 20f)
+                background = ctx.rounded(ctx.palette.menuSurface, 20f)
                 val inset = ctx.dp(5)
                 setPadding(inset, inset, inset, inset)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -275,7 +275,7 @@ class ResultsListView(
             isFocusable = true
             contentDescription = "חיפוש חוזר: ${bidi.unicodeWrap(entry)}"
             setOnClickListener { onHistorySelected?.invoke(entry) }
-            addView(ctx.iconView(R.drawable.ic_search_24, Palette.textSecondary, 18).apply {
+            addView(ctx.iconView(R.drawable.ic_search_24, ctx.palette.textSecondary, 18).apply {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }.also { (it.layoutParams as LinearLayout.LayoutParams).marginEnd = ctx.dp(12) })
             addView(label(entry, 15f, prominent = true, maxLines = 2).apply {
@@ -287,7 +287,7 @@ class ResultsListView(
             setImageResource(R.drawable.ic_close_24)
             scaleType = ImageView.ScaleType.CENTER
             background = ctx.ripple()
-            setColorFilter(Palette.textSecondary)
+            setColorFilter(ctx.palette.textSecondary)
             contentDescription = "הסרת ${bidi.unicodeWrap(entry)} מהיסטוריית החיפוש"
             setOnClickListener { onHistoryRemoved?.invoke(entry) }
         }, LinearLayout.LayoutParams(ctx.dp(48), ctx.dp(48)))
@@ -298,7 +298,7 @@ class ResultsListView(
             text = value
             typeface = if (prominent) fonts.medium else fonts.regular
             textSize = size
-            setTextColor(if (prominent) Palette.textPrimary else Palette.textSecondary)
+            setTextColor(if (prominent) ctx.palette.textPrimary else ctx.palette.textSecondary)
             gravity = Gravity.START
             textAlignment = View.TEXT_ALIGNMENT_VIEW_START
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
@@ -312,7 +312,7 @@ class ResultsListView(
     }
 
     private fun rowDivider() = View(ctx).apply {
-        setBackgroundColor(Palette.hairline)
+        setBackgroundColor(ctx.palette.hairline)
         layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, 1).apply {
             marginStart = ctx.dp(16)
             marginEnd = ctx.dp(16)

@@ -7,7 +7,6 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.net.Uri
 import android.text.TextUtils
 import android.view.Gravity
@@ -28,7 +27,7 @@ import androidx.core.view.ViewCompat
 import io.github.jcool_j.pocketil.R
 import io.github.jcool_j.pocketil.data.Place
 import io.github.jcool_j.pocketil.ui.Fonts
-import io.github.jcool_j.pocketil.ui.Palette
+import io.github.jcool_j.pocketil.ui.palette
 import io.github.jcool_j.pocketil.ui.divider
 import io.github.jcool_j.pocketil.ui.dp
 import io.github.jcool_j.pocketil.ui.pillButton
@@ -99,7 +98,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
             isFocusable = true
             setOnClickListener { toggleDetails() }
             addView(View(context).apply {
-                background = context.rounded(Palette.textSecondary, 2f)
+                background = context.rounded(context.palette.textSecondary, 2f)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }, FrameLayout.LayoutParams(context.dp(40), context.dp(4), Gravity.CENTER))
         }
@@ -107,7 +106,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         body.addView(handle, LinearLayout.LayoutParams(MATCH_PARENT, context.dp(48)))
         title = text(23f, true)
         ViewCompat.setAccessibilityHeading(title, true)
-        subtitle = text(14f, false, Palette.textSecondary)
+        subtitle = text(14f, false, context.palette.textSecondary)
         val texts = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(title)
@@ -116,7 +115,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         val close = ImageButton(context).apply {
             background = context.ripple()
             setImageResource(R.drawable.ic_close_24)
-            imageTintList = ColorStateList.valueOf(Palette.textSecondary)
+            imageTintList = ColorStateList.valueOf(context.palette.textSecondary)
             contentDescription = "סגירת כרטיס מקום"
             setOnClickListener { dismiss() }
         }
@@ -393,7 +392,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
 
     private fun detail(label: String, value: String, icon: Int, ltr: Boolean = false,
                        onTap: (() -> Unit)? = null) {
-        val valueView = text(15f, false, if (onTap != null) Palette.googleBlue else Palette.textPrimary).apply {
+        val valueView = text(15f, false, if (onTap != null) context.palette.accent else context.palette.textPrimary).apply {
             text = value
             if (ltr) textDirection = View.TEXT_DIRECTION_LTR
         }
@@ -409,14 +408,14 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
                 setOnClickListener { onTap() }
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
             }
-            val labelView = text(13f, true, Palette.textSecondary).apply { text = label }
+            val labelView = text(13f, true, context.palette.textSecondary).apply { text = label }
             if (onTap != null) {
                 labelView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 valueView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
             addView(android.widget.ImageView(context).apply {
                 setImageResource(icon)
-                imageTintList = ColorStateList.valueOf(Palette.textSecondary)
+                imageTintList = ColorStateList.valueOf(context.palette.textSecondary)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }, LinearLayout.LayoutParams(context.dp(20), context.dp(20)).apply {
                 marginEnd = context.dp(16)
@@ -430,7 +429,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         details.addView(context.divider())
     }
 
-    private fun text(sp: Float, strong: Boolean, color: Int = Palette.textPrimary) = TextView(context).apply {
+    private fun text(sp: Float, strong: Boolean, color: Int = context.palette.textPrimary) = TextView(context).apply {
         textSize = sp
         typeface = if (strong) fonts.bold else fonts.regular
         setTextColor(color)
@@ -499,7 +498,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         init {
             orientation = VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            background = context.rounded(Color.WHITE, 28f)
+            background = context.rounded(context.palette.surface, 28f)
             clipToOutline = true
             elevation = context.dp(8).toFloat()
         }

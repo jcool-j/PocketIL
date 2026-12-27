@@ -53,7 +53,7 @@ class SavedPanel(
         panel.addView(context.divider())
         ViewCompat.setAccessibilityPaneTitle(panel, "מקומות שמורים")
 
-        countView = context.panelText(fonts, "", 14f, Palette.textSecondary).apply {
+        countView = context.panelText(fonts, "", 14f, context.palette.textSecondary).apply {
             visibility = View.GONE
             setPaddingRelative(context.dp(16), context.dp(12), context.dp(16), context.dp(8))
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -63,7 +63,7 @@ class SavedPanel(
         val stack = FrameLayout(context)
         panel.addView(stack, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         placesList = ListView(context).apply {
-            divider = android.graphics.drawable.ColorDrawable(Palette.hairline)
+            divider = android.graphics.drawable.ColorDrawable(context.palette.hairline)
             dividerHeight = 1
             itemsCanFocus = true
             // Clicks are handled by the separate open and remove targets in each row.
@@ -142,19 +142,19 @@ class SavedPanel(
             gravity = Gravity.CENTER
             setPadding(context.dp(28), context.dp(24), context.dp(28), context.dp(24))
             addView(FrameLayout(context).apply {
-                background = context.rounded(Palette.activeBlueBg, 36f)
-                addView(context.iconView(R.drawable.ic_bookmark_border_24, Palette.googleBlue, 36).apply {
+                background = context.rounded(context.palette.accentSurface, 36f)
+                addView(context.iconView(R.drawable.ic_bookmark_border_24, context.palette.accent, 36).apply {
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }, FrameLayout.LayoutParams(context.dp(36), context.dp(36), Gravity.CENTER))
             }, LinearLayout.LayoutParams(context.dp(72), context.dp(72)))
-            addView(context.panelText(fonts, "עדיין אין מקומות שמורים", 20f, Palette.textPrimary).apply {
+            addView(context.panelText(fonts, "עדיין אין מקומות שמורים", 20f, context.palette.textPrimary).apply {
                 gravity = Gravity.CENTER
                 typeface = fonts.bold
                 ViewCompat.setAccessibilityHeading(this, true)
                 setPadding(0, context.dp(16), 0, context.dp(6))
             })
             addView(context.panelText(fonts, "פתחו מקום במפה והקישו על שמירה כדי למצוא אותו שוב כאן.",
-                15f, Palette.textSecondary).apply { gravity = Gravity.CENTER })
+                15f, context.palette.textSecondary).apply { gravity = Gravity.CENTER })
             addView(context.pillButton(fonts, "פתיחת המפה", null, true) { close() }.apply {
                 minHeight = context.dp(48)
                 setPadding(context.dp(20), context.dp(8), context.dp(20), context.dp(8))
@@ -196,11 +196,11 @@ class SavedPanel(
     }
 
     private inner class SavedRow : LinearLayout(context) {
-        private val titleView = context.panelText(fonts, "", 16f, Palette.textPrimary).apply {
+        private val titleView = context.panelText(fonts, "", 16f, context.palette.textPrimary).apply {
             typeface = fonts.medium
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
         }
-        private val addressView = context.panelText(fonts, "", 14f, Palette.textSecondary)
+        private val addressView = context.panelText(fonts, "", 14f, context.palette.textSecondary)
         private val openButton = LinearLayout(context).apply {
             orientation = HORIZONTAL
             minimumHeight = context.dp(68)
@@ -208,8 +208,8 @@ class SavedPanel(
             setPaddingRelative(context.dp(16), context.dp(10), context.dp(8), context.dp(10))
             foreground = context.ripple()
             addView(FrameLayout(context).apply {
-                background = context.rounded(Palette.activeBlueBg, 20f)
-                addView(context.iconView(R.drawable.ic_bookmark_24, Palette.googleBlue, 20).apply {
+                background = context.rounded(context.palette.accentSurface, 20f)
+                addView(context.iconView(R.drawable.ic_bookmark_24, context.palette.accent, 20).apply {
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }, FrameLayout.LayoutParams(context.dp(20), context.dp(20), Gravity.CENTER))
             }, LinearLayout.LayoutParams(context.dp(40), context.dp(40)))
@@ -222,7 +222,7 @@ class SavedPanel(
         }
         private val removeButton = FrameLayout(context).apply {
             foreground = context.ripple()
-            addView(context.iconView(R.drawable.ic_delete_24, Palette.textSecondary, 20),
+            addView(context.iconView(R.drawable.ic_delete_24, context.palette.textSecondary, 20),
                 FrameLayout.LayoutParams(context.dp(20), context.dp(20), Gravity.CENTER))
         }
 

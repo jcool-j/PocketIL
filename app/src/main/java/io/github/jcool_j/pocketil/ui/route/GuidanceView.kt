@@ -12,7 +12,7 @@ import android.widget.TextView
 import io.github.jcool_j.pocketil.R
 import io.github.jcool_j.pocketil.nav.NavigationSession
 import io.github.jcool_j.pocketil.ui.Fonts
-import io.github.jcool_j.pocketil.ui.Palette
+import io.github.jcool_j.pocketil.ui.palette
 import io.github.jcool_j.pocketil.ui.dp
 import io.github.jcool_j.pocketil.ui.pillButton
 import io.github.jcool_j.pocketil.ui.rounded
@@ -41,11 +41,11 @@ class GuidanceView(private val context: Context, private val fonts: Fonts) {
             isFocusable = true
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        eta = text(18f, Palette.textPrimary, bold = true)
+        eta = text(18f, context.palette.textPrimary, bold = true)
         strip = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = context.rounded(Color.WHITE, 16f)
+            background = context.rounded(context.palette.surface, 16f)
             setPaddingRelative(context.dp(16), context.dp(10), context.dp(12), context.dp(10))
             elevation = context.dp(6).toFloat()
             addView(eta, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))

@@ -40,6 +40,7 @@ class MapFlowTest {
     }
 
     private lateinit var content: android.view.ViewGroup
+    private lateinit var map: MapLibreMap
     private val measurements by lazy { File(driver.targetContext.filesDir, "layout.tsv") }
 
     // Record actual clipped bounds of the fixture controls, never user data.
@@ -59,6 +60,8 @@ class MapFlowTest {
                     is EditText -> "input"
                     is ResultsViewport -> "results"
                     is MapView -> "map"
+                    is io.github.jcool_j.pocketil.ui.MapSearchBar -> "search bar"
+                    is android.widget.HorizontalScrollView -> "strip"
                     else -> v.contentDescription?.takeIf { v.isClickable } ?: return@forEach
                 }
                 val rect = Rect()
@@ -68,6 +71,16 @@ class MapFlowTest {
             }
         }
         measurements.appendText(lines.toString())
+        if (::map.isInitialized) {
+            val snapshot = StringBuilder()
+            driver.runOnMainSync {
+                val viewport = android.graphics.RectF(0f, 0f, content.width.toFloat(), content.height.toFloat())
+                val counts = listOf("building", "road-label-major", "road-label-minor", "biz-points",
+                    "biz-selected").map { map.queryRenderedFeatures(viewport, it).size }
+                snapshot.appendLine((listOf(name, map.cameraPosition.zoom) + counts).joinToString("\t"))
+            }
+            File(driver.targetContext.filesDir, "renderer.tsv").appendText(snapshot.toString())
+        }
     }
 
     private fun touch(view: View, dy: Float = 0f, point: PointF? = null) {
@@ -101,7 +114,9 @@ class MapFlowTest {
         var ready: MapLibreMap? = null
         driver.runOnMainSync { mapView.getMapAsync { ready = it } }
         await("map") { ready != null && mapView.width > 0 }
-        val map = checkNotNull(ready)
+        map = checkNotNull(ready)
+        if (!compact) File(driver.targetContext.filesDir, "renderer.tsv")
+            .writeText("screen\tzoom\tbuildings\tmajor_labels\tminor_labels\tmarkers\tselected\n")
         check(sheet.layoutDirection == View.LAYOUT_DIRECTION_RTL)
         val locate = root.descendants.first { it.contentDescription == "המיקום שלי" }
         val layers = root.descendants.first { it.contentDescription == "שכבות מפה" }
@@ -129,8 +144,18 @@ class MapFlowTest {
         await("style and active activity") { map.style != null && root.hasWindowFocus() }
         await("GPS fix") { map.locationComponent.isLocationComponentActivated &&
             map.locationComponent.lastKnownLocation?.let { abs(it.latitude - 32.0856) < .0005 } == true }
-        if (input.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true) back()
-        await("visible controls") { visibleControls() }
+        check(!input.hasFocus() && input.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == false)
+        val night = activity.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+        check(compact == (night == android.content.res.Configuration.UI_MODE_NIGHT_YES))
+        val attribution = checkNotNull(mapView.findViewWithTag<View>("attrView"))
+        fun creditsVisible(): Boolean {
+            val bounds = Rect()
+            val min = 48 * attribution.resources.displayMetrics.density
+            return attribution.isShown && attribution.isClickable && attribution.getGlobalVisibleRect(bounds) &&
+                bounds.width() >= min && bounds.height() >= min && bounds.width() == attribution.width &&
+                bounds.height() == attribution.height
+        }
+        await("visible controls and credits") { visibleControls() && creditsVisible() }
         driver.runOnMainSync {
             map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(32.081, 34.781), 15.8))
         }
@@ -143,6 +168,12 @@ class MapFlowTest {
         touch(layers)
         await("layers switch") { root.descendants.any { it.isShown && it is android.widget.Switch } }
         capture(if (compact) "compact_layers" else "layers")
+        val toggle = root.descendants.filterIsInstance<android.widget.Switch>().first { it.isShown }
+        val original = toggle.isChecked
+        touch(toggle)
+        await("toggle local markers") { toggle.isChecked != original }
+        touch(toggle)
+        await("restore markers") { toggle.isChecked == original }
         back()
         await("layers dismissed") { visibleControls() }
         if (compact) {
@@ -152,6 +183,12 @@ class MapFlowTest {
             driver.runOnMainSync { activity.finish() }
             return
         }
+        tapLabel("מפות ונתוני אופליין")
+        await("offline shortcut opens the data page") { root.descendants.filterIsInstance<TextView>()
+            .any { it.isShown && it.text.toString() == "נתוני אופליין" } }
+        back()
+        back()
+        await("map after shortcut") { visibleControls() && input.isShown }
         tapLabel("הגדרות")
         await("offline settings link") { root.descendants.filterIsInstance<TextView>()
             .any { it.isShown && it.text.toString() == "מפות ונתוני אופליין" } }
@@ -299,6 +336,21 @@ class MapFlowTest {
             visibleControls() && locate.x + locate.width < mapView.width / 2f
         }
         capture("landscape")
+        await("map credits outside side card") {
+            val info = Rect()
+            val button = Rect()
+            creditsVisible() && attribution.getGlobalVisibleRect(info) &&
+                close()?.getGlobalVisibleRect(button) == true && info.right <= button.left
+        }
+        touch(attribution)
+        await("attribution dialog above map") { !root.hasWindowFocus() }
+        capture("credits")
+        val dialog = checkNotNull(driver.uiAutomation.rootInActiveWindow)
+        for (source in listOf("OpenStreetMap", "OpenMapTiles")) {
+            check(dialog.findAccessibilityNodeInfosByText(source).isNotEmpty()) { "Missing credit for $source" }
+        }
+        back()
+        await("card after attribution") { root.hasWindowFocus() && close() != null }
         touch(checkNotNull(close()))
         await("direct marker closes to map") { close() == null && !sheet.isShown }
         capture("home_wide")

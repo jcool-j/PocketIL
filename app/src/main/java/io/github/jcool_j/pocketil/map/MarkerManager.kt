@@ -42,7 +42,7 @@ import org.maplibre.geojson.Point
  * feature set. Tap dispatch stays with MapController's DB-nearest-place
  * lookup, which keeps working because the visual points sit on the same
  * coordinates. */
-class MarkerManager {
+class MarkerManager(private val night: Boolean = false) {
 
     /** Category marker bitmaps, loaded by MapController from the map_marker_*
      * drawables. When null (or empty) the points layer falls back to plain
@@ -177,8 +177,8 @@ class MarkerManager {
                     textFont(arrayOf("NotoSans-Bold")),
                     textAnchor(TEXT_ANCHOR_TOP),
                     textSize(11.5f),
-                    textColor(RESULT_LABEL_COLOR),
-                    textHaloColor("#ffffff"),
+                    textColor(if (night) "#ffb7aa" else RESULT_LABEL_COLOR),
+                    textHaloColor(if (night) "#17232c" else "#ffffff"),
                     textHaloWidth(1.5f),
                     textOffset(arrayOf(0f, 1.4f))))
         }
@@ -252,8 +252,8 @@ class MarkerManager {
                     textFont(arrayOf("NotoSans-Regular")),
                     textAnchor(TEXT_ANCHOR_TOP),
                     textSize(11f),
-                    textColor("#444746"),
-                    textHaloColor("#ffffff"),
+                    textColor(if (night) "#e2edf2" else "#31434f"),
+                    textHaloColor(if (night) "#17232c" else "#ffffff"),
                     textHaloWidth(1.2f),
                     textOffset(arrayOf(0f, 1.3f)))
                 .withFilter(Expression.not(Expression.has("point_count"))))

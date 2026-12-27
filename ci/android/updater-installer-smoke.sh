@@ -158,15 +158,19 @@ if [[ -f "$in/map-test.apk" ]]; then
             "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/compact-flow.txt"
     fi
     for screen in home layers search results collapsed business details location_before location_after \
-        initial map landscape home_wide saved settings offline saved_place saved_card route guidance \
+        initial map landscape home_wide credits saved settings offline saved_place saved_card route guidance \
         compact compact_wide compact_layers timeout; do
         if adb shell "run-as $pkg test -s files/$screen.png"; then
             adb exec-out run-as "$pkg" cat "files/$screen.png" > "$out/$screen.png"
         fi
     done
-    if adb shell "run-as $pkg test -s files/layout.tsv"; then
-        adb exec-out run-as "$pkg" cat files/layout.tsv > "$out/layout.tsv"
-    fi
+    for metric in layout renderer; do
+        if adb shell "run-as $pkg test -s files/$metric.tsv"; then
+            adb exec-out run-as "$pkg" cat "files/$metric.tsv" > "$out/$metric.tsv"
+        fi
+    done
+    # This job has only a synthetic district, directory and location.
+    adb logcat -d -v brief '*:W' | grep -Ei 'glyph|mbgl|MapLibre' | tail -100 > "$out/renderer-warnings.txt" || true
     grep -F 'OK (1 test)' "$out/map-flow.txt"
     grep -F 'OK (1 test)' "$out/compact-flow.txt"
 fi

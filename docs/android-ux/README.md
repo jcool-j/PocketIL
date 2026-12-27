@@ -23,7 +23,11 @@ Audited 27 December 2026 from [main at 44f5511](https://github.com/jcool-j/Pocke
 
 The PR-only emulator launches MainActivity on API 35 at 720 × 1280 px, 320 dpi (360 × 640 dp), then rotates it to 640 × 360 dp. The debug installer temporarily increments the version under test. Its recovery exercise uses a locally staged update. The map flow uses the existing eight-place SQLite fixture and a synthetic GPS location inside the tiny routing grid. The small [district fixture](../../app/src/test/resources/district.pmtiles) can be rebuilt with [this script](../../app/src/test/fixtures/build_map_sample.py). Its roads, blocks and parks are fictional. It is only used by tests. Such captures verify the real renderer and input paths but cannot establish performance or coverage on the full national pack.
 
-The Actions artifact `updater-installer-evidence` contains PNGs and `layout.tsv` with measured and clipped bounds in px. Divide by its density column for dp. Check screenshots as well as rectangles, since clipping alone cannot detect another view covering a target. The host-side Robolectric suite separately renders real Views without MapLibre. Treat those component captures as distinct from emulator evidence.
+The Actions artifact `updater-installer-evidence` contains PNGs and `layout.tsv` with measured and clipped bounds in px. Divide by its density column for dp. Check screenshots as well as rectangles, since clipping alone cannot detect another view covering a target. The additional phone run uses 360 dpi (320 × 569 dp) at 1.4× font scaling with the system in dark mode. The camera targets the same block for both runs. This is a stress test of a narrower layout, not a pixel match. The main test takes screenshots with Wi-Fi and mobile data disabled. A separate initial installer sequence tests a local debug update, including denial, cancellation, and retry. In the app, opening a data page does not request a transfer.
+
+The host-side Robolectric suite separately renders real Views without MapLibre. Treat those component captures as distinct from emulator evidence.
+
+The [OpenMapTiles credit guide](https://openmaptiles.org/docs/terminology/attribution/) and [OpenStreetMap copyright page](https://www.openstreetmap.org/copyright) inform the credit controls. They are independent of the Google Maps references. The rendered counts in `renderer.tsv` are snapshots of specified style layers within the viewport. They count rendered features, not distinct businesses or verified address coverage.
 
 ## Integration boundaries
 

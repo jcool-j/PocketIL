@@ -1,7 +1,6 @@
 package io.github.jcool_j.pocketil.ui
 
 import android.content.Context
-import android.graphics.Color
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -15,17 +14,17 @@ internal fun Context.buildDownloadPrompt(fonts: Fonts, confirm: () -> Unit, opti
     orientation = LinearLayout.VERTICAL
     layoutDirection = View.LAYOUT_DIRECTION_RTL
     setPadding(dp(16), dp(14), dp(16), dp(12))
-    background = rounded(Color.WHITE, 28f)
+    background = rounded(palette.surface, 28f)
     elevation = dp(6).toFloat()
     addView(TextView(context).apply {
         text = "ברוכים הבאים ל-PocketIL"
-        textSize = 17f; typeface = fonts.bold; setTextColor(Palette.textPrimary)
+        textSize = 17f; typeface = fonts.bold; setTextColor(palette.textPrimary)
         textDirection = View.TEXT_DIRECTION_RTL
         ViewCompat.setAccessibilityHeading(this, true)
     })
     addView(TextView(context).apply {
         text = "לשימוש באפליקציה צריך להוריד פעם אחת את קבצי הנתונים (עסקים, מפה וניווט), או לייבא אותם מהמכשיר. שום דבר לא יורד לפני שתאשרו."
-        textSize = 14f; typeface = fonts.regular; setTextColor(Palette.textSecondary)
+        textSize = 14f; typeface = fonts.regular; setTextColor(palette.textSecondary)
         textDirection = View.TEXT_DIRECTION_RTL
         setPadding(0, dp(4), 0, 0)
     })

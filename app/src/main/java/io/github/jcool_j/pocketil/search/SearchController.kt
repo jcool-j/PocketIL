@@ -17,7 +17,7 @@ import io.github.jcool_j.pocketil.data.DirectoryDb
 import io.github.jcool_j.pocketil.data.Place
 import io.github.jcool_j.pocketil.data.VisibleMapArea
 import io.github.jcool_j.pocketil.ui.CategoryChipsView
-import io.github.jcool_j.pocketil.ui.Palette
+import io.github.jcool_j.pocketil.ui.palette
 import io.github.jcool_j.pocketil.ui.ResultsListView
 import io.github.jcool_j.pocketil.ui.dp
 import io.github.jcool_j.pocketil.ui.ripple
@@ -322,7 +322,7 @@ class SearchController internal constructor(
         val ctx = bar.context
         val clear = ImageButton(ctx).apply {
             setImageResource(R.drawable.ic_close_24)
-            setColorFilter(Palette.textSecondary)
+            setColorFilter(ctx.palette.textSecondary)
             scaleType = ImageView.ScaleType.CENTER
             background = ctx.ripple()
             contentDescription = "ניקוי החיפוש"

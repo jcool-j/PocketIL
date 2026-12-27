@@ -17,7 +17,7 @@ import android.widget.TextView
 import androidx.core.view.ViewCompat
 import io.github.jcool_j.pocketil.R
 import io.github.jcool_j.pocketil.ui.Fonts
-import io.github.jcool_j.pocketil.ui.Palette
+import io.github.jcool_j.pocketil.ui.palette
 import io.github.jcool_j.pocketil.ui.divider
 import io.github.jcool_j.pocketil.ui.dp
 import io.github.jcool_j.pocketil.ui.pillButton
@@ -76,7 +76,7 @@ class RoutePanel(private val context: Context, private val fonts: Fonts) {
             isClickable = true // Taps on empty panel space must not hit the scrim.
             clipToOutline = true
             background = GradientDrawable().apply {
-                setColor(Color.WHITE)
+                setColor(context.palette.surface)
                 val radius = context.dp(24).toFloat()
                 cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
             }
@@ -89,7 +89,7 @@ class RoutePanel(private val context: Context, private val fonts: Fonts) {
 
         title = label("", 23f, strong = true).also { ViewCompat.setAccessibilityHeading(it, true) }
         title.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        destination = label("", 15f, Palette.textSecondary)
+        destination = label("", 15f, context.palette.textSecondary)
         val headerText = column().apply {
             addView(title)
             addView(destination)
@@ -100,7 +100,7 @@ class RoutePanel(private val context: Context, private val fonts: Fonts) {
             addView(ImageButton(context).apply {
                 background = context.ripple()
                 setImageResource(R.drawable.ic_close_24)
-                imageTintList = ColorStateList.valueOf(Palette.textSecondary)
+                imageTintList = ColorStateList.valueOf(context.palette.textSecondary)
                 contentDescription = "סגירת המסלול"
                 setOnClickListener { dismiss() }
             }, LinearLayout.LayoutParams(context.dp(48), context.dp(48)).apply { marginStart = context.dp(4) })
@@ -137,25 +137,25 @@ class RoutePanel(private val context: Context, private val fonts: Fonts) {
         content.addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(ProgressBar(context).apply {
-                indeterminateTintList = ColorStateList.valueOf(Palette.googleBlue)
+                indeterminateTintList = ColorStateList.valueOf(context.palette.accent)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }, LinearLayout.LayoutParams(context.dp(24), context.dp(24)).apply {
                 marginEnd = context.dp(14)
             })
             addView(label(if (waiting) "נדרש מיקום נוכחי כדי לחשב מסלול." else "מחשבים בעזרת המפות השמורות במכשיר.",
-                15f, Palette.textSecondary), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                15f, context.palette.textSecondary), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         })
     }
 
     private fun bindReady(state: RouteUiState.Ready) {
         title.text = "מסלול נסיעה באופליין"
         val summary = column().apply {
-            background = context.rounded(Palette.activeBlueBg, 18f)
+            background = context.rounded(context.palette.accentSurface, 18f)
             setPaddingRelative(context.dp(16), context.dp(12), context.dp(16), context.dp(12))
             val duration = state.duration.trim()
             val distance = state.distance.trim()
-            if (duration.isNotEmpty()) addView(label(duration, 24f, Palette.googleBlue, strong = true))
-            if (distance.isNotEmpty()) addView(label(distance, 16f, Palette.textPrimary))
+            if (duration.isNotEmpty()) addView(label(duration, 24f, context.palette.accent, strong = true))
+            if (distance.isNotEmpty()) addView(label(distance, 16f, context.palette.textPrimary))
         }
         if (summary.childCount > 0) content.addView(summary)
         onStartNavigation?.let { start ->
@@ -174,13 +174,13 @@ class RoutePanel(private val context: Context, private val fonts: Fonts) {
         val steps = state.steps.map(String::trim).filter(String::isNotEmpty)
         if (steps.isEmpty()) {
             content.addView(label("לא התקבלו הוראות מפורטות. אפשר להציג את המסלול במפה.",
-                15f, Palette.textSecondary), topMargin(8))
+                15f, context.palette.textSecondary), topMargin(8))
         } else {
             steps.forEachIndexed { index, step ->
                 content.addView(LinearLayout(context).apply {
                     gravity = Gravity.TOP
                     setPadding(0, context.dp(10), 0, context.dp(10))
-                    addView(label("${index + 1}.", 14f, Palette.textSecondary, strong = true).apply {
+                    addView(label("${index + 1}.", 14f, context.palette.textSecondary, strong = true).apply {
                         textDirection = View.TEXT_DIRECTION_LTR
                     }, LinearLayout.LayoutParams(context.dp(36), WRAP_CONTENT))
                     addView(label(step, 15f), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
@@ -200,7 +200,7 @@ class RoutePanel(private val context: Context, private val fonts: Fonts) {
                 "לא נמצא מסלול ליעד" to "בדקו שנקודת המוצא והיעד קרובים לכביש."
         }
         title.text = heading
-        content.addView(label(message, 16f, Palette.textSecondary))
+        content.addView(label(message, 16f, context.palette.textSecondary))
         if (state.reason == RouteUiState.Failure.Reason.OFFLINE_DATA_MISSING) {
             onOpenSettings?.let { open ->
                 content.addView(button("פתיחת ההגדרות", filled = true) {
@@ -226,7 +226,7 @@ class RoutePanel(private val context: Context, private val fonts: Fonts) {
 
     private fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
-    private fun label(value: String, size: Float, color: Int = Palette.textPrimary, strong: Boolean = false) =
+    private fun label(value: String, size: Float, color: Int = context.palette.textPrimary, strong: Boolean = false) =
         TextView(context).apply {
             text = value
             textSize = size

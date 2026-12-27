@@ -3,7 +3,9 @@ package io.github.jcool_j.pocketil.map
 import android.content.Context
 import android.graphics.PointF
 import android.graphics.Rect
+import android.view.Gravity
 import android.view.MotionEvent
+import android.view.View
 import android.widget.Toast
 import io.github.jcool_j.pocketil.data.DirectoryDb
 import io.github.jcool_j.pocketil.data.Place
@@ -98,7 +100,7 @@ class MapController(
     /** Master switch for the business-marker layer (layers FAB, stage 3). */
     private var markersEnabled = true
 
-    fun setup() {
+    fun setup(restoreCamera: Boolean = false) {
         markerManager.categoryIcons = CategoryIcons.load(context)
         locationPuck.hasPermission = { location.hasPermission }
         location.onLocationFixRaw = { locationPuck.onNewLocation(it) }
@@ -107,7 +109,13 @@ class MapController(
             styleManager.apply(m)
             locationPuck.onMapReady(m)
             m.uiSettings.isCompassEnabled = true
-            m.moveCamera(CameraUpdateFactory.newLatLngZoom(refPoint(), 7.0))
+            m.uiSettings.logoGravity = Gravity.START or Gravity.BOTTOM
+            m.uiSettings.attributionGravity = Gravity.START or Gravity.BOTTOM
+            m.uiSettings.compassGravity = Gravity.START or Gravity.TOP
+            if (!restoreCamera) {
+                val fix = location.deviceLocation
+                m.moveCamera(CameraUpdateFactory.newLatLngZoom(fix ?: refPoint(), if (fix == null) 7.0 else 14.0))
+            }
 
             m.addOnCameraMoveStartedListener { reason ->
                 gestureMove = reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE
@@ -219,11 +227,7 @@ class MapController(
         map?.let { styleManager.apply(it) }
     }
 
-    /** Offsets MapLibre's own chrome (compass, attribution, logo) in pixels
-     * so the app's bars and sheets never cover them. Each inset is clamped
-     * to half the map's size, which keeps the attribution on screen in every
-     * state; attribution itself is never hidden (OSM credit). Safe to call
-     * before the map is ready - it applies on map ready too. */
+    /** Physical insets for camera calculations. Native controls use relative margins. */
     fun setChromeInsets(left: Int, top: Int, right: Int, bottom: Int) {
         chromeInsets = intArrayOf(left, top, right, bottom)
         applyChromeInsets()
@@ -232,19 +236,22 @@ class MapController(
     private fun applyChromeInsets() {
         val m = map ?: return
         val (l, t, r, b) = chromeInsets ?: return
-        val maxW = (mapView.width / 2).coerceAtLeast(0)
-        val maxH = (mapView.height / 2).coerceAtLeast(0)
-        val cl = l.coerceIn(0, maxW)
-        val ct = t.coerceIn(0, maxH)
-        val cr = r.coerceIn(0, maxW)
-        val cb = b.coerceIn(0, maxH)
+        // In 11.13.5 UiSettings also writes marginStart and marginEnd.
+        // In Hebrew the first argument therefore protects the right edge.
+        val rtl = mapView.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        val maxW = (mapView.width - context.dp(104)).coerceAtLeast(0)
+        val inline = mapView.width - l - r >= context.dp(280)
+        val maxH = (mapView.height - context.dp(if (inline) 48 else 76)).coerceAtLeast(0)
+        val start = (if (rtl) r else l).coerceIn(0, maxW)
+        val end = (if (rtl) l else r).coerceIn(0, maxW - start)
+        val bottom = b.coerceIn(0, maxH)
+        val top = t.coerceIn(0, maxH - bottom)
         try {
             val ui = m.uiSettings
-            ui.setCompassMargins(cl, ct, cr, cb)
-            ui.setAttributionMargins(cl, ct, cr, cb)
-            // MapLibre may resolve both controls to the same edge in RTL.
-            // Stack the logo above the attribution button, away from the left FABs.
-            ui.setLogoMargins(cl, ct, cr, cb + context.dp(34))
+            ui.setCompassMargins(start, top, end, 0)
+            ui.setAttributionMargins(start, 0, end, bottom)
+            if (inline) ui.setLogoMargins(start + context.dp(48), 0, end, bottom + context.dp(14))
+            else ui.setLogoMargins(start, 0, end, bottom + context.dp(48))
         } catch (e: Exception) {
             io.github.jcool_j.pocketil.CrashReporter.logNonFatal("MapController.chromeInsets", e)
         }
