@@ -115,6 +115,9 @@ echo "INSTALLER_SMOKE_OK staged update restored, permission denial and installer
 
 # The installed debug build and its permissions survive the upgrade above.
 if [[ -f "$in/map-test.apk" ]]; then
+    # The installer owns a separate success window even after the version
+    # changes. Close it before launching MainActivity in the test process.
+    node 'Done|סיום|בוצע' tap
     adb shell am force-stop "$pkg"
     adb shell "run-as $pkg mkdir -p files"
     write_file app/src/test/resources/israel_directory_fixture.db files/israel_directory.db
@@ -128,23 +131,35 @@ if [[ -f "$in/map-test.apk" ]]; then
     # Both exercises use only the staged fixtures on this disposable emulator.
     adb shell svc wifi disable
     adb shell svc data disable
-    # Supply a synthetic GPS fix while the PR test is listening for location.
+    # Keep the mock fix fresh for the offline route exercise. Alternate points
+    # on the same street, beyond the platform listener's 10m threshold.
+    adb shell cmd location set-location-enabled true
     adb emu geo fix 34.786608 32.0856
-    (sleep 4; adb emu geo fix 34.786608 32.0856) &
+    (
+        for lat in 32.0856 32.08545 32.0856 32.08545 32.0856; do
+            sleep 4
+            adb emu geo fix 34.786608 "$lat" >/dev/null
+            sleep 14
+        done
+    ) &
+    gps_pid=$!
     timeout 120 adb shell am instrument -w -e class "$pkg.MapFlowTest" \
         "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/map-flow.txt"
+    kill "$gps_pid" 2>/dev/null || true
+    wait "$gps_pid" 2>/dev/null || true
     if grep -Fq 'OK (1 test)' "$out/map-flow.txt"; then
         adb shell am force-stop "$pkg"
         adb shell wm density 360
         adb shell settings put system font_scale 1.4
         adb shell cmd uimode night yes
         adb emu geo fix 34.786608 32.0856
+        (sleep 4; adb emu geo fix 34.786608 32.0856 >/dev/null) &
         timeout 60 adb shell am instrument -w -e sample compact -e class "$pkg.MapFlowTest" \
             "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/compact-flow.txt"
     fi
     for screen in home layers search results collapsed business details location_before location_after \
         initial map landscape home_wide saved settings offline saved_place saved_card route guidance \
-        compact compact_wide compact_layers; do
+        compact compact_wide compact_layers timeout; do
         if adb shell "run-as $pkg test -s files/$screen.png"; then
             adb exec-out run-as "$pkg" cat "files/$screen.png" > "$out/$screen.png"
         fi

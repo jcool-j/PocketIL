@@ -35,6 +35,7 @@ class MapFlowTest {
             if (done) return
             SystemClock.sleep(100)
         }
+        if (::content.isInitialized) runCatching { capture("timeout") }
         error("Timed out waiting for $label")
     }
 
@@ -125,9 +126,11 @@ class MapFlowTest {
             touch(checkNotNull(target))
         }
 
-        await("map with location") { map.style != null && visibleControls() &&
-            map.locationComponent.isLocationComponentActivated &&
+        await("style and active activity") { map.style != null && root.hasWindowFocus() }
+        await("GPS fix") { map.locationComponent.isLocationComponentActivated &&
             map.locationComponent.lastKnownLocation?.let { abs(it.latitude - 32.0856) < .0005 } == true }
+        if (input.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true) back()
+        await("visible controls") { visibleControls() }
         driver.runOnMainSync {
             map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(32.081, 34.781), 15.8))
         }
