@@ -22,6 +22,7 @@ import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
+import org.maplibre.android.style.sources.GeoJsonSource
 import java.io.File
 import kotlin.math.abs
 
@@ -78,11 +79,35 @@ class MapFlowTest {
             driver.runOnMainSync {
                 val viewport = android.graphics.RectF(0f, 0f, content.width.toFloat(), content.height.toFloat())
                 val counts = listOf("building", "road-label-major", "road-label-minor", "biz-points",
-                    "biz-selected").map { map.queryRenderedFeatures(viewport, it).size }
-                snapshot.appendLine((listOf(name, map.cameraPosition.zoom) + counts).joinToString("\t"))
+                    "biz-selected", "biz-point-label", "biz-clusters", "result-pin-label")
+                    .map { map.queryRenderedFeatures(viewport, it).size }
+                // A populated source, a placed symbol and visible pixels are
+                // different checks. Record only counts for the fixture.
+                val businesses = map.style?.getSourceAs<GeoJsonSource>("businesses")
+                    ?.querySourceFeatures(null)?.size ?: -1
+                snapshot.appendLine((listOf(name, map.cameraPosition.zoom) + counts + businesses).joinToString("\t"))
             }
             File(driver.targetContext.filesDir, "renderer.tsv").appendText(snapshot.toString())
         }
+    }
+
+    /** Read the native map frame too. This excludes Android overlays, so
+     * a hidden label can be distinguished from a sheet covering the label. */
+    private fun captureMapFrame(name: String) {
+        val ready = java.util.concurrent.CountDownLatch(1)
+        var frame: Bitmap? = null
+        driver.runOnMainSync {
+            map.snapshot { image ->
+                frame = image
+                ready.countDown()
+            }
+        }
+        check(ready.await(5, java.util.concurrent.TimeUnit.SECONDS)) { "No MapLibre frame for $name" }
+        val bitmap = checkNotNull(frame)
+        File(driver.targetContext.filesDir, "$name.png").outputStream().use {
+            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
+        bitmap.recycle()
     }
 
     private fun checkAbout() {
@@ -406,7 +431,7 @@ class MapFlowTest {
         await("map") { ready != null && mapView.width > 0 }
         map = checkNotNull(ready)
         if (!compact) File(driver.targetContext.filesDir, "renderer.tsv")
-            .writeText("screen\tzoom\tbuildings\tmajor_labels\tminor_labels\tmarkers\tselected\n")
+            .writeText("screen\tzoom\tbuildings\tmajor_labels\tminor_labels\tmarkers\tselected\tbusiness_labels\tclusters\tresult_labels\tloaded_business_features\n")
         check(sheet.layoutDirection == View.LAYOUT_DIRECTION_RTL)
         val locate = root.descendants.first { it.contentDescription == "המיקום שלי" }
         val layers = root.descendants.first { it.contentDescription == "שכבות מפה" }
@@ -455,6 +480,7 @@ class MapFlowTest {
                 map.queryRenderedFeatures(frame, "building").isNotEmpty()
         }
         capture(if (compact) "compact" else "home")
+        captureMapFrame(if (compact) "native_compact" else "native_home")
         touch(layers)
         await("layers switch") { root.descendants.any { it.isShown && it is android.widget.Switch } }
         capture(if (compact) "compact_layers" else "layers")
@@ -462,6 +488,10 @@ class MapFlowTest {
         val original = toggle.isChecked
         touch(toggle)
         await("toggle local markers") { toggle.isChecked != original }
+        if (!compact) {
+            capture("layers_off")
+            captureMapFrame("native_off")
+        }
         touch(toggle)
         await("restore markers") { toggle.isChecked == original }
         back()
@@ -601,6 +631,7 @@ class MapFlowTest {
             abs(location.y - mapView.height * .35f) < 4 && abs(location.x - mapView.width / 2f) < 4
         }
         capture("initial")
+        captureMapFrame("native_initial")
         fun rendered(): Boolean {
             location = map.projection.toScreenLocation(pin)
             val area = android.graphics.RectF(location.x - 18, location.y - 18,

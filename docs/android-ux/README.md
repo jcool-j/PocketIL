@@ -2,6 +2,24 @@
 
 Audited 27 December 2026 from [main at 44f5511](https://github.com/jcool-j/PocketIL/tree/44f55112447b4817818f117e1d9e61024c292003). The app at this point is 0.7.4 (18), Kotlin Android Views, min SDK 26, target 35. The app uses MapLibre Native 11.13.5 with local PMTiles and glyphs, bundled SQLite with FTS5 and R-Tree, and a GraphHopper 9.1 driving graph. Keep Heebo, Hebrew RTL, PocketIL branding, the existing data credits and licenses. All reference links below are for comparison only.
 
+### How the drafts fit together
+
+Review `ux/integration-review` directly against `main`. It includes the following changes and their tests. The focused drafts can stay open for separate review. They do not need to land individually.
+
+| Order | Draft and branch | Main review point |
+| --- | --- | --- |
+| 1 | [#13](https://github.com/jcool-j/PocketIL/pull/13) · `ux/map-shell` | Map, safe areas, controls, themes and credits |
+| 2 | [#15](https://github.com/jcool-j/PocketIL/pull/15) · `ux/search-discovery` | Search, filters, sheet gestures and map state |
+| 3 | [#18](https://github.com/jcool-j/PocketIL/pull/18) · `ux/place-details` | Selection, place details and unavailable fields |
+| 4 | [#19](https://github.com/jcool-j/PocketIL/pull/19) · `ux/offline-directions` | Routing, steps and guidance |
+| 5 | [#20](https://github.com/jcool-j/PocketIL/pull/20) · `ux/saved-places` | Saved pins, order, resizing and Back |
+| 6 | [#21](https://github.com/jcool-j/PocketIL/pull/21) · `ux/offline-settings` | Local status, explicit download choices and installer feedback |
+| 7 | [#22](https://github.com/jcool-j/PocketIL/pull/22) · `ux/camera-insets` | Keep both route ends in the exposed region after rotation |
+| From #13 | [#16](https://github.com/jcool-j/PocketIL/pull/16) · `ux/about-support` | Optional link in About |
+| From #13 | [#17](https://github.com/jcool-j/PocketIL/pull/17) · `ux/road-hierarchy` | Road widths and colors in light and dark mode |
+
+The cumulative branch keeps all three sets of emulator captures and adapts the About test to the typed file snapshot. Destination names are isolated inside Hebrew string resources, even for mixed-script places. Neither the independent F-Droid proposal nor any change to release automation is included.
+
 ## What was observed
 
 - [Google Maps on Play](https://play.google.com/store/apps/details?id=com.google.android.apps.maps&hl=en) showed a phone with a turn banner above a map and a time strip below it (screens 1, 3), a place sheet with name, actions and photos (4), a saved list over a map (5), the layers sheet over search and chips (6), and expanded results (7). Screens 9–16 showed wider tablet layouts, including a narrow details pane beside the map and driving controls near the edges. The listing can vary by region and date.
@@ -14,14 +32,14 @@ The Play listings are marketing images with phone frames. For the 708 × 1258 px
 
 ## Decision matrix
 
-| State and reference | Starting point in PocketIL | Intended implementation and checks | Evidence and open questions |
+| State and reference | Starting point in PocketIL | Implementation and checks | Evidence and remaining limits |
 | --- | --- | --- | --- |
-| Explore · Nearby and Play 6 | Full-bleed map, 52dp floating input, tall outlined chips, stacked controls at bottom, full-width search in landscape | Retain the working tabs. Separate layers and recenter in normal space. Use compact visuals with 48dp or larger targets, narrower wide layouts and readable map credits. | [Earlier emulator](https://github.com/jcool-j/PocketIL/actions/runs/50607618012/artifacts/17359155379) used an empty tile. Recheck labels, zoom and credits on a populated fixture. |
-| Search · Search Help and Play 7 | History, offline suggestions and area search exist. Only the heading drags the panel. The panel snaps instantly and spans wide viewports. | Preserve the three stages, link map selections and list state, test keyboard, scrolling, Back and repeat search after a pan. | Measure dock height, visible map area and control bounds. No online ranking, ratings or open-now claims. |
-| Place · Play 4 and wider details pane | A 48dp handle precedes a title and up to three rows of actions. Missing fields get placeholder rows. On a short side card actions can need vertical scrolling. | Give priority to routing and known details. Reuse the map instead of a photo. Keep phone, validated website, save, share and external directions accessible. | Test blank optional data, long names, RTL, direct taps at the current zoom, and return to the originating list. |
-| Route · Play 1 and 3, Directions and Navigation Help | Modal scrim darkens the route. Steps and actions share a scroll container. Live guidance uses a blue banner. | Leave the route legible, surface the destination, time, distance and Start action, and separate maneuver guidance from the exit control. | One offline car profile. No live traffic, transit, speech or unsupported alternatives. Verify a synthetic drive and missing data. |
-| Saved and offline · Play 5, Saved and Offline Help | Local saved list, settings and first-run prompt already work. The inset host and panel header both apply status insets. | Make statuses and next actions legible, preserve explicit download approval and saved-place restoration. | Check empty, saved, installed, missing, progress, failure and installer recovery. Retain ABI selection and explicit universal fallback. |
-| System surfaces · Dark theme Help | Fixed light theme, map style and bars. | Respect system appearance, text scaling, directional placement, safe areas and reduced motion. | Test 320dp portrait, wide RTL, dark and light, older APIs and scale up to 2×. Android TalkBack and real hardware still require manual review. |
+| Explore · Nearby and Play 6 | Full-bleed map, 52dp floating input, tall outlined chips, stacked controls at bottom, full-width search in landscape | Retain the working tabs. Separate layers and recenter in normal space. Use compact visuals with 48dp or larger targets, narrower wide layouts and readable map credits. | The [#13 captures](images/map-home.png) use populated fictional tiles. Recenter and attribution passed. Counted symbols alone cannot verify readable text. The [road study](road-hierarchy.md) checks six cameras. |
+| Search · Search Help and Play 7 | History, offline suggestions and area search exist. Only the heading drags the panel. The panel snaps instantly and spans wide viewports. | Preserve the three stages, link map selections and list state, test keyboard, scrolling, Back and repeat search after a pan. | The [#15 return trip](images/search-return.png) retained all eight IDs, height and scroll. A full city of results still needs profiling. |
+| Place · Play 4 and wider details pane | A 48dp handle precedes a title and up to three rows of actions. Missing fields get placeholder rows. On a short side card actions can need vertical scrolling. | Give priority to routing and known details. Reuse the map instead of a photo. Keep phone, validated website, save, share and external directions accessible. | The [#18 wide card](images/place-wide.png) exposed all 48 dp of the external directions target. Calls and third-party navigation were not dispatched. |
+| Route · Play 1 and 3, Directions and Navigation Help | Modal scrim darkens the route. Steps and actions share a scroll container. Live guidance uses a blue banner. | Leave the route legible, surface the destination, time, distance and Start action, and separate maneuver guidance from the exit control. | The [#19 trip](images/driving.png) reached simulated arrival. #22 adds checks for both ends through rotation. There is no traffic, transit, speech or alternate car route. |
+| Saved and offline · Play 5, Saved and Offline Help | Local saved list, settings and first-run prompt already work. The inset host and panel header both apply status insets. | Make statuses and next actions legible, preserve explicit download approval and saved-place restoration. | See #20 and #21 below for the two-place sample, changed order, file states, download cancellation, update choices and actual Android installer. The full national package was not fetched. |
+| System surfaces · Dark theme Help | Fixed light theme, map style and bars. | Respect system appearance, text scaling, directional placement, safe areas and reduced motion. | The [#13 narrow night sample](images/map-wide.png) uses 320 dp and 1.4× text. Host layouts include API 26 and 33 and up to 2× type. TalkBack and physical screens still need human review. |
 
 ## Evidence protocol
 
@@ -58,7 +76,7 @@ The [API 35 run at 8817a91](https://github.com/jcool-j/PocketIL/actions/runs/520
 
 ![Original and revised side card, then the native attribution check and 320 dp wide-axis night sample](images/map-wide.png)
 
-The first row compares the side card on the same phone. The second row shows the attribution test and the narrow phone rotated to 569 × 320 dp with night mode and 1.4× text. The side card still clips the external action before scrolling. Some street labels were reported by the renderer but could not be read in the PNGs. This sample lacks a motorway. The muted primary color is under review in [issue #14](https://github.com/jcool-j/PocketIL/issues/14). The first search test selected a top result and did not establish behavior after a pan, pinch and long scroll.
+The first row compares the side card on the same phone. The second row shows the attribution test and the narrow phone rotated to 569 × 320 dp with night mode and 1.4× text. At this stage the side card still clipped the external action before scrolling. #18 addresses that measurement. Some street labels were reported by the renderer but could not be read in the PNGs. This sample lacks a motorway. The separate controlled-road sample below compares the warm hierarchy from #17 for [issue #14](https://github.com/jcool-j/PocketIL/issues/14). The first search test selected a top result and did not establish behavior after a pan, pinch and long scroll.
 
 ## Search and returning from a result · draft [#15](https://github.com/jcool-j/PocketIL/pull/15)
 

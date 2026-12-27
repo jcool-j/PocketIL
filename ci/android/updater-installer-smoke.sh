@@ -185,6 +185,7 @@ if [[ -f "$in/map-test.apk" ]]; then
     for screen in home layers search results collapsed business details location_before location_after \
         initial map landscape home_wide credits saved settings about offline saved_place saved_card saved_full saved_wide saved_sorted route route_steps route_wide route_return guidance guidance_pan arrival \
         history hebrew query_docked pin_card pan area expanded filtered scrolled later_place restored results_wide \
+        layers_off native_home native_compact native_off native_initial \
         compact compact_wide compact_layers timeout; do
         if adb shell "run-as $pkg test -s files/$screen.png"; then
             adb exec-out run-as "$pkg" cat "files/$screen.png" > "$out/$screen.png"
@@ -196,7 +197,7 @@ if [[ -f "$in/map-test.apk" ]]; then
         fi
     done
     # This job has only a synthetic district, directory and location.
-    adb logcat -d -v brief '*:W' | grep -Ei 'glyph|mbgl|MapLibre' | tail -100 > "$out/renderer-warnings.txt" || true
+    adb logcat -d -v brief '*:W' | grep -Ei 'glyph|mbgl|MapLibre|shader|egl_emulation' | tail -100 > "$out/renderer-warnings.txt" || true
     grep -F 'OK (1 test)' "$out/map-flow.txt"
     grep -F 'OK (1 test)' "$out/compact-flow.txt"
 
