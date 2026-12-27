@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.RectF
 import android.os.SystemClock
 import android.view.ViewGroup
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.descendants
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -62,7 +63,7 @@ class RoadHierarchyTest {
         val renderer = checkNotNull(map)
         val frame = RectF(0f, 0f, view.width.toFloat(), view.height.toFloat())
         val report = File(activity.filesDir, "roads-$theme.tsv")
-        report.writeText("theme\tzoom\twidth\theight\tdensity\tclasses\tminor_count\n")
+        report.writeText("theme\tzoom\twidth\theight\tdensity\tclasses\tminor_count\tfills_top_to_bottom\n")
         for (sample in listOf(Sample(9, 304, 208, 9.5), Sample(12, 2437, 1665, 12.5), Sample(14, 9760, 6671, 15.5))) {
             val center = sample.center()
             driver.runOnMainSync { renderer.moveCamera(CameraUpdateFactory.newLatLngZoom(center, sample.zoom)) }
@@ -85,8 +86,24 @@ class RoadHierarchyTest {
             File(activity.filesDir, "roads-$theme-${sample.zoom.toInt()}.png").outputStream().use {
                 check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
             }
-            report.appendText(listOf(theme, sample.zoom, bitmap.width, bitmap.height, view.resources.displayMetrics.density,
-                classes.sorted().joinToString(","), minor).joinToString("\t") + "\n")
+            // Probe the center of each straight road segment in the actual
+            // screenshot, clear of crossings, casings and Android controls.
+            val density = view.resources.displayMetrics.density
+            val x = bitmap.width / 2 + (40 * density).toInt()
+            val fills = List(5) { i ->
+                bitmap.getPixel(x, bitmap.height / 2 + ((-104 + 56 * i) * density).toInt())
+            }
+            report.appendText(listOf(theme, sample.zoom, bitmap.width, bitmap.height, density,
+                classes.sorted().joinToString(","), minor, fills.joinToString(",") {
+                    "#%06x".format(it and 0xffffff)
+                }).joinToString("\t") + "\n")
+            check(fills[0] == fills[1] && fills[3] == fills[4])
+            val labs = listOf(0, 2, 3).map { i ->
+                DoubleArray(3).also { ColorUtils.colorToLAB(fills[i], it) }
+            }
+            check(labs.zipWithNext().all { (a, b) -> ColorUtils.distanceEuclidean(a, b) >= 20 }) {
+                "Unexpected $theme road fills at ${sample.zoom}: $fills"
+            }
             bitmap.recycle()
         }
         driver.runOnMainSync { activity.finish() }
