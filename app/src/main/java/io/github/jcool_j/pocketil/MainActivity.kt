@@ -111,6 +111,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var resultsView: ResultsListView
     private lateinit var searchController: SearchController
     private lateinit var searchAreaButton: TextView
+    private lateinit var resumeRoute: TextView
     private var resultFrameId = 0L
     private var mappedResults: List<Place> = emptyList()
     private lateinit var placeCard: PlaceBottomSheet
@@ -249,6 +250,18 @@ class MainActivity : ComponentActivity() {
             elevation = dp(3).toFloat()
         }
         topContainer.addView(searchAreaButton, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = dp(8)
+        })
+        resumeRoute = pillButton(fonts, "פרטי המסלול", R.drawable.ic_route_24, false) {
+            val route = displayedRoute ?: return@pillButton
+            val place = navDestination ?: return@pillButton
+            showRoutePreview(place, route)
+        }.apply {
+            visibility = View.GONE
+            elevation = dp(3).toFloat()
+        }
+        topContainer.addView(resumeRoute, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
             gravity = Gravity.CENTER_HORIZONTAL
             topMargin = dp(8)
         })
@@ -397,6 +410,9 @@ class MainActivity : ComponentActivity() {
         guidanceView = io.github.jcool_j.pocketil.ui.route.GuidanceView(this, fonts)
         root.addView(guidanceView.build(), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         guidanceView.onEnd = ::stopNavigation
+        guidanceView.onRecenter = {
+            locationController.deviceLocation?.let { mapController.centerOn(it, 17.0, true) }
+        }
         guidanceView.onBottomOcclusionChanged(::updateMapChrome)
 
         centerProgress = ProgressBar(this)
@@ -442,6 +458,10 @@ class MainActivity : ComponentActivity() {
             updateMapChrome()
         }
         mapController.onEmptyMapTap = searchController::dismissForEmptyMapTap
+        mapController.onMapGesture = {
+            routePanel.offerOverview()
+            if (navActive()) guidanceView.pauseFollowing()
+        }
         mapController.onViewportMoving = {
             awaitingFirstFix = false
             searchController.onMapMoved(false)
@@ -543,6 +563,11 @@ class MainActivity : ComponentActivity() {
         // place-card "מסלול" tap -> route from the device location -> draw +
         // summary dialog. DataManager unpacks the graph with the main download.
         routingManager = RoutingManager(filesDir, lifecycleScope)
+        routePanel.onBoundsChanged = {
+            updateMapChrome()
+            if (routePanel.isShowing) displayedRoute?.let { frameRouteOnMap(it.points) }
+        }
+        routePanel.onOverview = { displayedRoute?.let { frameRouteOnMap(it.points) } }
         routePanel.onDismiss = {
             routeRequestId++
             routeDestination = null
@@ -677,8 +702,10 @@ class MainActivity : ComponentActivity() {
     private fun updateChrome() {
         val panel = screenState.top == ScreenState.Layer.SAVED || screenState.top == ScreenState.Layer.SETTINGS
         searchBar.setEditing(searchBox.hasFocus() || screenState.top == ScreenState.Layer.RESULTS)
-        topChrome.visibility = if (panel || navActive()) View.GONE else View.VISIBLE
-        val modal = layersSheet.isShowing || moreSheet.isShowing || routePanel.isShowing
+        val routing = navActive() || routePanel.isShowing
+        topChrome.visibility = if (panel || routing) View.GONE else View.VISIBLE
+        val modal = layersSheet.isShowing || moreSheet.isShowing
+        mapController.placeSelectionEnabled = !routing
         val behind = if (panel || modal) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         mapView.importantForAccessibility = behind
@@ -690,7 +717,7 @@ class MainActivity : ComponentActivity() {
             else -> false
         }
         bottomBar.view.visibility =
-            if (tabLayer && !isImeVisible && !modal && !navActive()) View.VISIBLE else View.GONE
+            if (tabLayer && !isImeVisible && !modal && !routing) View.VISIBLE else View.GONE
         when (screenState.top) {
             ScreenState.Layer.MAP -> bottomBar.setSelected(BottomNavBar.Tab.EXPLORE)
             ScreenState.Layer.SETTINGS -> bottomBar.setSelected(BottomNavBar.Tab.SETTINGS)
@@ -698,7 +725,7 @@ class MainActivity : ComponentActivity() {
             else -> Unit
         }
         downloadPromptCard.visibility = if (offlineDataMissing && screenState.top == ScreenState.Layer.MAP &&
-            !isImeVisible && !modal && !navActive()) View.VISIBLE else View.GONE
+            !isImeVisible && !modal && !routing) View.VISIBLE else View.GONE
         updateResultsPlacement()
         updateSearchAreaButton()
         updateFabOffset()
@@ -923,9 +950,15 @@ class MainActivity : ComponentActivity() {
             displayedRoute = route
             navDestination = place
             mapController.showRoute(route.points)
-            routePanel.show(RouteUiState.Ready(place.name, route.durationText, route.distanceText, route.instructions))
-            frameRouteOnMap(route.points)
+            showRoutePreview(place, route)
         }
+    }
+
+    private fun showRoutePreview(place: Place, route: RoutingManager.Route) {
+        routePanel.show(RouteUiState.Ready(place.name, route.durationText, route.distanceText,
+            route.instructions, canNavigate = route.steps.isNotEmpty()))
+        updateChrome()
+        frameRouteOnMap(route.points)
     }
 
     // ---- Live guidance --------------------------------------------------------
@@ -984,25 +1017,26 @@ class MainActivity : ComponentActivity() {
         val st = session.update(loc.latitude, loc.longitude)
         if (st.arrived) {
             guidanceView.showArrived()
-            mapController.centerOn(LatLng(st.snappedLat, st.snappedLon), 17.0, true)
+            if (guidanceView.following) mapController.centerOn(LatLng(st.snappedLat, st.snappedLon), 17.0, true)
             return
         }
         if (st.offRoute) { rerouteFrom(LatLng(loc.latitude, loc.longitude)); return }
         val etaText = io.github.jcool_j.pocketil.nav.RoutingManager.Route(
             st.remainingMeters, st.remainingMillis, emptyList(), emptyList()).let { "${it.durationText} · ${it.distanceText}" }
         guidanceView.bind(st, etaText)
-        mapController.centerOn(LatLng(st.snappedLat, st.snappedLon), 17.0, true)
+        if (guidanceView.following) mapController.centerOn(LatLng(st.snappedLat, st.snappedLon), 17.0, true)
     }
 
     private fun rerouteFrom(from: LatLng) {
         val dest = navDestination ?: return
+        val session = navSession ?: return
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - navLastReroute < 10_000L) return
         navLastReroute = now
         navRerouting = true
         guidanceView.showRerouting()
         routingManager.route(from, LatLng(dest.lat, dest.lon)) { route, _ ->
-            if (navSession == null) return@route
+            if (navSession !== session) return@route
             if (route == null || route.steps.isEmpty()) {
                 navRerouting = false
                 guidanceView.showWaiting("לא נמצא מסלול חדש. חזרו לכביש")
@@ -1017,6 +1051,7 @@ class MainActivity : ComponentActivity() {
     private fun clearRoute() {
         mapController.clearRoute()
         displayedRoute = null
+        navDestination = null
     }
 
     private fun searchAreaInsets(): android.graphics.Rect = mapBaseInsets().apply {
@@ -1039,6 +1074,9 @@ class MainActivity : ComponentActivity() {
     private fun updateSearchAreaButton() {
         if (!::searchAreaButton.isInitialized || !::searchController.isInitialized) return
         searchAreaButton.visibility = if (searchController.canSearchArea && searchAreaAvailable()) View.VISIBLE else View.GONE
+        resumeRoute.visibility = if (displayedRoute != null && screenState.top == ScreenState.Layer.MAP &&
+            topChrome.isShown && !searchBox.hasFocus() && !isImeVisible && searchAreaButton.visibility != View.VISIBLE)
+            View.VISIBLE else View.GONE
     }
 
     private fun mapBaseInsets(): android.graphics.Rect {
@@ -1058,7 +1096,8 @@ class MainActivity : ComponentActivity() {
         val side = placeCardOnSide()
         val panel = screenState.top == ScreenState.Layer.SAVED || screenState.top == ScreenState.Layer.SETTINGS
         systemBars.setSurfaces(panel, bottomBar.view.visibility == View.VISIBLE,
-            dockedSheet = placeCard.card.visibility == View.VISIBLE && !side)
+            dockedSheet = (placeCard.card.visibility == View.VISIBLE && !side) ||
+                routePanel.visibleSheetHeight > 0 || navActive())
         if (placeCard.layoutInHost(chromeRoot.width, top, side)) updateFabOffset()
         var bottom = if (bottomBar.view.visibility == View.VISIBLE) bottomBar.view.height else 0
         bottom = maxOf(bottom, bottomResultsOcclusion())
@@ -1074,6 +1113,10 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (downloadPromptCard.visibility == View.VISIBLE) bottom += downloadPromptCard.height + dp(12)
+        if (routePanel.isShowing) {
+            bottom = maxOf(bottom, routePanel.visibleSheetHeight)
+            edge.right += routePanel.sideWidth
+        }
         if (navActive()) bottom = maxOf(bottom, guidanceView.bottomOcclusion)
         mapController.setChromeInsets(edge.left + dp(8), edge.top + top + dp(8),
             edge.right + dp(8), edge.bottom + bottom + dp(8))
@@ -1086,8 +1129,11 @@ class MainActivity : ComponentActivity() {
             if (guard != routeRequestId || isFinishing || isDestroyed || navActive()) return@doOnPreDraw
             val edge = mapBaseInsets()
             val side = dp(32)
-            val top = edge.top + topChrome.bottom + dp(12)
-            val bottom = edge.bottom + dp(16) + if (routePanel.isShowing) routePanel.visibleSheetHeight
+            val bar = if (topChrome.visibility == View.VISIBLE) topChrome.bottom else 0
+            val top = edge.top + bar + dp(24)
+            edge.right += routePanel.sideWidth
+            // Keep the line away from the credit and the start/end markers.
+            val bottom = edge.bottom + dp(48) + if (routePanel.isShowing) routePanel.visibleSheetHeight
                 else bottomBar.view.height
             if (mapView.width <= edge.left + edge.right + side * 2 || mapView.height <= top + bottom + dp(48)) return@doOnPreDraw
             if (points.all { it == first }) mapController.centerOn(first, 16.0, animate = true)
@@ -1126,7 +1172,7 @@ class MainActivity : ComponentActivity() {
             override fun handleOnBackPressed() {
                 when {
                     guidanceView.isShowing -> stopNavigation()
-                    routePanel.isShowing -> routePanel.dismiss()
+                    routePanel.isShowing -> routePanel.back()
                     layersSheet.isShowing -> layersSheet.dismiss()
                     moreSheet.isShowing -> moreSheet.dismiss()
                     else -> when (screenState.top) {
@@ -1139,6 +1185,9 @@ class MainActivity : ComponentActivity() {
                         ScreenState.Layer.MAP -> {
                             if (searchBox.hasFocus()) {
                                 searchController.dismiss()
+                            } else if (displayedRoute != null) {
+                                clearRoute()
+                                updateChrome()
                             } else {
                                 isEnabled = false
                                 try { onBackPressedDispatcher.onBackPressed() }

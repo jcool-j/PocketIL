@@ -4,7 +4,12 @@ import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.PropertyFactory.circleColor
+import org.maplibre.android.style.layers.PropertyFactory.circleRadius
+import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
+import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
 import org.maplibre.android.style.layers.PropertyFactory.lineCap
 import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineJoin
@@ -28,11 +33,15 @@ class RouteRenderer {
 
     /** Draws (or replaces) the route. Needs at least 2 points. */
     fun showRoute(map: MapLibreMap, points: List<LatLng>) = guard {
-        lastRoute = if (points.size >= 2)
-            FeatureCollection.fromFeature(Feature.fromGeometry(
-                LineString.fromLngLats(points.map { org.maplibre.geojson.Point.fromLngLat(it.longitude, it.latitude) })))
-        else
-            FeatureCollection.fromFeatures(emptyArray())
+        lastRoute = if (points.size >= 2) {
+            val path = points.map { org.maplibre.geojson.Point.fromLngLat(it.longitude, it.latitude) }
+            // Mark the road endpoint computed by the offline router, even
+            // after the original place selection or saved panel has closed.
+            FeatureCollection.fromFeatures(listOf(
+                Feature.fromGeometry(LineString.fromLngLats(path)),
+                Feature.fromGeometry(path.last()).apply { addBooleanProperty("destination", true) },
+            ))
+        } else FeatureCollection.fromFeatures(emptyArray())
         val style = map.style ?: return
         ensureLayers(style)
         (style.getSourceAs<GeoJsonSource>(SRC_ROUTE))?.setGeoJson(lastRoute)
@@ -80,6 +89,10 @@ class RouteRenderer {
                     lineJoin(org.maplibre.android.style.layers.Property.LINE_JOIN_ROUND),
                     lineWidth(Expression.interpolate(Expression.linear(), Expression.zoom(),
                         Expression.stop(8, 2f), Expression.stop(14, 6f), Expression.stop(18, 11f)))))
+            style.addLayer(CircleLayer("route-end", SRC_ROUTE)
+                .withFilter(Expression.has("destination"))
+                .withProperties(circleColor("#b42318"), circleRadius(9f),
+                    circleStrokeColor("#ffffff"), circleStrokeWidth(3f)))
         }
     }
 

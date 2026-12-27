@@ -54,6 +54,12 @@ class MapController(
     var onAreaResults: ((String, List<Place>) -> Unit)? = null
 
     internal var onViewportMoving: (() -> Unit)? = null
+    internal var onMapGesture: (() -> Unit)? = null
+    internal var placeSelectionEnabled = true
+        set(value) {
+            field = value
+            if (!value) tapJob?.cancel()
+        }
     internal var onViewportChangedByGesture: (() -> Unit)? = null
     private var gestureMove = false
     private var gestureId = 0L
@@ -125,7 +131,10 @@ class MapController(
 
             m.addOnCameraMoveStartedListener { reason ->
                 gestureMove = reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE
-                if (gestureMove) gestureId++
+                if (gestureMove) {
+                    gestureId++
+                    onMapGesture?.invoke()
+                }
                 onViewportMoving?.invoke()
             }
             m.addOnCameraIdleListener {
@@ -151,7 +160,7 @@ class MapController(
             // fallback for an ordinary map tap without a matching result.
             m.addOnMapClickListener { point ->
                 gestureMove = false
-                onTap(point)
+                if (placeSelectionEnabled) onTap(point)
                 true
             }
 
@@ -164,7 +173,7 @@ class MapController(
             val doubleTap = android.view.GestureDetector(context,
                 object : android.view.GestureDetector.SimpleOnGestureListener() {
                     override fun onDoubleTap(e: MotionEvent): Boolean {
-                        if (DoubleTapZoom.shouldReset(m.cameraPosition.zoom)) {
+                        if (placeSelectionEnabled && DoubleTapZoom.shouldReset(m.cameraPosition.zoom)) {
                             swallow = true
                             gestureMove = false
                             val a = DoubleTapZoom.FULL_AREA
