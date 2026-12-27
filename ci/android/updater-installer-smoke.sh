@@ -113,6 +113,11 @@ open_update
 node 'Allow from this source|android:id/switch_widget|com.android.settings:id/switch_widget' tap
 adb shell input keyevent KEYCODE_BACK
 node 'Cancel|לא עכשיו|ביטול' tap
+# Android 15 can still own the foreground via DeleteStagedFileOnResult
+# when the Cancel tap returns. Verify the user can retry in Settings
+# before stopping the app for a fresh recovery attempt.
+node 'התקנת העדכון'
+adb exec-out screencap -p > "$out/update_cancelled.png"
 [[ $(current_code) == "$old_code" ]]
 adb shell am force-stop "$pkg"
 open_update
