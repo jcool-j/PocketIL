@@ -406,6 +406,14 @@ class MapFlowTest {
             abs(map.cameraPosition.zoom - 15.8) < .01 &&
                 map.queryRenderedFeatures(frame, "building").isNotEmpty()
         }
+        fun nearbyIds(): Set<Long> {
+            val frame = android.graphics.RectF(0f, 0f, mapView.width.toFloat(), mapView.height.toFloat())
+            return map.queryRenderedFeatures(frame, "biz-points").map {
+                check(!it.hasProperty("point_count")) { "A cluster was also drawn as a business" }
+                it.getNumberProperty("place_id").toLong()
+            }.toSet()
+        }
+        await("local business at the district center") { 1L in nearbyIds() }
         capture(if (compact) "compact" else "home")
         touch(layers)
         await("layers switch") { root.descendants.any { it.isShown && it is android.widget.Switch } }
@@ -413,9 +421,9 @@ class MapFlowTest {
         val toggle = root.descendants.filterIsInstance<android.widget.Switch>().first { it.isShown }
         val original = toggle.isChecked
         touch(toggle)
-        await("toggle local markers") { toggle.isChecked != original }
+        await("toggle local markers") { toggle.isChecked != original && nearbyIds().isEmpty() }
         touch(toggle)
-        await("restore markers") { toggle.isChecked == original }
+        await("restore markers") { toggle.isChecked == original && 1L in nearbyIds() }
         back()
         await("layers dismissed") { visibleControls() }
         if (compact) {
@@ -553,41 +561,28 @@ class MapFlowTest {
             val center = map.projection.fromScreenLocation(PointF(mapView.width / 2f, mapView.height * .65f))
             map.easeCamera(CameraUpdateFactory.newLatLng(center), 300)
         }
-        // Some offline styles do not place a category glyph at startup.
-        // Select the fixture by touch, then require an actual rendered marker
-        // with its database ID before measuring a second, direct tap.
-        SystemClock.sleep(1000)
         await("fixture in the visible map") {
             location = map.projection.toScreenLocation(pin)
             abs(location.y - mapView.height * .35f) < 4 && abs(location.x - mapView.width / 2f) < 4
         }
-        capture("initial")
         fun rendered(): Boolean {
             location = map.projection.toScreenLocation(pin)
             val area = android.graphics.RectF(location.x - 18, location.y - 18,
                 location.x + 18, location.y + 18)
-            return map.queryRenderedFeatures(area, "biz-points", "biz-selected")
+            return map.queryRenderedFeatures(area, "biz-points")
                 .any { it.getNumberProperty("place_id")?.toLong() == 2L }
         }
-        var categoryVisible = false
-        driver.runOnMainSync { categoryVisible = rendered() }
-        if (!categoryVisible) {
-            touch(mapView, point = location)
-            await("initial selection") { close() != null }
-            SystemClock.sleep(800)
-            touch(checkNotNull(close()))
-            await("dismiss initial selection") { close() == null }
-            SystemClock.sleep(600)
-        }
-        await("rendered business marker", ::rendered)
+        // No priming selection. The first touch must hit a rendered local
+        // business before the map has a highlight for this fixture.
+        await("unselected business marker", ::rendered)
+        capture("initial")
         driver.runOnMainSync {
             before = checkNotNull(map.cameraPosition.target)
         }
-        capture("map")
         touch(mapView, point = location)
-        await("marker card") { close() != null && root.descendants.filterIsInstance<TextView>()
-            .any { it.isShown && it.text.toString() == "סופר דוד" } }
-        SystemClock.sleep(800)
+        await("marker card") { close() != null && selectedIds(mapView) == setOf(2L) &&
+            root.descendants.filterIsInstance<TextView>().any { it.isShown && it.text.toString() == "סופר דוד" } }
+        capture("map")
         driver.runOnMainSync {
             check(abs(map.cameraPosition.zoom - 17.5) < .001)
             check(before.distanceTo(checkNotNull(map.cameraPosition.target)) < 1.0)
