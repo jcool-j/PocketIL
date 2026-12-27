@@ -155,3 +155,15 @@ In the [emulator run](https://github.com/jcool-j/PocketIL/actions/runs/521151338
 | ![Pale and warm day road samples](images/roads-light.png) | ![Pale and warm night road samples](images/roads-dark.png) |
 
 In each pair the left side is the [earlier #13 style](https://github.com/jcool-j/PocketIL/actions/runs/52113860980/artifacts/17978536465) and the right side is the [#17 revision](https://github.com/jcool-j/PocketIL/actions/runs/52114858676/artifacts/17978667509). Top to bottom, zoom 9.5, 12.5 and 15.5. Each camera saw all five major classes. The measured fill colors for motorway and primary produce ΔE76 of 8.3 → 24.4 by day and 10.4 → 30.6 by night. These are color differences on a fictional grid. Real interchanges, individual color vision and glare still need human assessment.
+
+## Saved places · draft [#20](https://github.com/jcool-j/PocketIL/pull/20)
+
+Play 5 shows a list over pinned locations with a sort control near the rows. In the 708 × 1258 px poster, the inner phone is about 448 px wide and the map occupies about 300 px above the list. PocketIL keeps one on-device list. On the 360 × 640 dp phone the panel starts 236.5 dp below the status inset. The user can switch between distance and newest-first, expand the list, tap a row or pin and return to the same order. The sort button is 86 × 48 dp in distance mode. The map credit keeps its full 48 dp target. Local removal still asks for confirmation.
+
+![Earlier Saved page, split by distance, expanded by save order, then return from landscape](images/saved-places.png)
+
+The earlier #19 sample contains one saved record. The revised sample uses two to make the change in order visible. The [API 35 test](https://github.com/jcool-j/PocketIL/actions/runs/52184787897/artifacts/18007160140) matched two rendered teal pins to the saved IDs and selected the correct business with a map tap after rotating back to portrait. Back returned to the saved list with newest-first order intact. Host tests separately exercise a longer list, scroll offset, errors and canceling removal. Reordering never rewrites the local file.
+
+![Same 640 × 360 dp phone after Back and rotation, clipped header above, corrected right pane below](images/saved-wide.png)
+
+The [earlier frame](https://github.com/jcool-j/PocketIL/actions/runs/52151978492/artifacts/17993616106) exposed only 12.5 dp of the header target after expanding, pressing Back and rotating. The overlay now measures the saved pane against the new window before laying out its children. The right pane occupies 320 dp, both pins are visible on the left and the Back target is 48 × 48 dp. The list scrolls when more rows extend below it. The test harness also targets the visible center of rotated controls, so the expansion tap cannot inadvertently hit Sort a second time.
