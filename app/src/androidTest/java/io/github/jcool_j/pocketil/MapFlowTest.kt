@@ -101,29 +101,35 @@ class MapFlowTest {
         send(MotionEvent.ACTION_UP, y + dy)
     }
 
-    /** Genuine two-pointer touch input on the MapLibre surface. */
-    private fun pinchOutToWiderArea(view: View, y: Float) {
-        val t = SystemClock.uptimeMillis()
+    /** Inject the whole gesture through Android. MapLibre checks the span
+     * change per event millisecond before it starts a pinch. Use a 60 Hz
+     * sample clock independent of SwiftShader and instrumentation latency. */
+    private fun pinchToWiderArea(view: View, y: Float) {
+        val t = SystemClock.uptimeMillis() - 320L
         val pointers = Array(2) { index -> MotionEvent.PointerProperties().apply {
             id = index
             toolType = MotionEvent.TOOL_TYPE_FINGER
         } }
         val points = Array(2) { MotionEvent.PointerCoords().apply { this.y = y; pressure = 1f; size = 1f } }
-        fun send(action: Int, count: Int, spread: Float) {
+        fun send(action: Int, count: Int, spread: Float, elapsed: Long) {
             points[0].x = view.width * (0.5f - spread)
             points[1].x = view.width * (0.5f + spread)
-            val event = MotionEvent.obtain(t, SystemClock.uptimeMillis(), action, count, pointers, points,
+            val event = MotionEvent.obtain(t, t + elapsed, action, count, pointers, points,
                 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)
-            driver.sendPointerSync(event)
-            event.recycle()
-            SystemClock.sleep(27)
+            try {
+                check(driver.uiAutomation.injectInputEvent(event, true)) { "Failed to inject pinch sample" }
+            } finally {
+                event.recycle()
+            }
         }
         val second = 1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT
-        send(MotionEvent.ACTION_DOWN, 1, .275f)
-        send(MotionEvent.ACTION_POINTER_DOWN or second, 2, .275f)
-        for (step in 1..12) send(MotionEvent.ACTION_MOVE, 2, .275f - .012f * step)
-        send(MotionEvent.ACTION_POINTER_UP or second, 2, .131f)
-        send(MotionEvent.ACTION_UP, 1, .131f)
+        send(MotionEvent.ACTION_DOWN, 1, .33f, 0)
+        send(MotionEvent.ACTION_POINTER_DOWN or second, 2, .33f, 16)
+        for (step in 1..6) send(MotionEvent.ACTION_MOVE, 2, .33f - .03f * step, 16L + 16L * step)
+        // Pause with both fingers down to keep inertial zoom out of the pan test.
+        send(MotionEvent.ACTION_MOVE, 2, .15f, 256)
+        send(MotionEvent.ACTION_POINTER_UP or second, 2, .15f, 272)
+        send(MotionEvent.ACTION_UP, 1, .15f, 288)
     }
 
     /** Reopen the exact map, query and scrolled list after choosing a later
@@ -173,10 +179,13 @@ class MapFlowTest {
             zoom = map.cameraPosition.zoom
             val bounds = Rect()
             check(sheet.getGlobalVisibleRect(bounds))
-            mapY = (input.bottom + bounds.top) / 2f
+            val sheetTop = bounds.top
+            check(input.getGlobalVisibleRect(bounds))
+            mapY = (bounds.bottom + sheetTop) / 2f
         }
-        pinchOutToWiderArea(mapView, mapY)
-        await("two-finger zoom changed") { map.cameraPosition.zoom < zoom - .2 && areaAction() != null }
+        pinchToWiderArea(mapView, mapY)
+        await("two-finger zoom changed") { map.cameraPosition.zoom < zoom - .2 }
+        await("search this area after pinch") { areaAction() != null }
         record("pinch")
         lateinit var center: LatLng
         driver.runOnMainSync { center = checkNotNull(map.cameraPosition.target) }
