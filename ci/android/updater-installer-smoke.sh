@@ -193,7 +193,7 @@ if [[ -f "$in/map-test.apk" ]]; then
         route route_steps route_wide route_return guidance guidance_pan arrival \
         history hebrew query_docked pin_card pan area expanded filtered scrolled later_place restored results_wide \
         layers_off native_home native_compact native_off native_initial \
-        compact compact_wide compact_layers timeout; do
+        compact compact_wide compact_layers compact_marker compact_return timeout; do
         if adb shell "run-as $pkg test -s files/$screen.png"; then
             adb exec-out run-as "$pkg" cat "files/$screen.png" > "$out/$screen.png"
         fi

@@ -465,8 +465,10 @@ class MainActivity : ComponentActivity() {
         placeCard.onStateChanged = { updateFabOffset() }
         placeCard.onDismissed = {
             pendingMarker = null
+            // The highlight belongs to the card, including a direct map tap
+            // with no list to restore. Keep the underlying business layer.
+            mapController.selectMarker(null)
             val restore = returnToList
-            if (restore != null) mapController.selectMarker(null)
             returnToList = null
             if (screenState.top == ScreenState.Layer.PLACE) {
                 screenState.exit(ScreenState.Layer.PLACE)
