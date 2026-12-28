@@ -16,6 +16,7 @@ Review `ux/integration-review` directly against `main`. It includes the followin
 | 6 | [#21](https://github.com/jcool-j/PocketIL/pull/21) · `ux/offline-settings` | Local status, explicit download choices and installer feedback |
 | 7 | [#22](https://github.com/jcool-j/PocketIL/pull/22) · `ux/camera-insets` | Keep both route ends in the exposed region after rotation |
 | 8 | [#23](https://github.com/jcool-j/PocketIL/pull/23) · `ux/compact-actions` | Compact contact rows and the landscape saved-list controls |
+| 9 | [#25](https://github.com/jcool-j/PocketIL/pull/25) · `ux/nearby-points` | Ordinary businesses before selection, layer visibility and the first map tap |
 | From #13 | [#16](https://github.com/jcool-j/PocketIL/pull/16) · `ux/about-support` | Optional link in About |
 | From #13 | [#17](https://github.com/jcool-j/PocketIL/pull/17) · `ux/road-hierarchy` | Road widths and colors in light and dark mode |
 
@@ -35,7 +36,7 @@ The Play listings are marketing images with phone frames. For the 708 × 1258 px
 
 | State and reference | Starting point in PocketIL | Implementation and checks | Evidence and remaining limits |
 | --- | --- | --- | --- |
-| Explore · Nearby and Play 6 | Full-bleed map, 52dp floating input, tall outlined chips, stacked controls at bottom, full-width search in landscape | Retain the working tabs. Separate layers and recenter in normal space. Use compact visuals with 48dp or larger targets, narrower wide layouts and readable map credits. | The [#13 captures](images/map-home.png) use populated fictional tiles. Recenter and attribution passed. Counted symbols alone cannot verify readable text. The [road study](road-hierarchy.md) checks six cameras. |
+| Explore · Nearby and Play 6 | Full-bleed map, 52dp floating input, tall outlined chips, stacked controls at bottom, full-width search in landscape | Retain the working tabs. Separate layers and recenter in normal space. Use compact visuals with 48dp or larger targets, narrower wide layouts and readable map credits. | The [#13 captures](images/map-home.png) use populated fictional tiles. Recenter and attribution passed. The [#25 comparison](images/nearby-points.png) checks ordinary business points. Counted symbols alone cannot verify readable text. The [road study](road-hierarchy.md) checks six cameras. |
 | Search · Search Help and Play 7 | History, offline suggestions and area search exist. Only the heading drags the panel. The panel snaps instantly and spans wide viewports. | Preserve the three stages, link map selections and list state, test keyboard, scrolling, Back and repeat search after a pan. | The [#15 return trip](images/search-return.png) retained all eight IDs, height and scroll. A full city of results still needs profiling. |
 | Place · Play 4 and wider details pane | A 48dp handle precedes a title and up to three rows of actions. Missing fields get placeholder rows. On a short side card actions can need vertical scrolling. | Give priority to routing and known details. Reuse the map instead of a photo. Keep phone, validated website, save, share and external directions accessible. | The [#18 wide card](images/place-wide.png) exposed all 48 dp of the external directions target. Calls and third-party navigation were not dispatched. |
 | Route · Play 1 and 3, Directions and Navigation Help | Modal scrim darkens the route. Steps and actions share a scroll container. Live guidance uses a blue banner. | Leave the route legible, surface the destination, time, distance and Start action, and separate maneuver guidance from the exit control. | The [#19 trip](images/driving.png) reached simulated arrival. #22 adds checks for both ends through rotation. There is no traffic, transit, speech or alternate car route. |
@@ -209,6 +210,26 @@ The [#23 check](https://github.com/jcool-j/PocketIL/actions/runs/52186174149/art
 
 In the short RTL pane the second remove control initially exposes 21 dp. A one-finger scroll now has an explicit test. It uncovers the entire 48 × 48 dp target at y = 202–250 dp. Tapping it opens the confirmation. Back cancels it and the test verifies both saved IDs, their order and both pins. No call or removal was made.
 
+## Ordinary business markers · draft [#25](https://github.com/jcool-j/PocketIL/pull/25)
+
+The [Nearby reference](https://support.google.com/maps/answer/4610185?co=GENIE.Platform%3DAndroid&hl=en) and Play 5 show recognizable points in the exposed map region. In PocketIL's [first integrated run](https://github.com/jcool-j/PocketIL/actions/runs/52187079489/artifacts/18006354337), toggling the layer changed the data source, but the native map frames at zoom 15.8 showed the same background colors at the eight fixture coordinates. The renderer reported one major and six minor street labels, eight business labels and zero individual marker icons. The first point-selection test used to permit an initial coordinate tap to create a highlight before testing a second tap. That did not establish that a new user could see a business.
+
+The revised layer draws small, category-colored points underneath the existing Maki artwork. Point radii interpolate from 3 dp at zoom 12 to 7 dp at zoom 18. The layer uses the same clustered source and excludes cluster features. Search, saved and selected marks keep their own sizes, colors and placement. This does not require another data query or a separate Android view per point. Individual dots cannot convey a category by themselves. The place card continues to give the category when recorded.
+
+![Normal width by day, then the 320 dp wide night phone, each before and after](images/nearby-points.png)
+
+![Before and after at 17.5, then the first selection in daylight and on the narrow phone at night](images/first-marker.png)
+
+The comparison pairs [#23](https://github.com/jcool-j/PocketIL/actions/runs/52186174149/artifacts/18006533741) with [#25](https://github.com/jcool-j/PocketIL/actions/runs/52196791986/artifacts/18010956839) at the same positions. Both use the earlier cool road style. The cumulative app includes #17’s warm roads. On both phone layouts, the first five unobscured fixture centers changed from background pixels to their category colors at zoom 15.8. The test checks the actual IDs before any tap and again after switching the layer off and on. At zoom 17.5 the first direct tap opened סופר דוד (ID 2) with less than a meter of camera movement and the same zoom. At night, tapping the center at zoom 15.8 opened סופר פארם תל אביב (ID 1) and Back cleared the selection.
+
+The [first attempt](https://github.com/jcool-j/PocketIL/actions/runs/52188298608/artifacts/18007805934) stopped during installer cancellation before the map opened. The scoped branch now uses #21’s check for the retry control in Settings, already present in the cumulative build.
+
+The [next run](https://github.com/jcool-j/PocketIL/actions/runs/52195558469/artifacts/18011300137) passed installation and the first tap in both themes. Its new Back check caught a stale red highlight after dismissing the card. The [original integration](https://github.com/jcool-j/PocketIL/actions/runs/52187079489/artifacts/18006354337) already had one selection in `home_wide` after Close. Only a return to a list cleared the selection. The card now clears its own highlight on dismissal without emptying the business source. Both the landscape Close target and the compact night Back action must leave the original business visible and no selection.
+
+![First tap on the night map, the stale selection after Back, then the same Back action with the fix](images/marker-back.png)
+
+The renderer still needs a check of street labels and category artwork on real devices. Counts alone do not establish readable text or the effect of adding circles in dense areas.
+
 ## Integrated review checks
 
 ![Robolectric screens at 1× and 2× type for Settings, route summary and waiting for GPS](images/text-scale.png)
@@ -225,13 +246,13 @@ python3 -m unittest discover -s ci/android -p 'test_publish_app_latest.py'
 gradle :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
 ```
 
-The cumulative host run had 175 passes across 44 suites, zero failures and two skipped Android-native SQLite variants. The independent SQLite fixture, both simulated publication tests, debug APKs for arm64-v8a, armeabi-v7a and universal, and the instrumentation APK passed. Android Lint reported 0 errors and 34 warnings. The warning set includes gesture accessibility checks and pre-existing resource and dependency notices. No release task was run.
+The cumulative host run had 175 passes across 44 suites, zero failures and two skipped Android-native SQLite variants. The independent SQLite fixture, both simulated publication tests, debug APKs for arm64-v8a, armeabi-v7a and universal, and the instrumentation APK passed. The debug manifests report PocketIL 0.7.4 (18), min SDK 26, target 35 and MainActivity. Each ARM variant contains MapLibre and bundled SQLite for its own ABI. The universal debug APK contains those libraries for arm64-v8a, armeabi-v7a, x86 and x86_64. Android Lint reported 0 errors and 34 warnings. The warning set includes gesture accessibility checks and pre-existing resource and dependency notices. No release task was run.
 
 For the entire Android sequence, inspect the cumulative PR's `updater-smoke` job and download `updater-installer-evidence` from that run. The test driver is [updater-installer-smoke.sh](../../ci/android/updater-installer-smoke.sh). It requires an isolated, disposable emulator because it stages fixture files, sets mock GPS coordinates, changes display and network settings and installs two local debug APKs. The Android app is entered through MainActivity. The evidence files cover four areas.
 
 - `installer.txt` and first-run, confirmation and cancellation screenshots.
 - `map-flow.txt`, `compact-flow.txt`, composed UI screenshots and the measured rectangles in `layout.tsv`.
-- `search-state.tsv` before and after a scrolled selection, plus map feature counts in `renderer.tsv`. Source feature counts can contain tile duplicates. Compare the `native_*.png` map frames to the Android screenshots before making a claim about visible labels.
+- `search-state.tsv` before and after a scrolled selection, plus map feature counts in `renderer.tsv`. Source feature counts can contain tile duplicates. Compare `initial.png` with `map.png`, and `compact_marker.png` with `compact_return.png`. Compare the `native_*.png` map frames to the Android screenshots before making a claim about visible labels.
 - `route-bounds.tsv`, route, steps, guidance, recenter and arrival states, plus the six controlled road screenshots and two appearance-specific measurement tables.
 
-The build configuration, updater and pack swap logic match the main revision used here. No live donation, production update download, physical trip, full Israel package, interactive Google Maps session or hardware performance benchmark was used. Before a public rollout, inspect real map labels and dense junctions with the national package, check TalkBack and large text on a small phone and confirm a real ARM device's installation flow. The current release workflow runs on a qualifying push to main. Its signing and publication steps are outside this draft.
+The build configuration, updater and pack swap logic match the main revision used here. No live donation, production update download, physical trip, full Israel package, interactive Google Maps session or hardware performance benchmark was used. Before a public rollout, inspect real map labels and dense junctions with the national package, check TalkBack and large text on a small phone and confirm a real ARM device's installation flow. The current release workflow runs on a qualifying push to main. Its signing and publication steps are outside this review.
