@@ -131,7 +131,7 @@ class MapFlowTest {
         }
         touch(revealLabel("אודות PocketIL"))
         revealLabel("תומכים ב־PocketIL ☕")
-        val button = revealLabel("תמיכה בפרויקט")
+        val button = revealLabel("תמיכה בפיתוח")
         capture("about")
 
         // Intercept the handoff. Never open a live donation page on the test device.

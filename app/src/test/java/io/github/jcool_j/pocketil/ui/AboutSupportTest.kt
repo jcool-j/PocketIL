@@ -32,7 +32,7 @@ import org.robolectric.shadows.ShadowToast
 class AboutSupportTest {
     private val title = "תומכים ב־PocketIL ☕"
     private val body = "PocketIL היא אפליקציה חינמית בקוד פתוח. אם היא שימושית לכם, תוכלו לתמוך בהמשך הפיתוח והשיפור שלה באמצעות תרומה לבחירתכם. תודה על התמיכה!"
-    private val button = "תמיכה בפרויקט"
+    private val button = "תמיכה בפיתוח"
 
     private fun render(w: Int, h: Int, scale: Float, night: Boolean, error: RuntimeException? = null) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->

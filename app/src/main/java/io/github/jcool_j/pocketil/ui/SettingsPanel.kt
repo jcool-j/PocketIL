@@ -573,7 +573,7 @@ class SettingsPanel(
             setPadding(0, context.dp(4), 0, context.dp(12))
             setLineSpacing(context.dp(2).toFloat(), 1f)
         })
-        addView(context.pillButton(fonts, "תמיכה בפרויקט", R.drawable.ic_category_coffee, filled = false) {
+        addView(context.pillButton(fonts, "תמיכה בפיתוח", R.drawable.ic_category_coffee, filled = false) {
             // Use the same browser selector as the business website action.
             openAboutLink(Intent(Intent.ACTION_VIEW, Uri.parse("https://buymeacoffee.com/pocketil")).apply {
                 addCategory(Intent.CATEGORY_BROWSABLE)
