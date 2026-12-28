@@ -427,6 +427,23 @@ class MapFlowTest {
         back()
         await("layers dismissed") { visibleControls() }
         if (compact) {
+            // Tap the restored point on the actual dark map before any search
+            // or selection can add a second marker at these coordinates.
+            await("night map ready for first tap") {
+                root.hasWindowFocus() && 1L in nearbyIds() && selectedIds(mapView).isEmpty()
+            }
+            touch(mapView)
+            await("night marker opens its own place") {
+                close() != null && selectedIds(mapView) == setOf(1L) &&
+                    root.descendants.filterIsInstance<TextView>().any {
+                        it.isShown && it.text.toString() == "סופר פארם תל אביב"
+                    }
+            }
+            capture("compact_marker")
+            back()
+            await("night map after Back") {
+                close() == null && selectedIds(mapView).isEmpty() && visibleControls()
+            }
             driver.runOnMainSync { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
             await("compact wide") { mapView.width > mapView.height }
             capture("compact_wide")
