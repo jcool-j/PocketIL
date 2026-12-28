@@ -442,8 +442,9 @@ class MapFlowTest {
             capture("compact_marker")
             back()
             await("night map after Back") {
-                close() == null && selectedIds(mapView).isEmpty() && visibleControls()
+                close() == null && selectedIds(mapView).isEmpty() && 1L in nearbyIds() && visibleControls()
             }
+            capture("compact_return")
             driver.runOnMainSync { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
             await("compact wide") { mapView.width > mapView.height }
             capture("compact_wide")
@@ -635,7 +636,9 @@ class MapFlowTest {
             it.isShown && it.contentDescription == "הסרה מהמקומות השמורים"
         } }
         touch(checkNotNull(close()))
-        await("direct marker closes to map") { close() == null && !sheet.isShown }
+        await("direct marker closes to map") {
+            close() == null && !sheet.isShown && selectedIds(mapView).isEmpty() && 2L in nearbyIds()
+        }
         capture("home_wide")
         driver.runOnMainSync { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
         await("portrait again") { mapView.width < mapView.height && visibleControls() }
