@@ -17,7 +17,7 @@ import io.github.jcool_j.pocketil.data.DirectoryDb
 import io.github.jcool_j.pocketil.data.Place
 import io.github.jcool_j.pocketil.data.VisibleMapArea
 import io.github.jcool_j.pocketil.ui.CategoryChipsView
-import io.github.jcool_j.pocketil.ui.Palette
+import io.github.jcool_j.pocketil.ui.palette
 import io.github.jcool_j.pocketil.ui.ResultsListView
 import io.github.jcool_j.pocketil.ui.dp
 import io.github.jcool_j.pocketil.ui.ripple
@@ -118,6 +118,12 @@ class SearchController internal constructor(
         // A tap must reopen history/results even when Back hid the IME but left focus in the box.
         searchBox.setOnClickListener {
             if (resultsView.content == ResultsListView.Content.NONE) resumeTextSearch()
+            searchBox.post {
+                if (searchBox.hasFocus() && searchBox.hasWindowFocus()) {
+                    searchBox.context.getSystemService(InputMethodManager::class.java)
+                        ?.showSoftInput(searchBox, InputMethodManager.SHOW_IMPLICIT)
+                }
+            }
         }
         searchBox.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
@@ -131,6 +137,14 @@ class SearchController internal constructor(
         updateClearButton()
     }
 
+    /** Android Back may dismiss only the IME, keeping the editor focused.
+     * Dock existing results in that case without starting another query. */
+    internal fun keyboardDismissed() {
+        val editor = searchBox ?: return
+        if (!editor.hasFocus()) return
+        if (editor.text.isNullOrBlank()) dismiss() else editor.clearFocus()
+    }
+
     /** Route category-chip taps here instead of launching a separate query in the activity. */
     fun selectCategory(category: CategoryChipsView.Category?) {
         if (category == null) {
@@ -142,21 +156,20 @@ class SearchController internal constructor(
         runSearch(Request.Category(category))
     }
 
-    /** Cancel pending work before leaving results (Back, map tap, place/saved/settings). */
     /** Wipes the stored recent queries (settings row). */
     fun clearHistory() {
         history?.clear()
     }
 
+    /** Back and the close controls leave the query in local history only
+     * after it has actually been submitted. Clear inside the editor stays there. */
     fun dismiss() {
         mapFilter = null
         onMapMoved(false)
         cancelSearch()
         hideKeyboard()
+        if (!searchBox?.text.isNullOrEmpty()) setText("")
         resultsView.hide()
-        // Leaving search mode also leaves the focused state, so the shell's
-        // back arrow becomes a magnifier again.
-        searchBox?.clearFocus()
     }
 
     /** Data finished installing or was replaced. Retry only if a search still owns the panel. */
@@ -259,7 +272,7 @@ class SearchController internal constructor(
                     val text = (request.filter as? Request.Text)?.query.orEmpty()
                     if (places.isEmpty()) resultsView.showEmptyArea(categoryLabel)
                     else resultsView.showOnMap(categoryLabel?.let { "$it באזור המוצג" } ?: "תוצאות באזור המוצג",
-                        places, categoryLabel, text)
+                        places, categoryLabel, text, fromAreaCenter = true)
                 }
                 is Request.Text -> when {
                     addresses.isNotEmpty() -> resultsView.showAddressChoices(addresses, places, request.query,
@@ -322,7 +335,7 @@ class SearchController internal constructor(
         val ctx = bar.context
         val clear = ImageButton(ctx).apply {
             setImageResource(R.drawable.ic_close_24)
-            setColorFilter(Palette.textSecondary)
+            setColorFilter(ctx.palette.textSecondary)
             scaleType = ImageView.ScaleType.CENTER
             background = ctx.ripple()
             contentDescription = "ניקוי החיפוש"

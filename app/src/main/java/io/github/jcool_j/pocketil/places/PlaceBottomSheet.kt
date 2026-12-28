@@ -7,7 +7,6 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.net.Uri
 import android.text.TextUtils
 import android.view.Gravity
@@ -19,21 +18,25 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import io.github.jcool_j.pocketil.R
 import io.github.jcool_j.pocketil.data.Place
 import io.github.jcool_j.pocketil.ui.Fonts
-import io.github.jcool_j.pocketil.ui.Palette
+import io.github.jcool_j.pocketil.ui.palette
 import io.github.jcool_j.pocketil.ui.divider
 import io.github.jcool_j.pocketil.ui.dp
 import io.github.jcool_j.pocketil.ui.pillButton
 import io.github.jcool_j.pocketil.ui.ripple
 import io.github.jcool_j.pocketil.ui.rounded
+import io.github.jcool_j.pocketil.ui.sheetCloseButton
+import io.github.jcool_j.pocketil.ui.sheetIconButton
 import org.maplibre.android.geometry.LatLng
 import java.util.Locale
 import kotlin.math.abs
@@ -56,8 +59,8 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
     var isSaved: ((Place) -> Boolean)? = null
     var onSaveToggle: ((Place) -> Boolean)? = null
 
-    /** Reference point for the peek line's distance label (camera/user),
-     * same source the results list uses. Null hides the distance. */
+    /** Device or map reference point for this card. An area search may
+     * have a different, explicitly labeled origin. Null hides the distance. */
     var refPoint: (() -> LatLng?)? = null
 
     lateinit var card: LinearLayout
@@ -76,6 +79,13 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
     private lateinit var routeActions: LinearLayout
     private lateinit var savedActions: LinearLayout
     private lateinit var secondaryActions: LinearLayout
+    private lateinit var quickSave: ImageButton
+    private lateinit var quickShare: ImageButton
+    private lateinit var headerText: LinearLayout
+    private lateinit var rail: HorizontalScrollView
+    private lateinit var railButtons: LinearLayout
+    private var useRail: Boolean? = null
+    private var onSide = false
     private lateinit var details: LinearLayout
     private lateinit var handle: FrameLayout
     private var hasDetails = false
@@ -94,40 +104,44 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
             addView(body, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
         sheet.addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        handle = FrameLayout(context).apply {
-            foreground = context.ripple()
-            isFocusable = true
-            setOnClickListener { toggleDetails() }
-            addView(View(context).apply {
-                background = context.rounded(Palette.textSecondary, 2f)
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, FrameLayout.LayoutParams(context.dp(40), context.dp(4), Gravity.CENTER))
-        }
-        // The 48dp handle target overlaps no button and can be used by a keyboard or TalkBack.
-        body.addView(handle, LinearLayout.LayoutParams(MATCH_PARENT, context.dp(48)))
-        title = text(23f, true)
+        // Share the title's touch area with the grip. This preserves the
+        // 48dp expansion target without putting a blank row above the name.
+        title = text(22f, true)
         ViewCompat.setAccessibilityHeading(title, true)
-        subtitle = text(14f, false, Palette.textSecondary)
-        val texts = LinearLayout(context).apply {
+        subtitle = text(14f, false, context.palette.textSecondary)
+        headerText = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = context.dp(48)
+            foreground = context.ripple()
+            setOnClickListener { toggleDetails() }
             addView(title)
             addView(subtitle)
         }
-        val close = ImageButton(context).apply {
-            background = context.ripple()
-            setImageResource(R.drawable.ic_close_24)
-            imageTintList = ColorStateList.valueOf(Palette.textSecondary)
-            contentDescription = "סגירת כרטיס מקום"
-            setOnClickListener { dismiss() }
+        quickSave = context.sheetIconButton(R.drawable.ic_bookmark_border_24, "שמירת מקום") {
+            shownBusiness?.let(::toggleSaved)
         }
-        body.addView(LinearLayout(context).apply {
-            gravity = Gravity.TOP
-            addView(texts, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            addView(close, LinearLayout.LayoutParams(context.dp(48), context.dp(48)).apply {
-                marginStart = context.dp(4)
-            })
-        })
-
+        quickShare = context.sheetIconButton(R.drawable.ic_share_24, "שיתוף המקום") {
+            shownBusiness?.let(::share)
+        }
+        val close = context.sheetCloseButton("סגירת כרטיס מקום") { dismiss() }
+        handle = FrameLayout(context).apply {
+            addView(View(context).apply {
+                background = context.rounded(context.palette.handle, 2f)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, FrameLayout.LayoutParams(context.dp(40), context.dp(4), Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+                .apply { topMargin = context.dp(7) })
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.TOP
+                isBaselineAligned = false
+                setPadding(0, context.dp(16), 0, 0)
+                addView(headerText, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                for (action in listOf(quickSave, quickShare, close)) {
+                    addView(action, LinearLayout.LayoutParams(context.dp(48), context.dp(48)))
+                }
+            }, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+        body.addView(handle)
         actions = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, context.dp(8), 0, 0)
@@ -141,13 +155,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
                 Uri.parse("geo:${p.lat},${p.lon}?q=${p.lat},${p.lon}(${Uri.encode(p.name)})")),
                 "לא נמצאה אפליקציית ניווט")
         }
-        saveButton = action("שמירה", R.drawable.ic_bookmark_border_24, false, "שמירת מקום") { p ->
-            try {
-                onSaveToggle?.invoke(p)?.let(::updateSaved)
-            } catch (_: java.io.IOException) {
-                Toast.makeText(context, "לא ניתן לעדכן את השמורים. בדקו את האחסון.", Toast.LENGTH_LONG).show()
-            }
-        }
+        saveButton = action("שמירה", R.drawable.ic_bookmark_border_24, false, "שמירת מקום", ::toggleSaved)
         callButton = action("חיוג", R.drawable.ic_call_24, false, "חיוג לעסק") { p ->
             PlaceDetails(p).phone?.let(::dial)
         }
@@ -161,20 +169,18 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
             }
         }
         shareButton = action("שיתוף", R.drawable.ic_share_24, false, "שיתוף המקום", ::share)
-        routeActions = actionRow(routeButton, callButton)
-        actions.addView(routeActions)
-        savedActions = actionRow(saveButton, shareButton)
-        actions.addView(savedActions, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-            topMargin = context.dp(8)
-        })
-        secondaryActions = actionRow(websiteButton, externalButton)
-        actions.addView(secondaryActions, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-            topMargin = context.dp(8)
-        })
+        routeActions = LinearLayout(context).apply { isBaselineAligned = false }
+        savedActions = LinearLayout(context).apply { isBaselineAligned = false }
+        secondaryActions = LinearLayout(context).apply { isBaselineAligned = false }
+        railButtons = LinearLayout(context).apply { isBaselineAligned = false }
+        rail = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(railButtons)
+        }
         body.addView(actions)
         details = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, context.dp(16), 0, 0)
+            setPadding(0, context.dp(8), 0, 0)
             visibility = View.GONE
         }
         body.addView(details)
@@ -186,16 +192,23 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
      * search chrome. Keep at least half the width for browsing and controls. */
     internal fun layoutInHost(hostWidth: Int, topChromeBottom: Int, side: Boolean): Boolean {
         val params = card.layoutParams as? FrameLayout.LayoutParams ?: return false
-        val margin = context.dp(12)
+        val margin = if (side) context.dp(12) else 0
         val width = if (side) {
             minOf(context.dp(360), maxOf(context.dp(224), hostWidth * 2 / 5),
                 (hostWidth / 2 - margin).coerceAtLeast(1))
         } else MATCH_PARENT
         val gravity = if (side) Gravity.TOP or Gravity.START else Gravity.BOTTOM
         val top = topChromeBottom + context.dp(if (side) 8 else 64)
-        val bottom = if (side) margin else context.dp(24)
+        val bottom = margin
         if (params.width == width && params.gravity == gravity && params.topMargin == top &&
-            params.bottomMargin == bottom) return false
+            params.bottomMargin == bottom && params.leftMargin == margin && onSide == side) return false
+        onSide = side
+        card.background = context.rounded(context.palette.surface, 24f).apply {
+            if (!side) {
+                val r = context.dp(24).toFloat()
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+            }
+        }
         params.width = width
         params.gravity = gravity
         params.setMargins(margin, top, margin, bottom)
@@ -211,23 +224,27 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         }
         val info = PlaceDetails(p, meters)
         shownBusiness = p
-        hasDetails = true
+        hasDetails = info.address != null || info.hours != null || info.phone != null
         pointCoordsText = null
         title.text = info.name
         subtitle.textDirection = View.TEXT_DIRECTION_FIRST_STRONG
         subtitle.text = info.subtitle
+        subtitle.visibility = if (info.subtitle == info.name) View.GONE else View.VISIBLE
         actions.visibility = View.VISIBLE
         updateActionButtons(route = onRouteTo != null, call = info.phone != null, save = onSaveToggle != null)
         websiteButton.visibility = if (p.id > 0 && PlaceWebsite.parse(p.website) != null) View.VISIBLE else View.GONE
         loadSaved(p)
+        resetRail()
 
         details.removeAllViews()
-        details.addView(context.divider())
-        detail("כתובת", info.address ?: "אין כתובת במאגר", R.drawable.ic_location_on_24,
-            onTap = info.address?.let { address -> { copyAddress(address) } })
-        detail("שעות פתיחה", info.hours ?: "אין שעות פתיחה במאגר", R.drawable.ic_schedule_24)
-        detail("טלפון", info.phone ?: "אין מספר במאגר", R.drawable.ic_call_24, ltr = info.phone != null,
-            onTap = info.phone?.let { phone -> { dial(phone) } })
+        if (hasDetails) details.addView(context.divider())
+        info.address?.let { address ->
+            detail("כתובת", address, R.drawable.ic_location_on_24) { copyAddress(address) }
+        }
+        info.hours?.let { detail("שעות פתיחה במאגר", it, R.drawable.ic_schedule_24) }
+        info.phone?.let { phone ->
+            detail("טלפון", phone, R.drawable.ic_call_24, ltr = true) { dial(phone) }
+        }
         open()
         if (focus) onFocusPlace?.invoke(p)
     }
@@ -259,10 +276,12 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         pointCoordsText = String.format(Locale.US, "%.5f, %.5f", point.latitude, point.longitude)
         subtitle.textDirection = View.TEXT_DIRECTION_LTR
         subtitle.text = pointCoordsText
+        subtitle.visibility = View.VISIBLE
         actions.visibility = View.VISIBLE
         updateActionButtons(route = onRouteTo != null, call = false, save = onSaveToggle != null)
         websiteButton.visibility = View.GONE
         loadSaved(place)
+        resetRail()
         details.removeAllViews()
         open()
     }
@@ -293,10 +312,11 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
     }
 
     private fun open() {
+        headerText.isClickable = hasDetails
+        headerText.isFocusable = hasDetails
+        handle.setOnClickListener(if (hasDetails) View.OnClickListener { toggleDetails() } else null)
         handle.isClickable = hasDetails
-        handle.isFocusable = hasDetails
-        handle.importantForAccessibility = if (hasDetails) View.IMPORTANT_FOR_ACCESSIBILITY_YES
-            else View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        handle.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         sheet.open()
         onShown?.invoke()
     }
@@ -305,16 +325,39 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         if (hasDetails) setState(if (state == State.PEEK) State.HALF else State.PEEK)
     }
 
+    private var expansionLabel: String? = null
+
     private fun bind(target: State) {
         state = target
         val peek = target == State.PEEK
         details.visibility = if (hasDetails && !peek) View.VISIBLE else View.GONE
         for (label in listOf(title, subtitle)) {
-            label.maxLines = if (peek) 2 else Int.MAX_VALUE
-            label.ellipsize = if (peek) TextUtils.TruncateAt.END else null
+            label.maxLines = if (hasDetails && peek) 2 else Int.MAX_VALUE
+            label.ellipsize = if (hasDetails && peek) TextUtils.TruncateAt.END else null
         }
-        handle.contentDescription = if (peek) "הצגת פרטי המקום" else "צמצום פרטי המקום"
+        val label = when {
+            !hasDetails -> null
+            peek -> "הצגת פרטי המקום"
+            else -> "צמצום פרטי המקום"
+        }
+        if (label != expansionLabel) {
+            expansionLabel = label
+            val action = AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK
+            if (label == null) ViewCompat.removeAccessibilityAction(headerText, action.id)
+            else ViewCompat.replaceAccessibilityAction(headerText, action, label) { _, _ ->
+                toggleDetails()
+                true
+            }
+        }
         if (peek) scroll.scrollTo(0, 0)
+    }
+
+    private fun toggleSaved(place: Place) {
+        try {
+            onSaveToggle?.invoke(place)?.let(::updateSaved)
+        } catch (_: java.io.IOException) {
+            Toast.makeText(context, "לא ניתן לעדכן את השמורים. בדקו את האחסון.", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun loadSaved(place: Place) {
@@ -326,14 +369,28 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
             saveButton.text = "שמורים לא זמינים"
             saveButton.contentDescription = "לא ניתן לקרוא את המקומות השמורים"
             saveButton.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, 0, 0)
+            quickSave.isEnabled = false
+            quickSave.isSelected = false
+            quickSave.setColorFilter(context.palette.textPrimary)
+            quickSave.setImageResource(R.drawable.ic_bookmark_border_24)
+            quickSave.contentDescription = saveButton.contentDescription
+            quickSave.tooltipText = saveButton.contentDescription
+            quickSave.alpha = .5f
         }
     }
 
     private fun updateSaved(saved: Boolean) {
         saveButton.text = if (saved) "שמור" else "שמירה"
         saveButton.contentDescription = if (saved) "הסרה מהמקומות השמורים" else "שמירת מקום"
-        saveButton.setCompoundDrawablesRelativeWithIntrinsicBounds(
-            if (saved) R.drawable.ic_bookmark_24 else R.drawable.ic_bookmark_border_24, 0, 0, 0)
+        val icon = if (saved) R.drawable.ic_bookmark_24 else R.drawable.ic_bookmark_border_24
+        saveButton.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
+        quickSave.setImageResource(icon)
+        quickSave.isEnabled = true
+        quickSave.alpha = 1f
+        quickSave.isSelected = saved
+        quickSave.setColorFilter(if (saved) context.palette.accent else context.palette.textPrimary)
+        quickSave.contentDescription = saveButton.contentDescription
+        quickSave.tooltipText = saveButton.contentDescription
     }
 
     private fun action(label: String, icon: Int, filled: Boolean, description: String,
@@ -346,15 +403,46 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         isFocusable = true
     }
 
-    private fun actionRow(first: View, second: View) = LinearLayout(context).apply {
-        // A fixed minimum touch height with WRAP_CONTENT leaves room for font scaling.
-        isBaselineAligned = false
-        addView(first, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
-        addView(second, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+    private fun resetRail() {
+        rail.post {
+            if (rail.isShown) rail.scrollTo((railButtons.width - rail.width).coerceAtLeast(0), 0)
+        }
     }
 
+    /** Normal phones use a compact row of actions and two header shortcuts.
+     * Large text and narrow portrait screens retain their labeled grid. */
     private fun layoutActionRows(cardWidth: Int) {
         val gap = context.dp(8)
+        val inline = context.resources.configuration.fontScale <= 1.2f &&
+            cardWidth >= context.dp(if (onSide) 248 else 324)
+        quickSave.visibility = if (inline && saveButton.visibility == View.VISIBLE) View.VISIBLE else View.GONE
+        quickShare.visibility = if (inline) View.VISIBLE else View.GONE
+        if (useRail != inline) {
+            useRail = inline
+            actions.removeAllViews()
+            for (row in listOf(routeActions, savedActions, secondaryActions, railButtons)) row.removeAllViews()
+            if (inline) {
+                for (button in listOf(routeButton, callButton, externalButton, websiteButton)) {
+                    railButtons.addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+                        marginEnd = gap
+                    })
+                }
+                actions.addView(rail, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                resetRail()
+            } else {
+                fun pair(row: LinearLayout, first: TextView, second: TextView) {
+                    row.addView(first)
+                    row.addView(second)
+                    actions.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                        if (row != routeActions) topMargin = gap
+                    })
+                }
+                pair(routeActions, routeButton, callButton)
+                pair(savedActions, saveButton, shareButton)
+                pair(secondaryActions, websiteButton, externalButton)
+            }
+        }
+        if (inline) return
         val halfWidth = (cardWidth - context.dp(32) - gap) / 2
         // Do not squeeze a single label word onto multiple lines, even at large
         // system text sizes. Stacking plus the sheet's scroll keeps it readable.
@@ -393,15 +481,17 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
 
     private fun detail(label: String, value: String, icon: Int, ltr: Boolean = false,
                        onTap: (() -> Unit)? = null) {
-        val valueView = text(15f, false, if (onTap != null) Palette.googleBlue else Palette.textPrimary).apply {
+        val valueView = text(15f, false, if (onTap != null) context.palette.accent else context.palette.textPrimary).apply {
             text = value
             if (ltr) textDirection = View.TEXT_DIRECTION_LTR
         }
         details.addView(LinearLayout(context).apply {
-            minimumHeight = context.dp(56)
+            // Keep three short fields above the compact sheet's lower edge.
+            // Taller or wrapped text can still grow and scroll naturally.
+            minimumHeight = context.dp(52)
             gravity = Gravity.CENTER_VERTICAL
             isBaselineAligned = false
-            setPadding(0, context.dp(8), 0, context.dp(8))
+            setPadding(0, context.dp(4), 0, context.dp(4))
             if (onTap != null) {
                 contentDescription = "$label: $value"
                 foreground = context.ripple()
@@ -409,14 +499,14 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
                 setOnClickListener { onTap() }
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
             }
-            val labelView = text(13f, true, Palette.textSecondary).apply { text = label }
+            val labelView = text(13f, true, context.palette.textSecondary).apply { text = label }
             if (onTap != null) {
                 labelView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 valueView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
             addView(android.widget.ImageView(context).apply {
                 setImageResource(icon)
-                imageTintList = ColorStateList.valueOf(Palette.textSecondary)
+                imageTintList = ColorStateList.valueOf(context.palette.textSecondary)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }, LinearLayout.LayoutParams(context.dp(20), context.dp(20)).apply {
                 marginEnd = context.dp(16)
@@ -430,7 +520,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         details.addView(context.divider())
     }
 
-    private fun text(sp: Float, strong: Boolean, color: Int = Palette.textPrimary) = TextView(context).apply {
+    private fun text(sp: Float, strong: Boolean, color: Int = context.palette.textPrimary) = TextView(context).apply {
         textSize = sp
         typeface = if (strong) fonts.bold else fonts.regular
         setTextColor(color)
@@ -499,7 +589,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         init {
             orientation = VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            background = context.rounded(Color.WHITE, 28f)
+            background = context.rounded(context.palette.surface, 28f)
             clipToOutline = true
             elevation = context.dp(8).toFloat()
         }
@@ -670,7 +760,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         private fun resize(target: Int, durationMs: Long, end: () -> Unit) {
             stopAnimation()
             val current = currentHeight()
-            if (durationMs == 0L || current == target || current == 0) {
+            if (durationMs == 0L || current == target || current == 0 || !ValueAnimator.areAnimatorsEnabled()) {
                 assignHeight(target)
                 end()
                 return

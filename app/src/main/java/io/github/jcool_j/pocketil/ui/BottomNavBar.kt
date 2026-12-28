@@ -5,16 +5,9 @@ import android.view.Gravity
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import io.github.jcool_j.pocketil.R
+import androidx.core.view.ViewCompat
 
-/**
- * Google-Maps-style bottom navigation bar (stage 3): white bar, hairline top
- * border, icon-over-label tabs. The active tab gets the blue pill highlight
- * behind its icon and blue text, inactive tabs are gray.
- *
- * Tabs today: Explore (map), Saved, Settings. The set is a plain list, so
- * renaming/reordering tabs later is a one-line change in MainActivity.
- */
+/** PocketIL destinations. Each cell is one named, selectable accessibility target. */
 class BottomNavBar(context: Context, private val fonts: Fonts) {
 
     enum class Tab { EXPLORE, SAVED, SETTINGS }
@@ -23,10 +16,11 @@ class BottomNavBar(context: Context, private val fonts: Fonts) {
 
     var onTabSelected: ((Tab) -> Unit)? = null
 
+    private val colors = context.palette
     val view: LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
-        setBackgroundColor(Palette.menuSurface)
-        elevation = context.dp(8).toFloat()
+        setBackgroundColor(colors.menuSurface)
+        elevation = context.dp(3).toFloat()
     }
 
     private val cellByTab = mutableMapOf<Tab, LinearLayout>()
@@ -46,10 +40,10 @@ class BottomNavBar(context: Context, private val fonts: Fonts) {
         labelByTab.clear()
         specs.forEach { spec ->
             val pill = FrameLayout(ctx)
-            val icon = ctx.iconView(spec.iconRes, Palette.textSecondary)
+            val icon = ctx.iconView(spec.iconRes, colors.textSecondary)
             pill.addView(icon, FrameLayout.LayoutParams(ctx.dp(24), ctx.dp(24), Gravity.CENTER))
             val badge = android.view.View(ctx).apply {
-                background = ctx.rounded(Palette.destructive, 5f)
+                background = ctx.rounded(colors.destructive, 5f)
                 visibility = android.view.View.GONE
             }
             pill.addView(badge, FrameLayout.LayoutParams(ctx.dp(10), ctx.dp(10),
@@ -60,7 +54,7 @@ class BottomNavBar(context: Context, private val fonts: Fonts) {
                 text = spec.label
                 textSize = 12f
                 typeface = fonts.medium
-                setTextColor(Palette.textSecondary)
+                setTextColor(colors.textSecondary)
                 gravity = Gravity.CENTER
             }
             val cell = LinearLayout(ctx).apply {
@@ -92,16 +86,28 @@ class BottomNavBar(context: Context, private val fonts: Fonts) {
     /** Small red dot on a tab (e.g. "an update is waiting in settings"). */
     fun setBadge(tab: Tab, show: Boolean) {
         badgeByTab[tab]?.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
+        cellByTab[tab]?.let { ViewCompat.setStateDescription(it, if (show) "יש עדכון זמין" else null) }
     }
 
     fun setSelected(tab: Tab) {
+        val changed = selected != tab
         selected = tab
         pillByTab.forEach { (t, pill) ->
             val active = t == tab
-            cellByTab[t]?.isSelected = active
-            pill.background = if (active) pill.context.rounded(Palette.activeBlueBg, 16f) else null
-            iconByTab[t]?.setColorFilter(if (active) Palette.googleBlue else Palette.textSecondary)
-            labelByTab[t]?.setTextColor(if (active) Palette.googleBlue else Palette.textSecondary)
+            val cell = cellByTab.getValue(t)
+            if (cell.isSelected == active && !changed) return@forEach
+            cell.isSelected = active
+            pill.animate().cancel()
+            pill.scaleX = 1f
+            pill.scaleY = 1f
+            pill.background = if (active) pill.context.rounded(colors.accentSurface, 16f) else null
+            if (active && changed && pill.isLaidOut && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                pill.scaleX = .88f
+                pill.scaleY = .88f
+                pill.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
+            }
+            iconByTab[t]?.setColorFilter(if (active) colors.accent else colors.textSecondary)
+            labelByTab[t]?.setTextColor(if (active) colors.accent else colors.textSecondary)
         }
     }
 }

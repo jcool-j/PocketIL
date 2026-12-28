@@ -8,7 +8,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.Locale
 import java.util.zip.ZipFile
 
 /** Owns the offline data files: presence checks, download, import, validation,
@@ -87,19 +86,7 @@ class DataManager(
         onMissingData?.invoke(!dbFile.exists() || !mapFile.exists())
     }
 
-    fun statusText(): String {
-        val db = File(activity.filesDir, "israel_directory.db")
-        val mapF = File(activity.filesDir, "israel_map.pmtiles")
-        val routing = File(activity.filesDir, "israel_routing")
-        fun mb(f: File) = String.format(Locale.US, "%.0f מ״ב", f.length() / 1048576.0)
-        return buildString {
-            append("מסד נתונים: "); append(if (db.exists()) "מותקן (${mb(db)})" else "לא מותקן")
-            append("   ·   ")
-            append("מפה: "); append(if (mapF.exists()) "מותקנת (${mb(mapF)})" else "לא מותקנת")
-            append("   ·   ")
-            append("ניווט: "); append(if (File(routing, "properties").isFile) "מותקן" else "לא מותקן")
-        }
-    }
+    fun installedFiles(): OfflineFiles = OfflineFiles.read(activity.filesDir, installedDataVersion())
 
     /** The ONLY place downloads start - the user tapped it in settings.
      * One pack zip (db + map + routing) when the release has it; the legacy

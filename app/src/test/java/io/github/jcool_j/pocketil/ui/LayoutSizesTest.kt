@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
 import io.github.jcool_j.pocketil.R
+import io.github.jcool_j.pocketil.data.OfflineFiles
 import io.github.jcool_j.pocketil.data.SavedStore
 import io.github.jcool_j.pocketil.ui.route.GuidanceView
 import io.github.jcool_j.pocketil.ui.route.RoutePanel
@@ -100,7 +101,7 @@ class LayoutSizesTest {
                 val sh = host(saved.buildView()); saved.open()
                 ctx.setContentView(sh); layoutAndRender(sh, "saved-empty"); all += audit("saved@$scale", sh)
 
-                val s = SettingsPanel(ctx, fonts, ScreenState(), { "לא מותקן" }, {}, {}, {})
+                val s = SettingsPanel(ctx, fonts, ScreenState(), { OfflineFiles() }, {}, {}, {})
                 val seth = host(s.buildView()); s.open()
                 ctx.setContentView(seth); layoutAndRender(seth, "settings"); all += audit("settings@$scale", seth)
 

@@ -12,6 +12,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -19,6 +20,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import io.github.jcool_j.pocketil.R
 import io.github.jcool_j.pocketil.data.Place
+import io.github.jcool_j.pocketil.places.PlaceDetails
 import io.github.jcool_j.pocketil.search.AddressCandidate
 import java.util.Locale
 
@@ -40,7 +42,7 @@ class ResultsListView(
 
     fun setDocked(value: Boolean) {
         if (isDocked != value) {
-            scroll.background = ctx.rounded(android.graphics.Color.WHITE, if (value) 24f else 16f)
+            scroll.background = ctx.rounded(ctx.palette.surface, if (value) 24f else 16f)
             scroll.elevation = ctx.dp(if (value) 6 else 2).toFloat()
         }
         scroll.setMode(value, content == Content.ON_MAP)
@@ -56,6 +58,8 @@ class ResultsListView(
         private set
 
     var onPlaceSelected: ((Place) -> Unit)? = null
+    internal var onOptionsApplied: ((List<Place>) -> Unit)? = null
+    private val expandedInfo = mutableListOf<TextView>()
     var onHistorySelected: ((String) -> Unit)? = null
     var onHistoryRemoved: ((String) -> Unit)? = null
 
@@ -73,6 +77,9 @@ class ResultsListView(
         scroll.layoutDirection = View.LAYOUT_DIRECTION_RTL
         scroll.clipToOutline = true
         scroll.heading.typeface = fonts.medium
+        scroll.onStageChanged = { stage ->
+            expandedInfo.forEach { it.visibility = if (stage == ResultsViewport.Stage.FULL) View.VISIBLE else View.GONE }
+        }
         list.layoutDirection = View.LAYOUT_DIRECTION_RTL
     }
 
@@ -117,8 +124,8 @@ class ResultsListView(
     }
 
     internal fun showOnMap(header: String, places: List<Place>, categoryLabel: String? = null,
-                           query: String = "", onPlace: ((Place) -> Unit)? = null) {
-        showPlaces(header, places, Content.ON_MAP, categoryLabel, query, onPlace)
+                           query: String = "", fromAreaCenter: Boolean = false, onPlace: ((Place) -> Unit)? = null) {
+        showPlaces(header, places, Content.ON_MAP, categoryLabel, query, onPlace, fromAreaCenter)
     }
 
     fun showHistory(entries: List<String>) {
@@ -200,39 +207,107 @@ class ResultsListView(
         categoryLabel = null
         title = "תוצאות"
         list.removeAllViews()
+        expandedInfo.clear()
+        scroll.setOptions(null)
         scroll.visibility = View.GONE
         if (hadContent) onVisibilityChanged?.invoke(false)
     }
 
     private fun showPlaces(
         header: String?, places: List<Place>, tag: Content, categoryLabel: String? = null,
-        query: String = "", onSelected: ((Place) -> Unit)? = null,
+        query: String = "", onSelected: ((Place) -> Unit)? = null, fromAreaCenter: Boolean = false,
     ) {
         if (places.isEmpty()) { hide(); return }
         begin(tag, categoryLabel)
         keepCamera = tag == Content.ON_MAP
-        val count = if (places.size == 1) "תוצאה אחת" else "${places.size} תוצאות"
-        title = if (header == null) count else "$header · $count"
-        if (header != null && tag == Content.GENERIC) list.addView(headerView(header))
-        scroll.heading.text = title
-        scroll.syncHeading()
         val emphasize = matchHighlighter(query)
-        places.forEachIndexed { i, place ->
-            if (i > 0) list.addView(rowDivider())
-            list.addView(placeRow(place, emphasize) { (onSelected ?: onPlaceSelected)?.invoke(place) })
+        fun render(matches: List<Place>) {
+            expandedInfo.clear()
+            list.removeAllViews()
+            val count = if (matches.size == 1) "תוצאה אחת" else "${matches.size} תוצאות"
+            title = when {
+                fromAreaCenter && categoryLabel == null -> "$count באזור המוצג"
+                header == null -> count
+                else -> "$header · $count"
+            }
+            if (header != null && tag == Content.GENERIC) list.addView(headerView(header))
+            scroll.heading.text = title
+            scroll.syncHeading()
+            if (matches.isEmpty()) list.addView(headerView("אין תוצאות עם הסינון שנבחר. אפשר להסיר מסנן."))
+            matches.forEachIndexed { i, place ->
+                if (i > 0) list.addView(rowDivider())
+                list.addView(placeRow(place, emphasize, fromAreaCenter) { (onSelected ?: onPlaceSelected)?.invoke(place) })
+            }
         }
+        if (tag != Content.GENERIC && places.size > 1) {
+            val options = ResultOptions(places)
+            if (options.available.isNotEmpty()) scroll.setOptions(optionStrip(options) {
+                val matches = options.rows()
+                render(matches)
+                scroll.updateOptions(options.active)
+                onOptionsApplied?.invoke(matches)
+            })
+        }
+        render(places)
         finish()
         onPlacesShown?.invoke(places)
     }
 
-    private fun placeRow(place: Place, emphasize: (String) -> CharSequence, onClick: () -> Unit): View {
-        val category = io.github.jcool_j.pocketil.places.CategoryLabels.label(place.category)
+    private fun optionStrip(options: ResultOptions, applyOptions: () -> Unit): View {
+        val row = LinearLayout(ctx).apply { setPaddingRelative(ctx.dp(16), 0, ctx.dp(8), 0) }
+        for (option in options.available) {
+            val chip = label(option.label, 14f, prominent = true).apply {
+                gravity = Gravity.CENTER
+                minHeight = ctx.dp(48)
+                setPaddingRelative(ctx.dp(12), ctx.dp(6), ctx.dp(12), ctx.dp(6))
+                isFocusable = true
+                accessibilityDelegate = object : View.AccessibilityDelegate() {
+                    override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                        super.onInitializeAccessibilityNodeInfo(host, info)
+                        info.className = android.widget.ToggleButton::class.java.name
+                        info.isCheckable = true
+                        info.isChecked = host.isSelected
+                        info.isSelected = false
+                    }
+                }
+                fun update() {
+                    isSelected = options.checked(option)
+                    text = if (isSelected) "✓ ${option.label}" else option.label
+                    setTextColor(if (isSelected) ctx.palette.accent else ctx.palette.textPrimary)
+                    val fill = ctx.rounded(if (isSelected) ctx.palette.accentSurface else ctx.palette.menuSurface, 10f)
+                    if (isSelected) fill.setStroke(ctx.dp(1), ctx.palette.accent)
+                    background = android.graphics.drawable.InsetDrawable(
+                        android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(ctx.palette.ripple),
+                            fill, null), 0, ctx.dp(5), 0, ctx.dp(5))
+                }
+                update()
+                setOnClickListener {
+                    options.toggle(option)
+                    update()
+                    applyOptions()
+                }
+            }
+            row.addView(chip, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = ctx.dp(8) })
+        }
+        return HorizontalScrollView(ctx).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(row)
+        }
+    }
+
+    private fun placeRow(place: Place, emphasize: (String) -> CharSequence,
+                         fromAreaCenter: Boolean = false, onClick: () -> Unit): View {
+        val details = PlaceDetails(place)
+        val category = details.category
         val address = listOfNotNull(place.street, place.city).map { it.trim() }.filter { it.isNotEmpty() }
             .distinct().joinToString(", ") { bidi.unicodeWrap(it) }
-        val distance = place.distanceMeters.takeIf { it.isFinite() && it >= 0 }?.let(::distanceText)
+        val distance = place.distanceMeters.takeIf { it.isFinite() && it >= 0 }?.let {
+            if (fromAreaCenter) "${distanceText(it)} ממרכז האזור" else distanceText(it)
+        }
         return LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            tag = place
             minimumHeight = ctx.dp(76)
             setPaddingRelative(ctx.dp(16), ctx.dp(10), ctx.dp(16), ctx.dp(10))
             background = ctx.ripple()
@@ -241,25 +316,33 @@ class ResultsListView(
             setOnClickListener { onClick() }
             val labels = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(label(emphasize(place.name), 16f, prominent = true, maxLines = 2))
-                category?.let { addView(label(it, 13f, maxLines = 1).apply { setPadding(0, ctx.dp(2), 0, 0) }) }
+                addView(label(emphasize(details.name), 16f, prominent = true, maxLines = 2))
+                listOfNotNull(category, distance?.let { bidi.unicodeWrap(it) }).joinToString(" · ")
+                    .takeIf { it.isNotEmpty() }?.let { summary ->
+                        addView(label(summary, 13f, maxLines = 2).apply { setPadding(0, ctx.dp(2), 0, 0) })
+                    }
                 if (address.isNotEmpty()) addView(label(emphasize(address), 13f, maxLines = 2).apply {
                     textDirection = View.TEXT_DIRECTION_RTL
                 })
+                details.hours?.let { hours ->
+                    val info = label(hours, 13f, maxLines = 2).apply {
+                        setPadding(0, ctx.dp(3), 0, 0)
+                        textDirection = View.TEXT_DIRECTION_RTL
+                        visibility = if (scroll.stage == ResultsViewport.Stage.FULL) View.VISIBLE else View.GONE
+                    }
+                    expandedInfo.add(info)
+                    addView(info)
+                }
             }
             addView(android.widget.ImageView(ctx).apply {
                 setImageResource(markerRes(place.category))
-                background = ctx.rounded(Palette.menuSurface, 20f)
+                background = ctx.rounded(ctx.palette.menuSurface, 20f)
                 val inset = ctx.dp(5)
                 setPadding(inset, inset, inset, inset)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }, LinearLayout.LayoutParams(ctx.dp(40), ctx.dp(40)).apply { marginEnd = ctx.dp(14) })
             addView(labels, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            distance?.let {
-                addView(label(it, 12f, maxLines = 1), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
-                    marginStart = ctx.dp(12)
-                })
-            }
+
         }
     }
 
@@ -275,7 +358,7 @@ class ResultsListView(
             isFocusable = true
             contentDescription = "חיפוש חוזר: ${bidi.unicodeWrap(entry)}"
             setOnClickListener { onHistorySelected?.invoke(entry) }
-            addView(ctx.iconView(R.drawable.ic_search_24, Palette.textSecondary, 18).apply {
+            addView(ctx.iconView(R.drawable.ic_history_24, ctx.palette.textSecondary, 20).apply {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }.also { (it.layoutParams as LinearLayout.LayoutParams).marginEnd = ctx.dp(12) })
             addView(label(entry, 15f, prominent = true, maxLines = 2).apply {
@@ -287,7 +370,7 @@ class ResultsListView(
             setImageResource(R.drawable.ic_close_24)
             scaleType = ImageView.ScaleType.CENTER
             background = ctx.ripple()
-            setColorFilter(Palette.textSecondary)
+            setColorFilter(ctx.palette.textSecondary)
             contentDescription = "הסרת ${bidi.unicodeWrap(entry)} מהיסטוריית החיפוש"
             setOnClickListener { onHistoryRemoved?.invoke(entry) }
         }, LinearLayout.LayoutParams(ctx.dp(48), ctx.dp(48)))
@@ -298,7 +381,7 @@ class ResultsListView(
             text = value
             typeface = if (prominent) fonts.medium else fonts.regular
             textSize = size
-            setTextColor(if (prominent) Palette.textPrimary else Palette.textSecondary)
+            setTextColor(if (prominent) ctx.palette.textPrimary else ctx.palette.textSecondary)
             gravity = Gravity.START
             textAlignment = View.TEXT_ALIGNMENT_VIEW_START
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
@@ -312,7 +395,7 @@ class ResultsListView(
     }
 
     private fun rowDivider() = View(ctx).apply {
-        setBackgroundColor(Palette.hairline)
+        setBackgroundColor(ctx.palette.hairline)
         layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, 1).apply {
             marginStart = ctx.dp(16)
             marginEnd = ctx.dp(16)
@@ -326,6 +409,8 @@ class ResultsListView(
         categoryLabel = category
         title = "תוצאות"
         list.removeAllViews()
+        expandedInfo.clear()
+        scroll.setOptions(null)
         scroll.resetSheet()
     }
 

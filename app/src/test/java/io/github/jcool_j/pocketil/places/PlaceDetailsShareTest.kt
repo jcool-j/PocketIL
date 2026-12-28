@@ -66,7 +66,7 @@ class PlaceDetailsShareTest {
                 it.contentDescription?.startsWith("טלפון:") == true }
             assertEquals(2, detailRows.size)
             // Share sends the place as text with a geo link.
-            val share = all.filterIsInstance<TextView>().first { it.text.toString() == "שיתוף" }
+            val share = all.single { it.isShown && it.contentDescription == "שיתוף המקום" }
             share.performClick()
             val intent = shadowOf(context).nextStartedActivity
             assertEquals(Intent.ACTION_SEND, intent.action)

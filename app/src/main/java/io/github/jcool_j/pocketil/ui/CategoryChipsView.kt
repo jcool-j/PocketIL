@@ -2,8 +2,8 @@ package io.github.jcool_j.pocketil.ui
 
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.VectorDrawable
 import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.View
@@ -27,12 +27,13 @@ class CategoryChipsView(context: Context, private val fonts: Fonts) {
         layoutDirection = View.LAYOUT_DIRECTION_RTL
         isHorizontalScrollBarEnabled = false
         clipToPadding = false
+        overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
     }
 
     private val row = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         layoutDirection = View.LAYOUT_DIRECTION_RTL
-        setPaddingRelative(context.dp(4), context.dp(2), context.dp(4), context.dp(2))
+        setPaddingRelative(context.dp(2), 0, context.dp(2), 0)
     }
     private var selected: TextView? = null
 
@@ -41,6 +42,15 @@ class CategoryChipsView(context: Context, private val fonts: Fonts) {
 
     init {
         view.addView(row)
+        // HorizontalScrollView stores the distance from the physical left.
+        // Preserve the reader's position from START when the column resizes.
+        view.addOnLayoutChangeListener { _, l, _, r, _, oldL, _, oldR, _ ->
+            val oldWidth = oldR - oldL
+            val delta = oldWidth - (r - l)
+            if (oldWidth > 0 && delta != 0 && view.layoutDirection == View.LAYOUT_DIRECTION_RTL) {
+                view.scrollTo((view.scrollX + delta).coerceAtLeast(0), 0)
+            }
+        }
     }
 
     fun setCategories(categories: List<Category>) {
@@ -88,16 +98,16 @@ class CategoryChipsView(context: Context, private val fonts: Fonts) {
             gravity = Gravity.CENTER
             minWidth = ctx.dp(48)
             minHeight = ctx.dp(48)
-            setPaddingRelative(ctx.dp(14), ctx.dp(6), ctx.dp(14), ctx.dp(6))
+            setPaddingRelative(ctx.dp(12), ctx.dp(7), ctx.dp(12), ctx.dp(7))
             isFocusable = true
             if (iconRes != 0) {
-                androidx.core.content.ContextCompat.getDrawable(ctx, iconRes)?.let { d ->
-                    val size = ctx.dp(20)
+                androidx.core.content.ContextCompat.getDrawable(ctx, iconRes)?.mutate()?.let { d ->
+                    val size = ctx.dp(18)
                     d.setBounds(0, 0, size, size)
                     setCompoundDrawablesRelative(d, null, null, null)
                     compoundDrawablePadding = ctx.dp(6)
                 }
-                setPaddingRelative(ctx.dp(10), ctx.dp(6), ctx.dp(14), ctx.dp(6))
+                setPaddingRelative(ctx.dp(11), ctx.dp(7), ctx.dp(12), ctx.dp(7))
             }
         }
 
@@ -127,14 +137,20 @@ class CategoryChipsView(context: Context, private val fonts: Fonts) {
 
     private fun style(chip: TextView, active: Boolean) {
         val ctx = chip.context
-        val fill = GradientDrawable().apply {
-            cornerRadius = ctx.dp(24).toFloat()
-            setColor(if (active) Palette.activeBlueBg else Color.WHITE)
-            setStroke(ctx.dp(1), if (active) Palette.googleBlue else Palette.hairline)
-        }
-        chip.background = RippleDrawable(ColorStateList.valueOf(0x1A1A73E8), fill, null)
-        chip.setTextColor(if (active) Color.rgb(23, 78, 166) else Palette.textPrimary)
-        chip.elevation = ctx.dp(if (active) 1 else 3).toFloat()
+        val palette = ctx.palette
+        // A compact visible pill inside the full 48dp interactive band.
+        val inset = ctx.dp(5)
+        val fill = ctx.rounded(if (active) palette.accentSurface else palette.surface, 28f)
+        if (active) fill.setStroke(ctx.dp(1), palette.accent)
+        val ink = if (active) palette.accent else palette.textPrimary
+        (chip.compoundDrawablesRelative[0] as? VectorDrawable)?.setTint(ink)
+        val start = chip.paddingStart
+        val end = chip.paddingEnd
+        chip.background = InsetDrawable(
+            RippleDrawable(ColorStateList.valueOf(palette.ripple), fill, null), 0, inset, 0, inset)
+        chip.setPaddingRelative(start, ctx.dp(7), end, ctx.dp(7))
+        chip.setTextColor(ink)
+        chip.elevation = ctx.dp(2).toFloat()
         chip.isSelected = active
     }
 }

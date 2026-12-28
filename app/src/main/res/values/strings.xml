@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="welcome_title">ברוכים הבאים ל-PocketIL</string>
+    <string name="welcome_body">כדי לחפש ולנווט בלי אינטרנט, הורידו חבילת נתונים או ייבאו קובץ מהמכשיר. ההורדה תתחיל רק לאחר אישור.</string>
+    <string name="offline_map_present">מפה · במכשיר, %1$s</string>
+    <string name="offline_map_missing">מפה · חסרה</string>
+    <string name="offline_directory_present">מאגר עסקים · במכשיר, %1$s</string>
+    <string name="offline_directory_missing">מאגר עסקים · חסר</string>
+    <string name="offline_routing_present">נתוני ניווט · במכשיר</string>
+    <string name="offline_routing_missing">נתוני ניווט · חסרים</string>
+    <string name="offline_pack_version">גרסת נתונים · %1$s</string>
+    <!-- Isolate mixed-script names from the surrounding RTL label. -->
+    <string name="route_destination">יעד: \u2068%1$s\u2069</string>
+    <string name="route_driving_destination">נהיגה אופליין · יעד: \u2068%1$s\u2069</string>
+    <string name="about_credit">• %1$s</string>
+</resources>

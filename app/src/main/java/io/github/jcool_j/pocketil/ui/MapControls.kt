@@ -11,7 +11,11 @@ import io.github.jcool_j.pocketil.R
  * must never place the second child outside a previously measured strip. */
 internal class MapControls(context: Context, layers: () -> Unit, locate: () -> Unit) :
     FrameLayout(context) {
-    private val layersButton = context.mapControlButton(R.drawable.ic_layers_24, "שכבות מפה", layers)
+    private val layersButton = context.mapControlButton(R.drawable.ic_layers_24, "שכבות מפה", layers).apply {
+        // A lighter layer selector with the same measured target as recenter.
+        background = android.graphics.drawable.InsetDrawable(background, context.dp(5))
+        setPadding(0, 0, 0, 0)
+    }
     val locationButton = context.mapControlButton(R.drawable.ic_my_location_24, "המיקום שלי", locate)
     private val sizePx = context.dp(52)
     private val spacing = sizePx + context.dp(12)
@@ -19,7 +23,7 @@ internal class MapControls(context: Context, layers: () -> Unit, locate: () -> U
     init {
         for (button in listOf(layersButton, locationButton)) {
             addView(button, LayoutParams(sizePx, sizePx, Gravity.END or Gravity.BOTTOM).apply {
-                marginEnd = context.dp(16)
+                marginEnd = context.dp(12)
             })
         }
     }
@@ -32,10 +36,13 @@ internal class MapControls(context: Context, layers: () -> Unit, locate: () -> U
             return
         }
         visibility = View.VISIBLE
-        val compact = sideCard || available < sizePx + spacing + context.dp(28)
-        val offset = bottom + minOf(context.dp(24), (available - sizePx) / 2)
+        val compact = available < sizePx + spacing + context.dp(24)
+        val offset = bottom + minOf(context.dp(16), (available - sizePx) / 2)
         locationButton.translationY = -offset.toFloat()
-        layersButton.translationY = locationButton.translationY - if (compact) 0f else spacing.toFloat()
+        // A side sheet and the search field occupy START, leaving END free.
+        val layerTop = top + if (sideCard) gap else context.dp(8)
+        layersButton.translationY = if (compact) locationButton.translationY
+            else (layerTop + sizePx - height).toFloat()
         layersButton.translationX = when {
             !compact -> 0f
             layoutDirection == View.LAYOUT_DIRECTION_RTL -> spacing.toFloat()

@@ -3,7 +3,9 @@ package io.github.jcool_j.pocketil.map
 import android.content.Context
 import android.graphics.PointF
 import android.graphics.Rect
+import android.view.Gravity
 import android.view.MotionEvent
+import android.view.View
 import android.widget.Toast
 import io.github.jcool_j.pocketil.data.DirectoryDb
 import io.github.jcool_j.pocketil.data.Place
@@ -16,6 +18,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
@@ -51,8 +54,17 @@ class MapController(
     var onAreaResults: ((String, List<Place>) -> Unit)? = null
 
     internal var onViewportMoving: (() -> Unit)? = null
+    internal var onMapGesture: (() -> Unit)? = null
+    internal var placeSelectionEnabled = true
+        set(value) {
+            field = value
+            if (!value) tapJob?.cancel()
+        }
     internal var onViewportChangedByGesture: (() -> Unit)? = null
     private var gestureMove = false
+    private var gestureId = 0L
+    private var savedOnly = false
+    private var resultsById: Map<Long, Place> = emptyMap()
 
     /** The unobscured map rectangle, projected at the instant of the tap. */
     internal fun visibleArea(insets: Rect): Pair<VisibleMapArea, LatLng>? {
@@ -98,7 +110,7 @@ class MapController(
     /** Master switch for the business-marker layer (layers FAB, stage 3). */
     private var markersEnabled = true
 
-    fun setup() {
+    fun setup(restoreCamera: Boolean = false) {
         markerManager.categoryIcons = CategoryIcons.load(context)
         locationPuck.hasPermission = { location.hasPermission }
         location.onLocationFixRaw = { locationPuck.onNewLocation(it) }
@@ -107,10 +119,23 @@ class MapController(
             styleManager.apply(m)
             locationPuck.onMapReady(m)
             m.uiSettings.isCompassEnabled = true
-            m.moveCamera(CameraUpdateFactory.newLatLngZoom(refPoint(), 7.0))
+            m.uiSettings.logoGravity = Gravity.START or Gravity.BOTTOM
+            m.uiSettings.attributionGravity = Gravity.START or Gravity.BOTTOM
+            m.uiSettings.setAttributionDialogManager(OfflineMapCredits(context, m))
+            m.uiSettings.compassGravity = Gravity.START or Gravity.TOP
+            if (!restoreCamera) {
+                val fix = location.deviceLocation
+                // A new MapLibre camera can report (0, 0) before any interaction.
+                m.moveCamera(CameraUpdateFactory.newLatLngZoom(fix ?: LatLng(31.5, 34.9),
+                    if (fix == null) 7.0 else 14.0))
+            }
 
             m.addOnCameraMoveStartedListener { reason ->
                 gestureMove = reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE
+                if (gestureMove) {
+                    gestureId++
+                    onMapGesture?.invoke()
+                }
                 onViewportMoving?.invoke()
             }
             m.addOnCameraIdleListener {
@@ -132,11 +157,11 @@ class MapController(
             }
             applyChromeInsets()
 
-            // Business taps are resolved against the DB in onTap (nearest
-            // place within 60 m), which matches the rendered marker points.
+            // Prefer a rendered result. The local nearest lookup is the
+            // fallback for an ordinary map tap without a matching result.
             m.addOnMapClickListener { point ->
                 gestureMove = false
-                onTap(point)
+                if (placeSelectionEnabled) onTap(point)
                 true
             }
 
@@ -149,7 +174,7 @@ class MapController(
             val doubleTap = android.view.GestureDetector(context,
                 object : android.view.GestureDetector.SimpleOnGestureListener() {
                     override fun onDoubleTap(e: MotionEvent): Boolean {
-                        if (DoubleTapZoom.shouldReset(m.cameraPosition.zoom)) {
+                        if (placeSelectionEnabled && DoubleTapZoom.shouldReset(m.cameraPosition.zoom)) {
                             swallow = true
                             gestureMove = false
                             val a = DoubleTapZoom.FULL_AREA
@@ -180,25 +205,33 @@ class MapController(
                 Toast.makeText(context, "המיקום עדיין לא זמין", Toast.LENGTH_SHORT).show()
                 return
             }
-            map?.animateCamera(CameraUpdateFactory.newLatLngZoom(loc, 15.5))
+            centerOn(loc, 15.5, animate = true)
         } catch (e: Exception) {
             io.github.jcool_j.pocketil.CrashReporter.logNonFatal("MapController.goToMyLocation", e)
             Toast.makeText(context, "לא ניתן לגשת למיקום כרגע", Toast.LENGTH_SHORT).show()
         }
     }
 
-    /** A direct tap must never inherit the search result zoom. Move just the
-     * covered axis, with clearance for the pin once it enters the visible map. */
-    internal fun revealMarker(point: LatLng) {
+    internal fun selectMarker(place: Place?) {
+        val m = map ?: return
+        if (place == null) markerManager.clearSelection(m) else markerManager.select(m, place)
+    }
+
+    /** The card and keyboard have settled. Center list selections in the
+     * exposed map. A direct tap keeps its zoom and only clears covered edges. */
+    internal fun revealMarker(point: LatLng, focus: Boolean) {
         val m = map ?: return
         val (left, top, right, bottom) = chromeInsets ?: return
+        if (focus) {
+            centerInViewport(point, 16.0, Rect(left, top, right, bottom))
+            return
+        }
         val xMax = mapView.width - right
         val yMax = mapView.height - bottom
         if (xMax <= left || yMax <= top) return
         val pin = m.projection.toScreenLocation(point)
         fun overflow(value: Float, low: Int, high: Int): Float {
-            if (value >= low && value <= high) return 0f
-            val clearance = minOf(context.dp(24), (high - low) / 2)
+            val clearance = minOf(context.dp(16), (high - low) / 2)
             return value - value.coerceIn((low + clearance).toFloat(), (high - clearance).toFloat())
         }
         val dx = overflow(pin.x, left, xMax)
@@ -210,8 +243,33 @@ class MapController(
 
     fun centerOn(point: LatLng, zoom: Double, animate: Boolean) {
         val m = map ?: return
-        if (animate) m.animateCamera(CameraUpdateFactory.newLatLngZoom(point, zoom))
-        else m.moveCamera(CameraUpdateFactory.newLatLngZoom(point, zoom))
+        // newLatLngZoom retains native padding from an earlier bounds fit.
+        // Absolute targets (including GPS) belong in the physical viewport.
+        val update = CameraUpdateFactory.newCameraPosition(CameraPosition.Builder()
+            .target(point).zoom(zoom).padding(0.0, 0.0, 0.0, 0.0).build())
+        if (animate) m.animateCamera(update) else m.moveCamera(update)
+    }
+
+    /** A user pan or pinch on the place card owns the camera from then on. */
+    internal fun rememberCamera(): () -> Unit {
+        val camera = map?.cameraPosition
+        val revision = gestureId
+        return {
+            if (camera != null && gestureId == revision) {
+                map?.easeCamera(CameraUpdateFactory.newCameraPosition(camera), 260)
+            }
+        }
+    }
+
+    /** Shift the target into the visible map without persisting the sheet
+     * as camera padding. Use the final zoom even during another animation. */
+    internal fun centerInViewport(point: LatLng, zoom: Double, insets: Rect, animate: Boolean = true) {
+        val m = map ?: return
+        val camera = m.cameraPosition
+        val target = if (camera.tilt == 0.0) ViewportCenter.offset(point, zoom,
+            mapView.pixelRatio, camera.bearing, (insets.right - insets.left) / 2.0,
+            (insets.bottom - insets.top) / 2.0) else point
+        centerOn(target, zoom, animate)
     }
 
     /** Re-applies the style, e.g. after the PMTiles file was installed. */
@@ -219,32 +277,43 @@ class MapController(
         map?.let { styleManager.apply(it) }
     }
 
-    /** Offsets MapLibre's own chrome (compass, attribution, logo) in pixels
-     * so the app's bars and sheets never cover them. Each inset is clamped
-     * to half the map's size, which keeps the attribution on screen in every
-     * state; attribution itself is never hidden (OSM credit). Safe to call
-     * before the map is ready - it applies on map ready too. */
+    /** Physical insets for camera calculations. Native controls use relative margins. */
     fun setChromeInsets(left: Int, top: Int, right: Int, bottom: Int) {
-        chromeInsets = intArrayOf(left, top, right, bottom)
-        applyChromeInsets()
+        val next = intArrayOf(left, top, right, bottom, mapView.width, mapView.height, mapView.layoutDirection)
+        if (next.contentEquals(chromeInsets)) return
+        chromeInsets = next
+        // Camera calculations need the new insets immediately. Native view
+        // margins must change after, not inside, the parent's layout pass.
+        if (!applyingInsets) {
+            applyingInsets = true
+            mapView.post {
+                applyingInsets = false
+                if (mapView.isAttachedToWindow) applyChromeInsets()
+            }
+        }
     }
+
+    private var applyingInsets = false
 
     private fun applyChromeInsets() {
         val m = map ?: return
         val (l, t, r, b) = chromeInsets ?: return
-        val maxW = (mapView.width / 2).coerceAtLeast(0)
-        val maxH = (mapView.height / 2).coerceAtLeast(0)
-        val cl = l.coerceIn(0, maxW)
-        val ct = t.coerceIn(0, maxH)
-        val cr = r.coerceIn(0, maxW)
-        val cb = b.coerceIn(0, maxH)
+        // In 11.13.5 UiSettings also writes marginStart and marginEnd.
+        // In Hebrew the first argument therefore protects the right edge.
+        val rtl = mapView.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        val maxW = (mapView.width - context.dp(104)).coerceAtLeast(0)
+        val inline = mapView.width - l - r >= context.dp(280)
+        val maxH = (mapView.height - context.dp(if (inline) 48 else 76)).coerceAtLeast(0)
+        val start = (if (rtl) r else l).coerceIn(0, maxW)
+        val end = (if (rtl) l else r).coerceIn(0, maxW - start)
+        val bottom = b.coerceIn(0, maxH)
+        val top = t.coerceIn(0, maxH - bottom)
         try {
             val ui = m.uiSettings
-            ui.setCompassMargins(cl, ct, cr, cb)
-            ui.setAttributionMargins(cl, ct, cr, cb)
-            // MapLibre may resolve both controls to the same edge in RTL.
-            // Stack the logo above the attribution button, away from the left FABs.
-            ui.setLogoMargins(cl, ct, cr, cb + context.dp(34))
+            ui.setCompassMargins(start, top, end, 0)
+            ui.setAttributionMargins(start, 0, end, bottom)
+            if (inline) ui.setLogoMargins(start + context.dp(48), 0, end, bottom + context.dp(14))
+            else ui.setLogoMargins(start, 0, end, bottom + context.dp(48))
         } catch (e: Exception) {
             io.github.jcool_j.pocketil.CrashReporter.logNonFatal("MapController.chromeInsets", e)
         }
@@ -256,9 +325,21 @@ class MapController(
                     paddingRight: Int, paddingBottom: Int, animate: Boolean = true) {
         val m = map ?: return
         try {
-            val update = CameraUpdateFactory.newLatLngBounds(bounds,
-                paddingLeft, paddingTop, paddingRight, paddingBottom)
-            if (animate) m.animateCamera(update) else m.moveCamera(update)
+            if (m.cameraPosition.tilt == 0.0) {
+                // A native asymmetric fit leaves the optical center shifted
+                // even after results close or the device rotates. Fit the same
+                // usable size symmetrically, then shift only the target.
+                val x = (paddingLeft + paddingRight + 1) / 2
+                val y = (paddingTop + paddingBottom + 1) / 2
+                val fit = m.getCameraForLatLngBounds(bounds, intArrayOf(x, y, x, y)) ?: return
+                centerInViewport(fit.target ?: return, fit.zoom,
+                    Rect(paddingLeft, paddingTop, paddingRight, paddingBottom), animate)
+            } else {
+                // A perspective view needs the native fit for its four corners.
+                val update = CameraUpdateFactory.newLatLngBounds(bounds,
+                    paddingLeft, paddingTop, paddingRight, paddingBottom)
+                if (animate) m.animateCamera(update) else m.moveCamera(update)
+            }
         } catch (e: Exception) {
             io.github.jcool_j.pocketil.CrashReporter.logNonFatal("MapController.frameBounds", e)
         }
@@ -266,11 +347,16 @@ class MapController(
 
     /** Pins search/category results on the map (survives style reloads and
      * the zoom-based nearby-business refresh). */
-    fun showResultPins(places: List<Place>) {
-        map?.let { markerManager.showResults(it, places) }
+    fun showResultPins(places: List<Place>, saved: Boolean = false) {
+        savedOnly = saved
+        if (saved) tapJob?.cancel()
+        resultsById = places.associateBy { it.id }
+        map?.let { markerManager.showResults(it, places, saved) }
     }
 
     fun clearResultPins() {
+        savedOnly = false
+        resultsById = emptyMap()
         map?.let { markerManager.clearResults(it) }
     }
 
@@ -345,9 +431,32 @@ class MapController(
         }
     }
 
+    /** Match the small target to a rendered result by id before consulting
+     * the full directory. At low zoom the nearest unfiltered shop can differ. */
+    private fun resultAt(point: LatLng): Place? {
+        val m = map ?: return null
+        if (resultsById.isEmpty() || m.style == null) return null
+        return try {
+            val p = m.projection.toScreenLocation(point)
+            val r = context.dp(21)
+            val hit = android.graphics.RectF(p.x - r, p.y - r, p.x + r, p.y + r)
+            m.queryRenderedFeatures(hit, "result-pins")
+                .mapNotNull { it.getNumberProperty("place_id")?.toLong()?.let(resultsById::get) }
+                .minByOrNull { point.distanceTo(LatLng(it.lat, it.lon)) }
+        } catch (e: Exception) {
+            io.github.jcool_j.pocketil.CrashReporter.logNonFatal("MapController.resultAt", e)
+            null
+        }
+    }
+
     /** Tap on the map: show the point's info and the businesses around it. */
     private fun onTap(point: LatLng) {
         tapJob?.cancel()
+        resultAt(point)?.let { place ->
+            onPlaceSelected?.invoke(place)
+            return
+        }
+        if (savedOnly) return
         clearAddressPoint()
         if (!directory.isReady) {
             onEmptyMapTap?.invoke()
@@ -365,7 +474,6 @@ class MapController(
             }
             if (!isActive) return@launch
             if (nearest != null && nearest.distanceMeters <= 60.0) {
-                map?.let { markerManager.select(it, nearest) }
                 onPlaceSelected?.invoke(nearest)
                 return@launch
             }

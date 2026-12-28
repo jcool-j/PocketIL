@@ -20,6 +20,7 @@ import io.github.jcool_j.pocketil.R
 import io.github.jcool_j.pocketil.data.Geo
 import io.github.jcool_j.pocketil.data.Place
 import io.github.jcool_j.pocketil.data.SavedStore
+import io.github.jcool_j.pocketil.places.CategoryLabels
 import java.text.NumberFormat
 
 /** The Saved tab reuses rows and lets the user open or explicitly remove individual places. */
@@ -40,6 +41,18 @@ class SavedPanel(
     private var confirmation: AlertDialog? = null
     private var refSnapshot: org.maplibre.android.geometry.LatLng? = null
 
+    private lateinit var order: TextView
+    private lateinit var resize: View
+    private var savedOrder = emptyList<Place>()
+    private var nearestFirst = true
+    private var expanded = false
+    internal var onContentsChanged: (() -> Unit)? = null
+    internal var onResize: (() -> Unit)? = null
+    internal val places get() = adapter.places
+    internal var sideWidth = 0
+        private set
+    internal var exposesMap = false
+        private set
     internal val shownCount: Int get() = adapter.count
     internal fun shownPlace(index: Int): Place = adapter.getItem(index)
 
@@ -47,23 +60,39 @@ class SavedPanel(
     var onClose: (() -> Unit)? = null
 
     fun buildView(): LinearLayout {
-        panel = context.panelSurface()
+        panel = context.panelSurface().apply { isClickable = true }
         val (header, _) = context.panelHeader(fonts, "מקומות שמורים", "חזרה למפה") { close() }
+        resize = context.sheetIconButton(R.drawable.ic_expand_more_24, "הרחבת רשימת השמורים") {
+            expanded = !expanded
+            onResize?.invoke()
+        }.apply { visibility = View.GONE }
+        header.addView(resize, LinearLayout.LayoutParams(context.dp(48), context.dp(48)))
         panel.addView(header)
         panel.addView(context.divider())
         ViewCompat.setAccessibilityPaneTitle(panel, "מקומות שמורים")
 
-        countView = context.panelText(fonts, "", 14f, Palette.textSecondary).apply {
+        countView = context.panelText(fonts, "", 14f, context.palette.textSecondary).apply {
             visibility = View.GONE
-            setPaddingRelative(context.dp(16), context.dp(12), context.dp(16), context.dp(8))
+            setPaddingRelative(context.dp(4), context.dp(12), context.dp(8), context.dp(8))
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        panel.addView(countView)
+        order = context.pillButton(fonts, "לפי מרחק", null, false) {
+            nearestFirst = !nearestFirst
+            bindRows()
+            placesList.setSelection(0)
+        }.apply { visibility = View.GONE }
+        panel.addView(LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            isBaselineAligned = false
+            setPadding(context.dp(12), context.dp(4), context.dp(12), context.dp(4))
+            addView(countView, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(order, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        })
 
         val stack = FrameLayout(context)
         panel.addView(stack, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         placesList = ListView(context).apply {
-            divider = android.graphics.drawable.ColorDrawable(Palette.hairline)
+            divider = android.graphics.drawable.ColorDrawable(context.palette.hairline)
             dividerHeight = 1
             itemsCanFocus = true
             // Clicks are handled by the separate open and remove targets in each row.
@@ -80,10 +109,51 @@ class SavedPanel(
         return panel
     }
 
+    /** The bottom bar already occupies panel.paddingBottom. Keep a scrollable
+     * list on short phones and let landscape use a separate map column. */
+    internal fun placeInHost(width: Int, height: Int) {
+        if (!isOpen || width <= 0 || height <= 0) return
+        val params = panel.layoutParams as? FrameLayout.LayoutParams ?: return
+        val wide = width > height && width >= context.dp(520)
+        val space = height - panel.paddingBottom
+        val split = shownCount > 0 && (wide || space >= context.dp(396))
+        resize.visibility = if (split && !wide) View.VISIBLE else View.GONE
+        resize.rotation = if (expanded) 0f else 180f
+        val label = if (expanded) "הצגת השמורים במפה" else "הרחבת רשימת השמורים"
+        if (resize.contentDescription != label) {
+            resize.contentDescription = label
+            resize.tooltipText = label
+        }
+        exposesMap = split && (wide || !expanded)
+        sideWidth = if (split && wide) minOf(context.dp(360), width / 2) else 0
+        val w = if (sideWidth > 0) sideWidth else MATCH_PARENT
+        val h = if (exposesMap && !wide)
+            maxOf(context.dp(236), space * 55 / 100) + panel.paddingBottom else MATCH_PARENT
+        val gravity = Gravity.BOTTOM or Gravity.START
+        if (params.width == w && params.height == h && params.gravity == gravity) return
+        params.width = w
+        params.height = h
+        params.gravity = gravity
+        val radius = if (h == MATCH_PARENT) 0f else context.dp(24).toFloat()
+        panel.background = context.rounded(context.palette.surface, 0f).apply {
+            cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
+        }
+        panel.elevation = if (exposesMap) context.dp(2).toFloat() else 0f
+        panel.layoutParams = params
+    }
+
     fun open() {
         if (isOpen) return
-        refresh()
+        expanded = false
         panel.visibility = View.VISIBLE
+        refresh()
+    }
+
+    internal fun back() {
+        if (expanded && resize.visibility == View.VISIBLE) {
+            expanded = false
+            onResize?.invoke()
+        } else close()
     }
 
     fun close() {
@@ -114,19 +184,34 @@ class SavedPanel(
     private fun refreshFrom(ref: org.maplibre.android.geometry.LatLng?) {
         if (!::panel.isInitialized) return
         refSnapshot = ref
-        val all = try {
+        savedOrder = try {
             store.list()
         } catch (_: java.io.IOException) {
+            savedOrder = emptyList()
+            adapter.places = emptyList()
+            adapter.notifyDataSetChanged()
+            order.visibility = View.GONE
             placesList.visibility = View.GONE
             empty.visibility = View.GONE
             countView.visibility = View.VISIBLE
             countView.text = "לא ניתן לקרוא את המקומות השמורים. הקובץ לא שונה."
+            if (isOpen) onContentsChanged?.invoke()
             return
         }
-        adapter.places = if (ref == null) all
-            else all.sortedBy { Geo.distanceMeters(ref.latitude, ref.longitude, it.lat, it.lon) }
+        bindRows()
+        if (isOpen) onContentsChanged?.invoke()
+    }
+
+    /** Sorting should neither touch disk nor move a map a user has panned. */
+    private fun bindRows() {
+        val ref = refSnapshot
+        adapter.places = if (ref == null || !nearestFirst) savedOrder
+            else savedOrder.sortedBy { Geo.distanceMeters(ref.latitude, ref.longitude, it.lat, it.lon) }
         adapter.notifyDataSetChanged()
         val count = adapter.count
+        order.visibility = if (count > 1 && ref != null) View.VISIBLE else View.GONE
+        order.text = if (nearestFirst) "לפי מרחק" else "לפי שמירה"
+        order.contentDescription = if (nearestFirst) "מיון לפי מרחק, מעבר לסדר שמירה" else "מיון לפי שמירה, מעבר לסדר מרחק"
         placesList.visibility = if (count == 0) View.GONE else View.VISIBLE
         empty.visibility = if (count == 0) View.VISIBLE else View.GONE
         countView.visibility = if (count == 0) View.GONE else View.VISIBLE
@@ -142,19 +227,19 @@ class SavedPanel(
             gravity = Gravity.CENTER
             setPadding(context.dp(28), context.dp(24), context.dp(28), context.dp(24))
             addView(FrameLayout(context).apply {
-                background = context.rounded(Palette.activeBlueBg, 36f)
-                addView(context.iconView(R.drawable.ic_bookmark_border_24, Palette.googleBlue, 36).apply {
+                background = context.rounded(context.palette.accentSurface, 36f)
+                addView(context.iconView(R.drawable.ic_bookmark_border_24, context.palette.accent, 36).apply {
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }, FrameLayout.LayoutParams(context.dp(36), context.dp(36), Gravity.CENTER))
             }, LinearLayout.LayoutParams(context.dp(72), context.dp(72)))
-            addView(context.panelText(fonts, "עדיין אין מקומות שמורים", 20f, Palette.textPrimary).apply {
+            addView(context.panelText(fonts, "עדיין אין מקומות שמורים", 20f, context.palette.textPrimary).apply {
                 gravity = Gravity.CENTER
                 typeface = fonts.bold
                 ViewCompat.setAccessibilityHeading(this, true)
                 setPadding(0, context.dp(16), 0, context.dp(6))
             })
-            addView(context.panelText(fonts, "פתחו מקום במפה והקישו על שמירה כדי למצוא אותו שוב כאן.",
-                15f, Palette.textSecondary).apply { gravity = Gravity.CENTER })
+            addView(context.panelText(fonts, "פתחו כרטיס של מקום במפה והקישו על סמל הסימנייה. המקומות יישמרו במכשיר הזה.",
+                15f, context.palette.textSecondary).apply { gravity = Gravity.CENTER })
             addView(context.pillButton(fonts, "פתיחת המפה", null, true) { close() }.apply {
                 minHeight = context.dp(48)
                 setPadding(context.dp(20), context.dp(8), context.dp(20), context.dp(8))
@@ -196,11 +281,11 @@ class SavedPanel(
     }
 
     private inner class SavedRow : LinearLayout(context) {
-        private val titleView = context.panelText(fonts, "", 16f, Palette.textPrimary).apply {
+        private val titleView = context.panelText(fonts, "", 16f, context.palette.textPrimary).apply {
             typeface = fonts.medium
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
         }
-        private val addressView = context.panelText(fonts, "", 14f, Palette.textSecondary)
+        private val addressView = context.panelText(fonts, "", 14f, context.palette.textSecondary)
         private val openButton = LinearLayout(context).apply {
             orientation = HORIZONTAL
             minimumHeight = context.dp(68)
@@ -208,8 +293,8 @@ class SavedPanel(
             setPaddingRelative(context.dp(16), context.dp(10), context.dp(8), context.dp(10))
             foreground = context.ripple()
             addView(FrameLayout(context).apply {
-                background = context.rounded(Palette.activeBlueBg, 20f)
-                addView(context.iconView(R.drawable.ic_bookmark_24, Palette.googleBlue, 20).apply {
+                background = context.rounded(context.palette.accentSurface, 20f)
+                addView(context.iconView(R.drawable.ic_bookmark_24, context.palette.accent, 20).apply {
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }, FrameLayout.LayoutParams(context.dp(20), context.dp(20), Gravity.CENTER))
             }, LinearLayout.LayoutParams(context.dp(40), context.dp(40)))
@@ -222,7 +307,7 @@ class SavedPanel(
         }
         private val removeButton = FrameLayout(context).apply {
             foreground = context.ripple()
-            addView(context.iconView(R.drawable.ic_delete_24, Palette.textSecondary, 20),
+            addView(context.iconView(R.drawable.ic_delete_24, context.palette.textSecondary, 20),
                 FrameLayout.LayoutParams(context.dp(20), context.dp(20), Gravity.CENTER))
         }
 
@@ -241,10 +326,13 @@ class SavedPanel(
                 .joinToString(", ") { bidi.unicodeWrap(it) }
             val ref = refSnapshot
             val distance = ref?.let { Geo.distanceText(Geo.distanceMeters(it.latitude, it.longitude, place.lat, place.lon)) }
-            val subtitle = listOfNotNull(distance, address.ifBlank { null }).joinToString(" · ")
+            val category = CategoryLabels.label(place.category)?.takeUnless { it == place.name }
+            val subtitle = listOfNotNull(distance, category, address.ifBlank { null }).joinToString(" · ")
             addressView.visibility = if (subtitle.isBlank()) View.GONE else View.VISIBLE
             addressView.text = subtitle
             openButton.contentDescription = if (subtitle.isBlank()) place.name else "${bidi.unicodeWrap(place.name)}, $subtitle"
+            openButton.isFocusable = true
+            removeButton.isFocusable = true
             openButton.setOnClickListener { onOpen(place) }
             removeButton.contentDescription = "הסרת ${bidi.unicodeWrap(place.name)} מהשמורים"
             removeButton.setOnClickListener { confirmRemove(place) }

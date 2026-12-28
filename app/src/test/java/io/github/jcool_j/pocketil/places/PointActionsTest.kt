@@ -9,6 +9,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
+import androidx.core.view.descendants
 import io.github.jcool_j.pocketil.data.Place
 import io.github.jcool_j.pocketil.ui.Fonts
 import java.io.File
@@ -59,7 +60,7 @@ class PointActionsTest {
             val texts = labels(card)
             assertEquals("נקודה במפה", texts.first { it.textSize > 20f }.text.toString())
             val route = texts.firstOrNull { it.text.toString() == "מסלול" }
-            val save = texts.firstOrNull { it.text.toString() == "שמירה" }
+            val save = card.descendants.firstOrNull { it.isShown && it.contentDescription == "שמירת מקום" }
             assertNotNull("route button must be offered for a dropped point", route)
             assertNotNull("save button must be offered for a dropped point", save)
             val call = texts.first { it.text.toString() == "חיוג" }
@@ -74,7 +75,8 @@ class PointActionsTest {
             assertEquals("נקודה במפה", routed!!.name)
             save.performClick()
             assertEquals(routed!!.id, saved!!.id)
-            assertEquals("שמור", save.text.toString())
+            assertTrue(save.isSelected)
+            assertEquals("הסרה מהמקומות השמורים", save.contentDescription)
             // The id is deterministic per coordinate cell and distinct per cell.
             val again = sheet.pointPlace(LatLng(32.0853, 34.7818))
             val other = sheet.pointPlace(LatLng(32.0853, 34.7819))

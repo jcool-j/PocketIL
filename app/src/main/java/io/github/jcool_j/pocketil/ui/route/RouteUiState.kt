@@ -16,6 +16,7 @@ sealed interface RouteUiState {
         val duration: String,
         val distance: String,
         val steps: List<String>,
+        val canNavigate: Boolean = steps.isNotEmpty(),
     ) : RouteUiState
 
     data class Failure(
