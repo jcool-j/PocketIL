@@ -151,6 +151,7 @@ class MainActivity : ComponentActivity() {
     private var offlineDataMissing = false
     private lateinit var settings: SettingsPanel
 
+    private val transitHistory by lazy { io.github.jcool_j.pocketil.transit.TransitHistory(this) }
     private lateinit var transitInstaller: TransitPackInstaller
     private var transitBusy = false
     @Volatile private var transitEngine: OfflineTransitRoute? = null
@@ -455,6 +456,7 @@ class MainActivity : ComponentActivity() {
                 io.github.jcool_j.pocketil.ui.TransitPanelStatus(
                     status.installed, status.first, status.last, status.bytes, transitInstaller.canRollback())
             },
+            onTransitHistory = ::showTransitHistory,
             onTransitImport = { transitImportLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
             onTransitExport = { transitExportLauncher.launch("pocketil-transit.zip") },
             onTransitRollback = {
@@ -1169,6 +1171,37 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun showTransitHistory() {
+        if (!transitHistory.enabled) {
+            AlertDialog.Builder(this).setTitle("שמירת נסיעות אחרונות?")
+                .setMessage("אם תבחרו להפעיל שמירה, יישמרו במכשיר עד עשרה יעדים וקווי נסיעה לאחר התחלת ניווט. מיקום המוצא והמסלול שעברתם לא יישמרו. כיבוי השמירה ימחק את הרשימה.")
+                .setNegativeButton("ביטול", null).setPositiveButton("הפעלת שמירה") { _, _ ->
+                    transitHistory.configure(true)
+                    showTransitHistory()
+                }.show()
+            return
+        }
+        val recent = transitHistory.entries()
+        val dialog = AlertDialog.Builder(this).setTitle("נסיעות אחרונות")
+            .setNegativeButton("סגירה", null)
+            .setNeutralButton("כיבוי ומחיקה") { _, _ ->
+                AlertDialog.Builder(this).setTitle("כיבוי השמירה ומחיקת הרשימה?")
+                    .setMessage("המקומות השמורים לא יימחקו.")
+                    .setNegativeButton("ביטול", null)
+                    .setPositiveButton("כיבוי ומחיקה") { _, _ -> transitHistory.configure(false) }.show()
+            }
+        if (recent.isEmpty()) dialog.setMessage("השמירה פעילה. לאחר התחלת ניווט יופיעו כאן יעדים לתכנון מחדש.")
+        else dialog.setItems(recent.map { it.name + "\n" + it.lines }.toTypedArray()) { _, index ->
+            if (!transitInstaller.status().installed || transitBusy || locationController.deviceLocation == null) {
+                Toast.makeText(this, "לתכנון מסלול נדרשים חבילה מותקנת ומיקום עדכני", Toast.LENGTH_LONG).show()
+            } else {
+                onTabSelected(BottomNavBar.Tab.EXPLORE)
+                withTransitEngine { engine -> onTransitRouteToPlace(recent[index].destination(), engine) }
+            }
+        }
+        dialog.show()
+    }
+
     private fun showStorageDetails() {
         if (transitBusy) return
         lifecycleScope.launch {
@@ -1402,6 +1435,7 @@ class MainActivity : ComponentActivity() {
         val guidance = transitGuidance ?: return
         if (transitGuidanceActive) return
         transitGuidanceActive = true
+        transitHistory.remember(guidance.plan)
         transitEvents = TransitGuidanceEvents()
         updateChrome()
         locationController.setGuidanceRate(true)
