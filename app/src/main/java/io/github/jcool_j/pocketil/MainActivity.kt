@@ -159,7 +159,7 @@ class MainActivity : ComponentActivity() {
             runTransitWork("קורא את הקובץ") { report ->
                 val input = contentResolver.openInputStream(uri) ?: throw java.io.IOException("cannot open the file")
                 input.use {
-                    transitInstaller.importPack(it, { progress -> report(progress.label, progress.percent) }, { true })
+                    transitInstaller.importPack(it, { progress -> report(progress.label, progress.percent) }, kotlin.coroutines.coroutineContext::ensureActive)
                 }
                 requireTransitInstalled()
             }
@@ -399,10 +399,16 @@ class MainActivity : ComponentActivity() {
             transitStatus = {
                 val status = transitInstaller.status()
                 io.github.jcool_j.pocketil.ui.TransitPanelStatus(
-                    status.installed, status.first, status.last, status.bytes)
+                    status.installed, status.first, status.last, status.bytes, transitInstaller.canRollback())
             },
             onTransitImport = { transitImportLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
             onTransitExport = { transitExportLauncher.launch("pocketil-transit.zip") },
+            onTransitRollback = {
+                runTransitWork("בודק את החבילה הקודמת") {
+                    transitInstaller.rollback(kotlin.coroutines.coroutineContext::ensureActive)
+                    requireTransitInstalled()
+                }
+            },
             onTransitDelete = { deleteTransitPack() },
             onClearSearchHistory = { searchController.clearHistory() },
             onShareCrashLog = {

@@ -17,21 +17,28 @@ internal class TransitGenerationStore(private val root: File) {
     private fun isPlainDirectory(directory: File): Boolean =
         directory.isDirectory && !Files.isSymbolicLink(directory.toPath())
 
-    @Synchronized
-    fun activeDirectory(): File? {
-        val token = try {
-            active.openRead().buffered().use { input ->
-                val buffer = ByteArray(65)
-                val count = input.readNBytesCompat(buffer)
-                if (count != 64) return null
-                buffer.copyOf(64).toString(Charsets.US_ASCII)
-            }
-        } catch (_: java.io.FileNotFoundException) {
-            return null
+    // Both trusted digests live in one atomic record. Read legacy one-line
+    // records too. Neither digest is taken from a generation directory.
+    private fun selected(): List<String> = try {
+        active.openRead().buffered().use { input ->
+            val buffer = ByteArray(130)
+            val count = input.readNBytesCompat(buffer)
+            if (count != 64 && count != 129) emptyList()
+            else String(buffer, 0, count, Charsets.US_ASCII).split('\n')
+                .takeIf { tokens -> tokens.all(::validToken) } ?: emptyList()
         }
-        if (!validToken(token)) return null
-        return generation(token).takeIf { isPlainDirectory(it) }
+    } catch (_: java.io.FileNotFoundException) {
+        emptyList()
     }
+
+    @Synchronized
+    fun activeDigest(): String? = selected().firstOrNull()
+
+    @Synchronized
+    fun previousDigest(): String? = selected().getOrNull(1)?.takeIf { isPlainDirectory(generation(it)) }
+
+    @Synchronized
+    fun activeDirectory(): File? = activeDigest()?.let { generation(it).takeIf(::isPlainDirectory) }
 
     /** No local manifest is trusted to choose its own generation digest. */
     @Synchronized
@@ -100,8 +107,11 @@ internal class TransitGenerationStore(private val root: File) {
     private fun select(token: String, target: File) {
         var output: FileOutputStream? = null
         try {
+            val old = selected()
+            val previous = if (old.firstOrNull() == token) old.getOrNull(1) else old.firstOrNull()
+            val record = listOfNotNull(token, previous).joinToString("\n")
             output = active.startWrite()
-            output.write(token.toByteArray(Charsets.US_ASCII))
+            output.write(record.toByteArray(Charsets.US_ASCII))
             output.fd.sync()
             active.finishWrite(output)
             output = null

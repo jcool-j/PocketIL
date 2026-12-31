@@ -24,7 +24,7 @@ import io.github.jcool_j.pocketil.data.OfflineFiles
 import java.text.NumberFormat
 
 /** What the transit row shows: whether a pack is installed and its coverage. */
-data class TransitPanelStatus(val installed: Boolean, val first: String?, val last: String?, val bytes: Long)
+data class TransitPanelStatus(val installed: Boolean, val first: String?, val last: String?, val bytes: Long, val canRollback: Boolean = false)
 
 /** Settings and offline data. Data work remains owned by the host. */
 class SettingsPanel(
@@ -46,6 +46,7 @@ class SettingsPanel(
     private val transitStatus: () -> TransitPanelStatus = { TransitPanelStatus(false, null, null, 0) },
     private val onTransitImport: () -> Unit = {},
     private val onTransitExport: () -> Unit = {},
+    private val onTransitRollback: () -> Unit = {},
     private val onTransitDelete: () -> Unit = {},
 ) {
     lateinit var panel: LinearLayout
@@ -70,6 +71,7 @@ class SettingsPanel(
     private var transitProgressView: ProgressBar? = null
     private var transitDetailView: TextView? = null
     private var transitExportRow: View? = null
+    private var transitRollbackRow: View? = null
     private var transitDeleteRow: View? = null
 
     private enum class Page(val title: String) {
@@ -195,6 +197,7 @@ class SettingsPanel(
         transitLabelView = null
         transitProgressView = null
         transitExportRow = null
+        transitRollbackRow = null
         transitDeleteRow = null
         when (next) {
             Page.MAIN -> showMain()
@@ -439,7 +442,7 @@ class SettingsPanel(
 
         val storage = settingsGroup("ניהול")
         val export = settingsRow(R.drawable.ic_share_24, "ייצוא החבילה לקובץ",
-            "שמירת החבילה לשיתוף או לייבוא במכשיר אחר") {
+            "שמירת עותק לשימוש אישי") {
             if (!transitBusy) onTransitExport()
         }
         val delete = settingsRow(R.drawable.ic_delete_24, "מחיקת נתוני התחבורה",
@@ -447,6 +450,12 @@ class SettingsPanel(
             if (!transitBusy) onTransitDelete()
         }
         storage.addView(export)
+        val rollback = settingsRow(R.drawable.ic_history_24, "חזרה לחבילה הקודמת",
+            "בדיקת תקינות והפעלה מחדש של החבילה הקודמת") {
+            if (!transitBusy) onTransitRollback()
+        }
+        storage.addView(rollback)
+        transitRollbackRow = rollback
         storage.addView(delete)
         transitExportRow = export
         transitDeleteRow = delete
@@ -507,7 +516,9 @@ class SettingsPanel(
     }
 
     private fun renderTransitRows() {
-        val installed = transitStatus().installed
+        val status = transitStatus()
+        val installed = status.installed
+        transitRollbackRow?.visibility = if (status.canRollback && !transitBusy) View.VISIBLE else View.GONE
         val visible = if (installed && !transitBusy) View.VISIBLE else View.GONE
         transitExportRow?.visibility = visible
         transitDeleteRow?.visibility = visible

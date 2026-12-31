@@ -1,6 +1,5 @@
 package io.github.jcool_j.pocketil.transit
 
-import android.util.AtomicFile
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -29,15 +28,14 @@ internal class TransitPackInstaller(filesDir: File) {
 
     private val root = File(filesDir, STORE)
     private val store = TransitGenerationStore(root)
-    private val pinFile = AtomicFile(File(root, PIN))
 
-    fun pin(): String? = try {
-        pinFile.openRead().buffered().use { input ->
-            val text = input.readBytes().toString(Charsets.US_ASCII).trim()
-            text.takeIf { it.matches(DIGEST) }
-        }
-    } catch (_: IOException) {
-        null
+    fun pin(): String? = store.activeDigest()
+
+    fun canRollback(): Boolean = store.previousDigest() != null
+
+    fun rollback(checkActive: () -> Unit = {}) {
+        val previous = store.previousDigest() ?: throw IOException("אין חבילה קודמת")
+        store.rollbackPack(previous, checkActive)
     }
 
     fun status(): Status {
@@ -60,8 +58,8 @@ internal class TransitPackInstaller(filesDir: File) {
         val incoming = File(staging, IMPORT_TEMP)
         try {
             onProgress(Progress(Phase.SEAL, "קורא את הקובץ", 0))
-            FileOutputStream(incoming).use { output -> source.copyTo(output, 1 shl 16) }
-            extractPack(incoming, staging)
+            FileOutputStream(incoming).use { output -> copyBounded(source, output, TransitPackManifest.MAX_TOTAL + (1L shl 24), checkActive) }
+            extractPack(incoming, staging, checkActive)
             incoming.delete()
             checkActive()
             val manifest = File(staging, TransitPackManifest.MANIFEST)
@@ -70,7 +68,6 @@ internal class TransitPackInstaller(filesDir: File) {
             onProgress(Progress(Phase.SEAL, "בודק את החבילה", 100))
             store.installPack(digest, staging, checkActive)
             installed = true
-            writePin(digest)
             onProgress(Progress(Phase.DONE, "מוכן", 100))
         } finally {
             if (!installed) staging.deleteRecursively()
@@ -99,50 +96,59 @@ internal class TransitPackInstaller(filesDir: File) {
     }
 
     fun delete() {
-        pinFile.delete()
         root.deleteRecursively()
     }
 
-    private fun writePin(digest: String) {
-        var output: FileOutputStream? = null
-        try {
-            output = pinFile.startWrite()
-            output.write(digest.toByteArray(Charsets.US_ASCII))
-            output.fd.sync()
-            pinFile.finishWrite(output)
-            output = null
-        } finally {
-            output?.let(pinFile::failWrite)
-        }
-    }
-
     /** Only the files the pack format names are taken; a download may carry more. */
-    private fun extractPack(zip: File, target: File) {
+    private fun extractPack(zip: File, target: File, checkActive: () -> Unit) {
         ZipFile(zip).use { archive ->
-            for (name in ROOT_FILES + TransitPackManifest.MANIFEST) copyEntry(archive, name, target)
-            val foot = File(target, FOOT).apply { if (!mkdir()) throw IOException("cannot create the graph directory") }
-            for (name in GRAPH_FILES) copyEntry(archive, "$FOOT/$name", foot)
-            if (archive.getEntry("$FOOT/$TURN_COSTS") != null) copyEntry(archive, "$FOOT/$TURN_COSTS", foot)
+            val wanted = ROOT_FILES + TransitPackManifest.MANIFEST + GRAPH_FILES.map { "$FOOT/$it" } +
+                listOfNotNull(archive.getEntry("$FOOT/$TURN_COSTS")?.name)
+            val seen = mutableSetOf<String>()
+            val entries = archive.entries()
+            while (entries.hasMoreElements()) {
+                val name = entries.nextElement().name
+                if (name in wanted && !seen.add(name)) throw IOException("duplicate component: $name")
+            }
+            if (!File(target, FOOT).mkdir()) throw IOException("cannot create the graph directory")
+            var remaining = TransitPackManifest.MAX_TOTAL
+            for (name in wanted) {
+                checkActive()
+                val entry = archive.getEntry(name) ?: throw IOException("the file is missing $name")
+                val limit = if (name == TransitPackManifest.MANIFEST) TransitPackManifest.MAX_MANIFEST.toLong()
+                    else minOf(remaining, TransitPackManifest.MAX_FILE)
+                if (entry.size !in 1..limit) throw IOException("invalid component size: $name")
+                if (name != TransitPackManifest.MANIFEST) remaining -= entry.size
+                archive.getInputStream(entry).use { input ->
+                    FileOutputStream(File(target, name)).use { output ->
+                        if (copyBounded(input, output, entry.size, checkActive) != entry.size)
+                            throw IOException("truncated component: $name")
+                    }
+                }
+            }
         }
     }
 
-    private fun copyEntry(archive: ZipFile, name: String, target: File) {
-        val entry: ZipEntry = archive.getEntry(name) ?: throw IOException("the file is missing $name")
-        archive.getInputStream(entry).use { input ->
-            FileOutputStream(File(target, entry.name.substringAfterLast('/'))).use { output ->
-                input.copyTo(output, 1 shl 16)
-            }
+    private fun copyBounded(input: InputStream, output: OutputStream, limit: Long,
+                            checkActive: () -> Unit): Long {
+        val buffer = ByteArray(128 * 1024)
+        var count = 0L
+        while (true) {
+            checkActive()
+            val n = input.read(buffer)
+            if (n == -1) return count
+            count += n
+            if (count > limit) throw IOException("transit pack exceeds size limit")
+            output.write(buffer, 0, n)
         }
     }
 
     companion object {
         private const val STORE = "transit-store"
-        private const val PIN = "pin"
         private const val FOOT = "foot"
         private const val TURN_COSTS = "turn_costs"
         private const val TIMETABLE = "timetable.sqlite"
         private const val IMPORT_TEMP = "pack.zip"
-        private val DIGEST = Regex("[0-9a-f]{64}")
         private val ROOT_FILES = listOf(TIMETABLE, "fares.pifr", "geometry.bin")
         private val GRAPH_FILES = listOf("nodes", "edges", "properties", "location_index", "geometry",
             "edgekv_keys", "edgekv_vals", "nodes_ch_foot", "shortcuts_foot")

@@ -114,4 +114,40 @@ class TransitPackManifestTest {
         assertEquals(dirA,TransitGenerationStore(root).verifiedActivePack(idA)?.directory)
         assertTrue(File(dirB,"geometry.bin").readText().contains("synthetic B"))
     }
+
+    @Test fun installerReopensReplacesAndRechecksRollbackWithoutASplitPin() {
+        val filesDir = tmp.newFolder("files")
+        val installer = TransitPackInstaller(filesDir)
+        fun install(component: Pair<File, String>) {
+            val bytes = java.io.ByteArrayOutputStream()
+            java.util.zip.ZipOutputStream(bytes).use { zip ->
+                for (name in files + TransitPackManifest.MANIFEST) {
+                    zip.putNextEntry(java.util.zip.ZipEntry(name))
+                    zip.write(File(component.first, name).readBytes())
+                    zip.closeEntry()
+                }
+            }
+            installer.importPack(bytes.toByteArray().inputStream(), {}, {})
+        }
+        val a = pack(tmp.root, "one", "A")
+        val b = pack(tmp.root, "two", "B")
+        install(a)
+        assertFalse(installer.canRollback())
+        install(b)
+        install(b)
+        val reopened = TransitPackInstaller(filesDir)
+        assertTrue(reopened.canRollback())
+        assertEquals(b.second, reopened.pin())
+        val old = File(filesDir, "transit-store/gen-${a.second}/geometry.bin")
+        val data = old.readBytes()
+        old.writeText("broken")
+        assertThrows(IllegalArgumentException::class.java) { reopened.rollback() }
+        assertEquals(b.second, reopened.pin())
+        old.writeBytes(data)
+        reopened.rollback()
+        assertEquals(a.second, installer.pin())
+        assertTrue(installer.status().installed)
+        installer.rollback()
+        assertEquals(b.second, installer.pin())
+    }
 }

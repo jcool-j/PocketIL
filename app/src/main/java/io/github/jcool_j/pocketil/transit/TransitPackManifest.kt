@@ -57,9 +57,9 @@ internal class TransitPackManifest private constructor(
 
     companion object {
         internal const val MANIFEST = "generation.manifest"
-        private const val MAX_MANIFEST = 16 * 1024
-        private const val MAX_FILE = 4L * 1024 * 1024 * 1024
-        private const val MAX_TOTAL = 8L * 1024 * 1024 * 1024
+        const val MAX_MANIFEST = 16 * 1024
+        const val MAX_FILE = 4L * 1024 * 1024 * 1024
+        const val MAX_TOTAL = 8L * 1024 * 1024 * 1024
         private val ROOT_FILES = setOf("timetable.sqlite", "fares.pifr", "geometry.bin")
         private val REQUIRED_GRAPH_FILES = setOf("nodes", "edges", "properties", "location_index", "geometry",
             "edgekv_keys", "edgekv_vals", "nodes_ch_foot", "shortcuts_foot").map { "foot/$it" }.toSet()
