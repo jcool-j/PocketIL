@@ -69,7 +69,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import io.github.jcool_j.pocketil.transit.OfflineTransitRoute
+import io.github.jcool_j.pocketil.transit.TransitGuidance
 import io.github.jcool_j.pocketil.transit.TransitPackInstaller
+import io.github.jcool_j.pocketil.transit.TransitTripPlan
+import io.github.jcool_j.pocketil.transit.TransitTripPoint
 import io.github.jcool_j.pocketil.transit.TransitCoordinate
 import io.github.jcool_j.pocketil.ui.route.TransitRoutePresentation
 import java.time.Instant
@@ -478,6 +481,9 @@ class MainActivity : ComponentActivity() {
 
         guidanceView = io.github.jcool_j.pocketil.ui.route.GuidanceView(this, fonts)
         root.addView(guidanceView.build(), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        transitCard = io.github.jcool_j.pocketil.ui.route.TransitGuidanceCard(this, fonts)
+        root.addView(transitCard.build(), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        transitCard.onStop = ::stopTransitGuidance
         guidanceView.onEnd = ::stopNavigation
         guidanceView.onRecenter = {
             locationController.deviceLocation?.let { mapController.centerOn(it, 17.0, true) }
@@ -1186,7 +1192,8 @@ class MainActivity : ComponentActivity() {
             val result = try {
                 withContext(Dispatchers.IO) {
                     val context = coroutineContext
-                    engine.plan(TransitCoordinate(from.latitude,from.longitude),TransitCoordinate(place.lat,place.lon),Instant.now(),context::ensureActive)
+                    engine.plan(TransitCoordinate(from.latitude,from.longitude),TransitCoordinate(place.lat,place.lon),
+                        Instant.now(),context::ensureActive,destinationName = place.name)
                 }
             } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
                 throw cancelled
@@ -1199,12 +1206,26 @@ class MainActivity : ComponentActivity() {
                 return@launch
             }
             mapController.showTransitRoute(result.map)
-            routePanel.showTransit(place.name,result.panel,result.map.legend())
+            transitPlan = result.trip
+            transitGuidance = result.trip?.let { TransitGuidance(it) }
+            transitDestination = TransitCoordinate(place.lat, place.lon)
+            transitDestinationName = place.name
+            routePanel.showTransit(place.name,result.panel,result.map.legend(),
+                onStart = { startTransitGuidance() })
             frameRouteOnMap((result.map.rides+result.map.walks).flatten().map { LatLng(it.lat,it.lon) })
         }
     }
 
     // ---- Live guidance --------------------------------------------------------
+
+    // ---- Transit guidance ----------------------------------------------------
+
+    private var transitPlan: TransitTripPlan? = null
+    private var transitGuidance: TransitGuidance? = null
+    private var transitDestination: TransitCoordinate? = null
+    private var transitDestinationName = ""
+    private var transitRerouteAt = 0L
+    private lateinit var transitCard: io.github.jcool_j.pocketil.ui.route.TransitGuidanceCard
 
     private fun navActive() = ::guidanceView.isInitialized && guidanceView.isShowing
 
@@ -1254,7 +1275,64 @@ class MainActivity : ComponentActivity() {
         updateChrome()
     }
 
+    private fun startTransitGuidance() {
+        val guidance = transitGuidance ?: return
+        transitCard.show(guidance.update(transitPoint(), transitNow()))
+        locationController.setGuidanceRate(true)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        transitCard.show(guidance.update(transitPoint(), transitNow()))
+    }
+
+    private fun stopTransitGuidance() {
+        transitGuidance = null
+        transitCard.hide()
+        if (!navActive()) {
+            locationController.setGuidanceRate(false)
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    private fun transitPoint(): TransitTripPoint {
+        val fix = locationController.deviceLocation
+        return if (fix == null) transitPlan?.origin ?: TransitTripPoint(0.0, 0.0)
+        else TransitTripPoint(fix.latitude, fix.longitude)
+    }
+
+    private fun transitNow(): Int = (System.currentTimeMillis() / 1000).toInt()
+
+    /** Off the plan: ask the same engine for a new trip from where the user is. */
+    private fun updateTransitGuidance(loc: android.location.Location) {
+        val guidance = transitGuidance ?: return
+        val destination = transitDestination ?: return
+        val state = guidance.update(TransitTripPoint(loc.latitude, loc.longitude), transitNow())
+        transitCard.show(state)
+        if (!state.offCourse || transitRerouteAt != 0L) return
+        transitRerouteAt = System.currentTimeMillis()
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    transitEngine?.plan(TransitCoordinate(loc.latitude, loc.longitude), destination,
+                        Instant.now(), { true }, transitDestinationName)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            transitRerouteAt = 0L
+            val trip = result?.trip ?: return@launch
+            transitPlan = trip
+            transitGuidance = TransitGuidance(trip)
+            result.map?.let { mapController.showTransitRoute(it) }
+            routePanel.showTransit(transitDestinationName, result.panel, result.map.legend(),
+                onStart = { startTransitGuidance() })
+            transitCard.show(TransitGuidance(trip).update(
+                TransitTripPoint(loc.latitude, loc.longitude), transitNow()))
+        }
+    }
+
     private fun onGuidanceFix(loc: android.location.Location) {
+        if (transitGuidance != null) { updateTransitGuidance(loc); return }
         val session = navSession ?: return
         if (!guidanceView.isShowing || navRerouting) return
         val st = session.update(loc.latitude, loc.longitude)
