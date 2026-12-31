@@ -125,5 +125,8 @@ desktop_zip="$scratch/desktop/pocketil-transit-pack.zip"
 test -s "$desktop_zip"
 install_pack "$desktop_zip" desktop
 run "$pkg.transit.TransitLiveGuidanceTest" live-guidance-desktop
+# This disposable emulator can deliver a competing GPS fix from its default
+# location while opening the place card. Match TransferJourney's fixed origin.
+adb emu geo fix 34.7795 32.0735 | grep -q '^OK'
 run "$pkg.transit.TransitEntryPointTest" place-start-background
 echo "transit $label flow passed"

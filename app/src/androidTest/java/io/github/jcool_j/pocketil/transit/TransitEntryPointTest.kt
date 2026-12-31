@@ -75,8 +75,29 @@ class TransitEntryPointTest {
                     journey.destination.lat, journey.destination.lon, 0.0), focus = false)
             }
             await("place action") { button("תחבורה ציבורית") != null }
-            driver.runOnMainSync { button("תחבורה ציבורית")!!.performClick() }
-            await("estimated route with Start") { button("התחלת ניווט") != null }
+            driver.runOnMainSync {
+                // A provider may report its first cached fix while the sheet opens.
+                fix(expired, TransitTripPoint(journey.origin.lat, journey.origin.lon))
+                val location = activity.field<LocationController>("locationController").deviceLocation
+                check(location?.latitude == journey.origin.lat && location.longitude == journey.origin.lon) {
+                    "FixtureOriginException"
+                }
+                check(button("תחבורה ציבורית")!!.performClick()) { "TransitClickException" }
+            }
+            await("estimated route with start") {
+                // Only identify a known UI state. Never emit the panel or trip.
+                for (view in root.descendants.filterIsInstance<TextView>()) {
+                    if (!view.isShown) continue
+                    when (view.text.toString()) {
+                        "המיקום לא זמין" -> error("NoLocationException")
+                        "נתוני תחבורה אופליין אינם זמינים" -> error("PlanReadException")
+                        "לא נמצאה תחנה נגישה בהליכה" -> error("NoWalkableStopException")
+                        "לא נמצא מסלול משוער" -> error("NoEstimatedRouteException")
+                        "אין אומדן זמין" -> error("NoPatternException")
+                    }
+                }
+                button("התחלת ניווט") != null
+            }
             lateinit var trip: TransitTripPlan
             driver.runOnMainSync {
                 trip = activity.field("transitPlan")
