@@ -121,7 +121,9 @@ internal class CompactTransitDaySource(
 
     /** The public line label for a trip, so guidance can name the line. */
     fun routeLabel(tripId: Int): String? = open(file).use { db ->
-        db.prepare("SELECT r.label FROM trips t JOIN routes r ON r.id = t.route WHERE t.id = ?").use {
+        // The short name is the line number riders see; a route that carries none
+        // falls back to its own id, so a ride is never left without a line.
+        db.prepare("SELECT COALESCE(NULLIF(TRIM(r.label),''), r.id) FROM trips t JOIN routes r ON r.id = t.route WHERE t.id = ?").use {
             it.bindLong(1, tripId.toLong())
             if (it.step() && !it.isNull(0)) it.getText(0).takeIf(String::isNotBlank) else null
         }
