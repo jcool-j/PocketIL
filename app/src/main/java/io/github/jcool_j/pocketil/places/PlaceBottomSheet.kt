@@ -195,6 +195,21 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
             visibility = View.GONE
         }
         body.addView(details)
+        // Attach the action rows once up front so every action exists in the
+        // tree before the first layout pass. layoutActionRows() re-parents
+        // them on the first measure; transit visibility still follows
+        // onTransitRouteTo.
+        routeActions.addView(routeButton)
+        routeActions.addView(callButton)
+        savedActions.addView(saveButton)
+        savedActions.addView(shareButton)
+        secondaryActions.addView(websiteButton)
+        secondaryActions.addView(externalButton)
+        transitRow.addView(transitButton, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        actions.addView(routeActions, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        actions.addView(savedActions, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        actions.addView(secondaryActions, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        actions.addView(transitRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         sheet.visibility = View.GONE
         return card
     }
