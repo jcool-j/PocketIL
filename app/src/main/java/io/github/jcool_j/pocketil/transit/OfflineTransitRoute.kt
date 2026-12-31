@@ -32,6 +32,12 @@ internal class OfflineTransitRoute(private val store: TransitGenerationStore, pr
     }
 
     companion object {
+        /** The pack this device built or imported itself; its digest is the pin. */
+        fun forInstalled(files: File): OfflineTransitRoute? {
+            val pin = TransitPackInstaller(files).pin() ?: return null
+            return OfflineTransitRoute(TransitGenerationStore(File(files, "transit-store")), pin)
+        }
+
         /** Local developer-only bridge. The separately provisioned pin file is
          * not read from the downloaded archive or its generation directory. */
         fun forLocalDebug(files: File, debuggable: Boolean): OfflineTransitRoute? {

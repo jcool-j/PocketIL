@@ -1,6 +1,7 @@
 package io.github.jcool_j.pocketil
 
 import android.app.AlertDialog
+import android.widget.Toast
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -68,6 +69,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import io.github.jcool_j.pocketil.transit.OfflineTransitRoute
+import io.github.jcool_j.pocketil.transit.TransitPackInstaller
 import io.github.jcool_j.pocketil.transit.TransitCoordinate
 import io.github.jcool_j.pocketil.ui.route.TransitRoutePresentation
 import java.time.Instant
@@ -143,6 +145,30 @@ class MainActivity : ComponentActivity() {
     private var returnToList: (() -> Unit)? = null
     private var offlineDataMissing = false
     private lateinit var settings: SettingsPanel
+
+    private lateinit var transitInstaller: TransitPackInstaller
+    private var transitBusy = false
+
+    private val transitImportLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            uri ?: return@registerForActivityResult
+            runTransitWork("קורא את הקובץ") { report ->
+                val input = contentResolver.openInputStream(uri) ?: throw java.io.IOException("cannot open the file")
+                input.use {
+                    transitInstaller.importPack(it, { progress -> report(progress.label, progress.percent) }, { true })
+                }
+            }
+        }
+
+    private val transitExportLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+            uri ?: return@registerForActivityResult
+            runTransitWork("שומר את הקובץ") { report ->
+                val output = contentResolver.openOutputStream(uri) ?: throw java.io.IOException("cannot open the file")
+                output.use { transitInstaller.exportPack(it) }
+                report("הקובץ נשמר", 100)
+            }
+        }
 
     private val importPackLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -365,6 +391,15 @@ class MainActivity : ComponentActivity() {
             onCheckAppUpdate = { appUpdater.check(silent = false) },
             appUpdateState = { appUpdater.state },
             onDelete = { dataManager.delete() },
+            transitStatus = {
+                val status = transitInstaller.status()
+                io.github.jcool_j.pocketil.ui.TransitPanelStatus(
+                    status.installed, status.first, status.last, status.bytes)
+            },
+            onTransitInstall = { installTransitPack() },
+            onTransitImport = { transitImportLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+            onTransitExport = { transitExportLauncher.launch("pocketil-transit.zip") },
+            onTransitDelete = { deleteTransitPack() },
             onClearSearchHistory = { searchController.clearHistory() },
             onShareCrashLog = {
                 crashReporter.shareIntent()?.let {
@@ -574,6 +609,7 @@ class MainActivity : ComponentActivity() {
             }
         })
         chips.onSelectionChanged = searchController::selectCategory
+        transitInstaller = TransitPackInstaller(filesDir)
         dataManager = DataManager(this, lifecycleScope, directory)
         dataManager.onMissingData = { missing ->
             offlineDataMissing = missing
@@ -622,8 +658,10 @@ class MainActivity : ComponentActivity() {
         // The ordinary route UI can be validated locally with a separately
         // pinned private pack. Release builds expose no unready option.
         val debuggable = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
-        OfflineTransitRoute.forLocalDebug(filesDir,debuggable)?.let { engine ->
-            placeCard.onTransitRouteTo = { place -> onTransitRouteToPlace(place,engine) }
+        OfflineTransitRoute.forInstalled(filesDir)?.let { engine ->
+            placeCard.onTransitRouteTo = { place -> onTransitRouteToPlace(place, engine) }
+        } ?: OfflineTransitRoute.forLocalDebug(filesDir, debuggable)?.let { engine ->
+            placeCard.onTransitRouteTo = { place -> onTransitRouteToPlace(place, engine) }
         }
         // Save pill on the place sheet toggles the שמורים store.
         placeCard.isSaved = { p -> savedStore.contains(p.id) }
@@ -1034,6 +1072,64 @@ class MainActivity : ComponentActivity() {
             route.instructions, canNavigate = route.steps.isNotEmpty()))
         updateChrome()
         frameRouteOnMap(route.points)
+    }
+
+    /** One optional action: walking graph, ministry feed, build and switch. */
+    private fun installTransitPack() = runTransitWork("מתחיל") { report ->
+        transitInstaller.install({ progress -> report(progress.label, progress.percent) }, { true })
+    }
+
+    private fun deleteTransitPack() {
+        if (transitBusy) return
+        AlertDialog.Builder(this)
+            .setTitle("מחיקת נתוני התחבורה")
+            .setMessage("החבילה תוסר מהמכשיר ותכנון מסלול בתחבורה ציבורית ייכבה. אפשר להוריד או לייבא אותה שוב.")
+            .setNegativeButton("ביטול", null)
+            .setPositiveButton("מחיקה") { _, _ ->
+                transitInstaller.delete()
+                applyTransitAvailability()
+                settings.refreshTransit()
+            }
+            .show()
+    }
+
+    /** Runs a pack operation off the main thread and reports its progress in Settings. */
+    private fun runTransitWork(startLabel: String, block: suspend (report: (String, Int) -> Unit) -> Unit) {
+        if (transitBusy) return
+        transitBusy = true
+        settings.setTransitProgress(true, startLabel, -1)
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    block { label, percent ->
+                        runOnUiThread { settings.setTransitProgress(true, label, percent) }
+                    }
+                }
+                withContext(Dispatchers.Main) {
+                    settings.setTransitError(null)
+                    Toast.makeText(this@MainActivity, "נתוני התחבורה מוכנים", Toast.LENGTH_SHORT).show()
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                withContext(Dispatchers.Main) {
+                    settings.setTransitError("הפעולה נכשלה: " + (error.message ?: "שגיאה לא ידועה"))
+                }
+            } finally {
+                withContext(Dispatchers.Main) {
+                    transitBusy = false
+                    settings.setTransitProgress(false, null, 0)
+                    applyTransitAvailability()
+                    settings.refreshTransit()
+                }
+            }
+        }
+    }
+
+    /** Turns the place-card transit action on only when a verified pack is installed. */
+    private fun applyTransitAvailability() {
+        val engine = OfflineTransitRoute.forInstalled(filesDir)
+        placeCard.onTransitRouteTo = engine?.let { ready -> { place: Place -> onTransitRouteToPlace(place, ready) } }
     }
 
     private fun onTransitRouteToPlace(place: Place, engine: OfflineTransitRoute) {
