@@ -2,9 +2,18 @@ name: PocketIL transit real-data device run
 
 # One optional feature, end to end, on a disposable Android 13 emulator with
 # today's real ministry feed and the real walking graph. Nothing is published
-# and no data leaves the run: only screenshots and logs are kept.
+# and no device files or raw test logs leave the runner.
 on:
   workflow_dispatch:
+    inputs:
+      tools_ref:
+        description: Reviewed helper commit or branch
+        required: true
+        default: main
+      synthetic:
+        type: boolean
+        description: Use only the synthetic GTFS fixture
+        default: false
 
 permissions:
   contents: read
@@ -38,16 +47,22 @@ jobs:
 
       - name: Build the helper tools from their public source
         env:
+          TOOLS_REF: ${{ inputs.tools_ref }}
           ANDROID_HOME: /usr/local/lib/android/sdk
           ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
         run: |
           set -euo pipefail
-          git clone --depth 1 https://github.com/jcool-j/pocketil-transit tools-src
+          git init -q tools-src
+          git -C tools-src fetch --depth 1 https://github.com/jcool-j/pocketil-transit -- "$TOOLS_REF"
+          git -C tools-src checkout -q --detach FETCH_HEAD
+          git -C tools-src rev-parse HEAD
           (cd tools-src/android && gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon)
           mvn -B -q -f tools-src/desktop/pom.xml package
           ls -l tools-src/android/app/build/outputs/apk/debug tools-src/android/app/build/outputs/apk/androidTest/debug tools-src/desktop/target/*.jar
 
       - name: Fetch today's ministry feed and the walking graph on the runner
+        env:
+          SYNTHETIC: ${{ inputs.synthetic }}
         run: |
           set -euo pipefail
           # The ministry host has answered this runner before and then refused it
@@ -57,8 +72,7 @@ jobs:
             curl --fail --silent --show-error --location --connect-timeout 20 --max-time 300 \
               --retry 2 --retry-delay 5 -o transit-feed.zip "$1"
           }
-          if fetch_feed 'https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip' \
-              || fetch_feed 'http://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip'; then
+          if [[ "$SYNTHETIC" != true ]] && fetch_feed 'https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip' && unzip -tqq transit-feed.zip >/dev/null 2>&1; then
             echo "FEED_LABEL=real" >> "$GITHUB_ENV"
             echo 'today'"'"'s ministry feed'
           else
@@ -67,7 +81,7 @@ jobs:
             # says so, rather than waiting on a third party's IP filter.
             python3 ci/android/make-fixture-feed.py transit-feed.zip
             echo "FEED_LABEL=synthetic" >> "$GITHUB_ENV"
-            echo 'the ministry host did not answer; using the invented feed'
+            echo 'synthetic fixture selected or official download unavailable'
           fi
           curl --fail --silent --show-error --location --connect-timeout 20 --max-time 600 \
             --retry 3 --retry-delay 5 \
@@ -95,15 +109,8 @@ jobs:
           emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -memory 3072 -partition-size 4096 -accel on
           # One line on purpose: the action hands this to sh -c, and a backslash
           # continuation there arrives as literal arguments.
-          script: bash ci/android/transit-real-flow.sh app/build/outputs/apk/debug/app-universal-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk tools-src/android/app/build/outputs/apk/debug/app-debug.apk tools-src/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk tools-src/desktop/target/pocketil-transit-tool.jar transit-feed.zip transit-foot.zip transit-evidence "$FEED_LABEL"
+          script: bash ci/android/transit-real-flow.sh app/build/outputs/apk/debug/app-universal-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk tools-src/android/app/build/outputs/apk/debug/app-debug.apk tools-src/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk tools-src/desktop/target/pocketil-transit-tool.jar transit-feed.zip transit-foot.zip "$FEED_LABEL"
 
-      - name: Upload screenshots and logs only
+      - name: Remove temporary inputs
         if: always()
-        run: find transit-evidence -name '*.zip' -delete || true
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: transit-real-flow-evidence-${{ env.FEED_LABEL || 'unknown' }}
-          path: transit-evidence/
-          if-no-files-found: warn
+        run: rm -f transit-feed.zip transit-foot.zip

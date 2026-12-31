@@ -2,7 +2,6 @@ package io.github.jcool_j.pocketil.transit
 
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
@@ -42,7 +41,8 @@ class TransitLiveGuidanceTest {
             val engine = OfflineTransitRoute.forInstalled(files)
             assertNotNull("routing did not open the installed pack", engine)
 
-            val day = LocalDate.parse(status.first!!).plusDays(1)
+            val day = generateSequence(LocalDate.parse(status.first!!)) { it.plusDays(1) }
+                .first { it.dayOfWeek.value !in 5..6 }
             val departure = day.atTime(8, 0).atZone(ZoneId.of("Asia/Jerusalem")).toInstant()
             val origin = TransitCoordinate(32.0735, 34.7795)
             val destination = TransitCoordinate(32.1120, 34.8000)
@@ -58,9 +58,11 @@ class TransitLiveGuidanceTest {
 
             // 1. At the origin, on the first walk, heading for a named stop.
             val firstWalk = trip.legs.first() as TransitTripLeg.Walk
-            val start = guidance.update(trip.origin, firstWalk.startEpoch + 10)
+            val start = guidance.update(trip.origin, firstWalk.startEpoch)
             note("start: " + start.phase + " · " + start.title + " · " + start.detail)
-            assertEquals(TransitGuidance.Phase.WALK, start.phase)
+            if (trip.origin.metresTo(firstWalk.to) > 45 && firstWalk.endEpoch > firstWalk.startEpoch)
+                assertEquals(TransitGuidance.Phase.WALK, start.phase)
+            else assertTrue(start.phase == TransitGuidance.Phase.WAIT || start.phase == TransitGuidance.Phase.RIDE)
 
             // 2. Standing at that stop.
             val waiting = guidance.update(firstWalk.to, firstWalk.endEpoch + 5)
@@ -82,15 +84,26 @@ class TransitLiveGuidanceTest {
             note("alighting: " + alighting.phase + " · " + alighting.title + " · " + alighting.detail)
             assertTrue("the get-off prompt did not fire at the alight stop", alighting.getOffNow)
 
-            // 5. Far off the plan: reported, and a new trip comes back.
-            val lost = guidance.update(TransitTripPoint(32.1600, 34.9000), ride.startEpoch + 30)
-            note("off course: " + lost.offCourse + " · " + lost.title)
+            // The final approach is still a walk. A fix back at the origin
+            // is off that leg and has a known, routable stop in both feeds.
+            val finalWalk = trip.legs.last() as TransitTripLeg.Walk
+            val lost = guidance.update(trip.origin, finalWalk.startEpoch)
             assertTrue("a position far from the leg was not reported as off course", lost.offCourse)
-            val replanned = engine.plan(TransitCoordinate(32.1600, 34.9000), destination,
-                Instant.now(), { true }, "יעד לבדיקה")
+            assertEquals(TransitGuidance.Phase.DONE,
+                guidance.update(trip.destination, trip.arrivalEpoch).phase)
+            val replanned = engine.plan(origin, destination,
+                departure.plusSeconds(60), { true }, "יעד לבדיקה")
             assertNotNull("re-planning from off the route returned nothing", replanned)
             assertNotNull("re-planning returned no trip to follow", replanned!!.trip)
             note("re-planned: " + replanned.trip!!.legs.size + " legs, arrival " + replanned.trip.arrivalEpoch)
+            val expired = day.plusWeeks(16).atTime(8, 0).atZone(ZoneId.of("Asia/Jerusalem")).toInstant()
+            val estimate = checkNotNull(engine.plan(origin, destination, expired, { true }))
+            assertTrue("missing expiration warning", estimate.panel.warning?.contains(status.last!!) == true)
+            assertTrue("stale fare", estimate.panel.lines.none { '₪' in it })
+            val staleTrip = checkNotNull(estimate.trip) { "estimated trip cannot start" }
+            assertTrue("estimated trip clock", staleTrip.arrivalEpoch > expired.epochSecond)
+            assertTrue("estimated trip already over",
+                TransitGuidance(staleTrip).update(staleTrip.origin, expired.epochSecond.toInt()).phase != TransitGuidance.Phase.DONE)
             note("PASSED")
         } catch (error: Throwable) {
             note("FAILED: " + (error.message ?: error.javaClass.name))

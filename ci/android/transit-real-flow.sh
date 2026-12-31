@@ -4,18 +4,17 @@
 # downloads or builds anything: the helper Android tool builds the pack on this
 # same emulator, PocketIL imports the file it wrote, plans a real route that
 # changes line, follows it with simulated movement, and the whole thing repeats
-# with a pack the computer tool built on the runner. Only screenshots and logs
+# with a pack the computer tool built on the runner. Only stage outcomes
 # leave the run: the ministry feed and every built pack stay on the disposable
 # emulator or in a scratch directory that is deleted.
 set -euo pipefail
 app_apk=${1:?app APK}; test_apk=${2:?instrumentation APK}
 tool_apk=${3:?tool APK}; tool_test_apk=${4:?tool instrumentation APK}
 desktop_jar=${5:?computer tool jar}; feed_zip=${6:?ministry feed}; foot_zip=${7:?walking graph}
-out=${8:?evidence directory}
 # "real" when the feed is today's ministry file, "synthetic" when the ministry host
 # refused this runner and the chain runs on the invented feed instead. It is said
-# out loud in the log and in the evidence, because the two prove different things.
-label=${9:-real}
+# out loud in the log, because the two prove different things.
+label=${8:?feed type}
 pkg=io.github.jcool_j.pocketil
 tool=io.github.jcool_j.pocketil.transittool
 runner=$pkg.test/androidx.test.runner.AndroidJUnitRunner
@@ -24,21 +23,16 @@ mapfile -t targets < <(adb devices | awk 'NR>1 && NF>=2 {print $1, $2}')
 [[ ${#targets[@]} == 1 && ${targets[0]} =~ ^(emulator-[0-9]+)\ device$ ]]
 export ANDROID_SERIAL=${BASH_REMATCH[1]}
 [[ $(adb shell getprop ro.kernel.qemu | tr -d '\r') == 1 ]]
-mkdir -p "$out"
 # Packs are built and used here, never kept: the scratch directory goes with the run.
 scratch=$(mktemp -d)
-exec > >(tee "$out/transit-real-flow.txt") 2>&1
+# Never copy test output, screenshots, app files or raw data to CI logs or artifacts.
+out=$scratch
+
 echo "feed: $label"
 collect() {
     rc=$?
     trap - EXIT
-    timeout 20 adb logcat -d -b crash -v brief > "$out/crash-log.txt" 2>&1 || true
-    timeout 20 adb logcat -d -s PackWork:* PackBuild:* TransitPackInstaller:* AndroidRuntime:E \
-        > "$out/transit-logcat.txt" 2>&1 || true
-    if (( rc != 0 )); then timeout 15 adb exec-out screencap -p > "$out/failure.png" || true; fi
     rm -rf "$scratch"
-    # Nothing but text and pictures may leave the run.
-    find "$out" -name '*.zip' -delete || true
     exit "$rc"
 }
 trap collect EXIT
@@ -60,11 +54,13 @@ run() {
     timeout 2700 adb shell am instrument -w -e class "$class" $extra "$runner" > "$out/$name.txt" 2>&1
     rc=$?
     set -e
-    cat "$out/$name.txt"
-    if ! grep -qE '^OK \(1 test\)' "$out/$name.txt"; then
+    echo "Checking $name"
+    if (( rc != 0 )) || ! grep -qE '^OK \(1 test\)' "$out/$name.txt"; then
+        grep -oE '(Transit[A-Za-z]+Test.kt:[0-9]+|[a-zA-Z]+(Exception|Error))' "$out/$name.txt" | head -10 || true
         echo "$class did not pass (adb exit $rc)"
         return 1
     fi
+    echo "$name passed"
 }
 
 # ---- 1. The Android tool builds the pack on this emulator ------------------
@@ -88,8 +84,8 @@ set +e
 timeout 2700 adb shell am instrument -w -e class "$tool.PackBuildTest" "$tool_runner" > "$out/tool-build.txt" 2>&1
 tool_rc=$?
 set -e
-cat "$out/tool-build.txt"
-if ! grep -qE '^OK \(1 test\)' "$out/tool-build.txt"; then
+if (( tool_rc != 0 )) || ! grep -qE '^OK \(1 test\)' "$out/tool-build.txt"; then
+    grep -oE '([A-Za-z]+.java:[0-9]+|[a-zA-Z]+(Exception|Error))' "$out/tool-build.txt" | head -10 || true
     echo "the Android tool did not build a pack on the emulator (adb exit $tool_rc)"
     exit 1
 fi
@@ -111,20 +107,10 @@ run "$pkg.transit.TransitLiveGuidanceTest" live-guidance
 # both tools and not against one of them.
 java -Djava.awt.headless=true -jar "$desktop_jar" --cli "$scratch/desktop" \
     --feed "$feed_zip" --foot "$foot_zip" \
-    > "$out/desktop-build.txt" 2>&1 || { cat "$out/desktop-build.txt"; exit 1; }
-cat "$out/desktop-build.txt"
-# The tool now writes the single file PocketIL imports itself.
-desktop_zip=$(find "$scratch/desktop" -maxdepth 3 -name 'pocketil-transit-pack.zip' | head -1)
-if [[ -z "$desktop_zip" ]]; then
-    # Older builds only produced the folder: pack it the same way, entries at the root.
-    pack_dir=$(find "$scratch/desktop" -maxdepth 3 -name timetable.sqlite -printf '%h\n' | head -1)
-    [[ -n "$pack_dir" ]]
-    desktop_zip="$scratch/pack-desktop.zip"
-    (cd "$pack_dir" && zip -qr "$desktop_zip" .)
-fi
-ls -l "$desktop_zip"
+    > "$out/desktop-build.txt" 2>&1 || { echo "Desktop CLI failed"; exit 1; }
+# Import exactly the CLI export. Repacking the folder would conceal export bugs.
+desktop_zip="$scratch/pocketil-transit-pack.zip"
+test -s "$desktop_zip"
 install_pack "$desktop_zip" desktop
-
-adb pull "/sdcard/Android/data/$pkg/files" "$out/device-files" || true
-rm -rf "$scratch"
+run "$pkg.transit.TransitLiveGuidanceTest" live-guidance-desktop
 echo "transit $label flow passed"

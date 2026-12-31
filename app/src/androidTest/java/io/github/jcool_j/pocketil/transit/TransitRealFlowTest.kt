@@ -107,7 +107,8 @@ class TransitRealFlowTest {
             note("routing: pack opened")
 
             // A weekday morning between two points in Tel Aviv, inside the pack's coverage.
-            val day = LocalDate.parse(status.first!!).plusDays(1)
+            val day = generateSequence(LocalDate.parse(status.first!!)) { it.plusDays(1) }
+                .first { it.dayOfWeek.value !in 5..6 }
             val departure = day.atTime(8, 0).atZone(ZoneId.of("Asia/Jerusalem")).toInstant()
             // About 5 km across Tel Aviv, so a real journey needs a ride and a
             // change of line rather than a short walk.

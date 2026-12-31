@@ -12,6 +12,8 @@ The two lines meet at a stop pair 80 m apart, which is what makes the route need
 a change of line, and the whole thing spans the two points the device test plans
 between, so the test's own assertions apply unchanged.
 """
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 import io
 import sys
 import zipfile
@@ -63,6 +65,10 @@ def main(path):
         for k, stop in enumerate(s for s in stops if s[0].startswith("S%s" % prefix)):
             shapes.append(("SH%s" % prefix, stop[2], stop[3], k + 1))
 
+    first = datetime.now(ZoneInfo("Asia/Jerusalem")).date()
+    def day(offset):
+        return (first + timedelta(days=offset)).strftime("%Y%m%d")
+
     files = {
         "agency.txt": csv(["agency_id", "agency_name", "agency_url", "agency_timezone"],
                           [("A1", "פיד בדיקה", "https://example.invalid", "Asia/Jerusalem")]),
@@ -75,10 +81,10 @@ def main(path):
                               stop_times),
         "calendar.txt": csv(["service_id", "monday", "tuesday", "wednesday", "thursday", "friday",
                              "saturday", "sunday", "start_date", "end_date"],
-                            [("SVC_WEEKDAY", 1, 1, 1, 1, 1, 1, 1, "20260101", "20261231")]),
+                            [("SVC_WEEKDAY", 1, 1, 1, 1, 1, 1, 1, day(0), day(24))]),
         # One day removed and one added, so the calendar_dates path is exercised too.
         "calendar_dates.txt": csv(["service_id", "date", "exception_type"],
-                                  [("SVC_WEEKDAY", "20261225", 2), ("SVC_WEEKDAY", "20261226", 1)]),
+                                  [("SVC_WEEKDAY", day(12), 2), ("SVC_WEEKDAY", day(25), 1)]),
         "shapes.txt": csv(["shape_id", "shape_pt_lat", "shape_pt_lon", "shape_pt_sequence"], shapes),
     }
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
