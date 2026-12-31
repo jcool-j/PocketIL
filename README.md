@@ -24,7 +24,7 @@ The links below always point to the latest release (`app-latest`).
 ניווט בתחבורה ציבורית בתוך האפליקציה דורש חבילת נתונים נפרדת שנבנית מקובץ הפתוח של משרד התחבורה. בונים אותה פעם אחת, בכל אחד משני הכלים שב-[pocketil-transit](https://github.com/jcool-j/pocketil-transit):
 
 - **תוכנה למחשב** (Windows, macOS, לינוקס; דורשת Java 17): [הורדה ישירה של pocketil-transit-tool.jar](https://github.com/jcool-j/pocketil-transit/releases/download/tool-latest/pocketil-transit-tool.jar) · [עמוד ההורדות](https://github.com/jcool-j/pocketil-transit/releases/tag/tool-latest). מורידה את הנתונים, בונה את החבילה ופותחת תיקייה לייבוא.
-- **אפליקציית אנדרואיד נפרדת**: בונה את החבילה על הטלפון ושומרת קובץ ZIP. הורדות בעמוד [הגרסאות של pocketil-transit](https://github.com/jcool-j/pocketil-transit/releases).
+- **אפליקציית אנדרואיד נפרדת**: בונה את החבילה על הטלפון ושומרת קובץ ZIP. [הורדה ישירה של pocketil-transit-tool.apk](https://github.com/jcool-j/pocketil-transit/releases/download/tool-latest/pocketil-transit-tool.apk).
 
 אחרי שיש קובץ: PocketIL ← הגדרות ← ניווט ותחבורה ציבורית ← ייבוא חבילת תחבורה מקובץ. אפשר גם להוריד ולעבד ישירות מתוך PocketIL באותו מסך.
 
