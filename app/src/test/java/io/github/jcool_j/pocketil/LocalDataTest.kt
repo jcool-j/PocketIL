@@ -46,6 +46,24 @@ class LocalDataTest {
         assertEquals("corrupt", local.readText())
     }
 
+    @Test fun shortcutUsesOnlySavedItemsAndIsForgottenWhenRemoved() {
+        val store = SavedStore(context)
+        val home = SavedStore.Shortcut.HOME
+        val p = place(-4, "כתובת")
+        assertThrows(IllegalArgumentException::class.java) { store.assign(home, p) }
+        store.toggle(p)
+        val before = store.backup()
+        store.assign(home, p)
+        assertEquals(p, SavedStore(context).shortcut(home))
+        assertArrayEquals(before, store.backup())
+        store.assign(home, null)
+        assertTrue(store.contains(p.id))
+        store.assign(home, p)
+        store.remove(p.id)
+        store.merge(store.readBackup(before.inputStream()))
+        assertNull(store.shortcut(home))
+    }
+
     @Test fun exportedTraceDiscardsMessagesLocationsAndPaths() {
         File(context.filesDir, "last_crash.txt").writeText("""
             --- FATAL (private-thread) ---

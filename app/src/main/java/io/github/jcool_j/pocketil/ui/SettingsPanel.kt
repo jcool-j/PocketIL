@@ -39,6 +39,7 @@ class SettingsPanel(
     private val dataUpdateText: () -> String? = { null },
     private val onCheckAppUpdate: () -> Unit = {},
     private val appUpdateState: () -> AppUpdateState = { AppUpdateState() },
+    private val onShortcut: ((io.github.jcool_j.pocketil.data.SavedStore.Shortcut) -> Unit)? = null,
     private val onBackup: (() -> Unit)? = null,
     private val onRestore: (() -> Unit)? = null,
     private val onShareCrashLog: (() -> Unit)? = null,
@@ -273,6 +274,11 @@ class SettingsPanel(
 
         if (onBackup != null && onRestore != null) {
             val saved = settingsGroup("מקומות שמורים")
+            onShortcut?.let { choose ->
+                for (slot in io.github.jcool_j.pocketil.data.SavedStore.Shortcut.values())
+                    saved.addView(settingsRow(R.drawable.ic_route_24, slot.title,
+                        "פתיחה או בחירה מהמקומות השמורים") { choose(slot) })
+            }
             saved.addView(settingsRow(R.drawable.ic_share_24, "גיבוי שמורים לקובץ",
                 "קובץ מקומי הכולל שמות וכתובות של מקומות", onTap = onBackup))
             saved.addView(settingsRow(R.drawable.ic_import_24, "שחזור שמורים מקובץ",
