@@ -50,7 +50,7 @@ internal class OfflineTransitRoute(private val store: TransitGenerationStore, pr
                         else TransitTripStop(id, label, TransitTripPoint(coordinate.lat, coordinate.lon))
                     },
                     line = { ride -> source.routeLabel(ride.trip) ?: "לא ידוע" },
-                )
+                )?.copy(warning = panel.warning)
             }
             return Result(panel,map,trip)
         }

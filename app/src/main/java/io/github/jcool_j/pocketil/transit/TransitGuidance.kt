@@ -57,6 +57,7 @@ internal data class TransitTripPlan(
     val destinationName: String,
     val arrivalEpoch: Int,
     val legs: List<TransitTripLeg>,
+    val warning: String? = null,
 ) {
     companion object {
         fun from(
@@ -136,6 +137,11 @@ internal class TransitGuidance(val plan: TransitTripPlan) {
     private val offCourseMetres = 2500.0
 
     fun update(position: TransitTripPoint, epoch: Int): State {
+        val state = step(position, epoch)
+        return plan.warning?.let { state.copy(detail = state.detail + "\n" + it) } ?: state
+    }
+
+    private fun step(position: TransitTripPoint, epoch: Int): State {
         val index = plan.legs.indexOfFirst { epoch < it.endEpoch }.let { if (it < 0) plan.legs.lastIndex else it }
         val leg = plan.legs[index]
         val remaining = (plan.arrivalEpoch - epoch).coerceAtLeast(0)
@@ -200,4 +206,23 @@ internal class TransitGuidance(val plan: TransitTripPlan) {
     }
 
     private fun Double.round(): Int = Math.round(this).toInt()
+}
+
+/** One instance per actively followed trip. A new route keeps the cooldown
+ * but starts a fresh set of ride instructions. All calls are on the UI thread. */
+internal class TransitGuidanceEvents {
+    private var lastAttempt: Long? = null
+    private val prompted = mutableSetOf<Int>()
+
+    fun shouldVibrate(state: TransitGuidance.State): Boolean =
+        state.getOffNow && !state.offCourse && prompted.add(state.legIndex)
+
+    fun routeChanged() = prompted.clear()
+
+    fun beginReplan(offCourse: Boolean, busy: Boolean, elapsedMs: Long): Boolean {
+        if (!offCourse || busy) return false
+        if (lastAttempt?.let { elapsedMs - it < 90_000L } == true) return false
+        lastAttempt = elapsedMs
+        return true
+    }
 }

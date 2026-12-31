@@ -70,12 +70,14 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import io.github.jcool_j.pocketil.transit.OfflineTransitRoute
 import io.github.jcool_j.pocketil.transit.TransitGuidance
+import io.github.jcool_j.pocketil.transit.TransitGuidanceEvents
+import io.github.jcool_j.pocketil.transit.TransitGuidanceService
 import io.github.jcool_j.pocketil.transit.TransitPackInstaller
 import io.github.jcool_j.pocketil.transit.TransitTripPlan
 import io.github.jcool_j.pocketil.transit.TransitTripPoint
 import io.github.jcool_j.pocketil.transit.TransitCoordinate
 import io.github.jcool_j.pocketil.ui.route.TransitRoutePresentation
-import java.time.Instant
+import java.time.Clock
 import org.maplibre.android.MapLibre
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapView
@@ -675,10 +677,11 @@ class MainActivity : ComponentActivity() {
         // The ordinary route UI can be validated locally with a separately
         // pinned private pack. Release builds expose no unready option.
         val debuggable = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
-        OfflineTransitRoute.forInstalled(filesDir)?.let { engine ->
-            placeCard.onTransitRouteTo = { place -> onTransitRouteToPlace(place, engine) }
-        } ?: OfflineTransitRoute.forLocalDebug(filesDir, debuggable)?.let { engine ->
-            placeCard.onTransitRouteTo = { place -> onTransitRouteToPlace(place, engine) }
+        applyTransitAvailability()
+        if (placeCard.onTransitRouteTo == null) {
+            OfflineTransitRoute.forLocalDebug(filesDir, debuggable)?.let { engine ->
+                placeCard.onTransitRouteTo = { place -> onTransitRouteToPlace(place, engine) }
+            }
         }
         // Save pill on the place sheet toggles the שמורים store.
         placeCard.isSaved = { p -> savedStore.contains(p.id) }
@@ -710,6 +713,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 4711 && transitGuidanceActive) {
+            if (grantResults.firstOrNull() != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                Toast.makeText(this, "ללא הרשאת התראות שלבי הניווט יוצגו רק באפליקציה", Toast.LENGTH_LONG).show()
+            else TransitGuidanceService.refresh()
+        }
         if (requestCode == LocationController.REQUEST_CODE) locationController.onRequestPermissionsResult(grantResults)
     }
 
@@ -829,7 +837,7 @@ class MainActivity : ComponentActivity() {
         val saved = screenState.top == ScreenState.Layer.SAVED
         val panel = saved || screenState.top == ScreenState.Layer.SETTINGS
         searchBar.setEditing(searchBox.hasFocus() || screenState.top == ScreenState.Layer.RESULTS)
-        val routing = navActive() || routePanel.isShowing
+        val routing = navActive() || transitGuidanceActive || routePanel.isShowing
         topChrome.visibility = if (panel || routing) View.GONE else View.VISIBLE
         val modal = layersSheet.isShowing || moreSheet.isShowing
         mapController.placeSelectionEnabled = !routing
@@ -1184,6 +1192,8 @@ class MainActivity : ComponentActivity() {
 
     private fun onTransitRouteToPlace(place: Place, engine: OfflineTransitRoute) {
         transitJob?.cancel()
+        if (transitGuidance != null) stopTransitGuidance()
+        transitEngine = engine
         val requestId = ++routeRequestId
         transitRouteShowing = true
         routeDestination = null
@@ -1202,7 +1212,7 @@ class MainActivity : ComponentActivity() {
                 withContext(Dispatchers.IO) {
                     val context = coroutineContext
                     engine.plan(TransitCoordinate(from.latitude,from.longitude),TransitCoordinate(place.lat,place.lon),
-                        Instant.now(),context::ensureActive,destinationName = place.name)
+                        transitClock.instant(),context::ensureActive,destinationName = place.name)
                 }
             } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
                 throw cancelled
@@ -1237,14 +1247,10 @@ class MainActivity : ComponentActivity() {
      * can start a re-plan the user never asked for. */
     private var transitGuidanceActive = false
 
-    /** One re-plan at a time, and at most one every so often. */
-    private var transitRerouteBusy = false
-
-    /** The buzz fires when the prompt appears, not on every fix that still shows it. */
-    private var transitGetOffPrompted = false
+    private var transitRerouteJob: Job? = null
+    private var transitEvents = TransitGuidanceEvents()
     private var transitDestination: TransitCoordinate? = null
     private var transitDestinationName = ""
-    private var transitRerouteAt = 0L
     private lateinit var transitCard: io.github.jcool_j.pocketil.ui.route.TransitGuidanceCard
 
     private fun navActive() = ::guidanceView.isInitialized && guidanceView.isShowing
@@ -1297,16 +1303,26 @@ class MainActivity : ComponentActivity() {
 
     private fun startTransitGuidance() {
         val guidance = transitGuidance ?: return
+        if (transitGuidanceActive) return
         transitGuidanceActive = true
+        transitEvents = TransitGuidanceEvents()
         updateChrome()
         locationController.setGuidanceRate(true)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val state = guidance.update(transitPoint(), transitNow())
-        transitCard.show(state)
-        // The trip keeps being followed with the screen off, so it needs the
-        // foreground service and its notification from the first step.
+        // Start while visible. Subsequent fixes update the running service
+        // without trying to launch a new foreground service in the background.
+        if (!TransitGuidanceService.start(this, state)) {
+            Toast.makeText(this, "ניווט ברקע לא זמין. יש להשאיר את האפליקציה פתוחה.", Toast.LENGTH_LONG).show()
+        }
+        renderTransitStep(state)
         askForNotificationPermission()
-        io.github.jcool_j.pocketil.transit.TransitGuidanceService.update(this, state.title, state.detail)
+    }
+
+    private fun renderTransitStep(state: TransitGuidance.State) {
+        transitCard.show(state)
+        TransitGuidanceService.update(state)
+        if (transitEvents.shouldVibrate(state)) buzzForGetOff()
     }
 
     /** Android 13 and later ask before an app may post a notification. */
@@ -1333,10 +1349,15 @@ class MainActivity : ComponentActivity() {
     private fun stopTransitGuidance() {
         transitGuidance = null
         transitGuidanceActive = false
-        transitRerouteAt = 0L
-        transitGetOffPrompted = false
-        io.github.jcool_j.pocketil.transit.TransitGuidanceService.stop(this)
+        transitRerouteJob?.cancel()
+        transitRerouteJob = null
+        transitPlan = null
+        transitDestination = null
+        TransitGuidanceService.stop(this)
         transitCard.hide()
+        if (transitRouteShowing) clearRoute()
+        transitRouteShowing = false
+        updateChrome()
         if (!navActive()) {
             locationController.setGuidanceRate(false)
             window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -1349,56 +1370,38 @@ class MainActivity : ComponentActivity() {
         else TransitTripPoint(fix.latitude, fix.longitude)
     }
 
-    private fun transitNow(): Int = (System.currentTimeMillis() / 1000).toInt()
+    internal var transitClock: Clock = Clock.systemUTC()
+    private fun transitNow(): Int = transitClock.instant().epochSecond.toInt()
 
-    private companion object {
-        /** Long enough that a rider gets a new plan within a minute or two of
-         * leaving the route, short enough that it never becomes a loop. */
-        const val TRANSIT_REROUTE_INTERVAL_MS = 90_000L
-    }
-
-    /** Off the plan: ask the same engine for a new trip from where the user is. */
     private fun updateTransitGuidance(loc: android.location.Location) {
         if (!transitGuidanceActive) return
         val guidance = transitGuidance ?: return
         val destination = transitDestination ?: return
         val state = guidance.update(TransitTripPoint(loc.latitude, loc.longitude), transitNow())
-        transitCard.show(state)
-        io.github.jcool_j.pocketil.transit.TransitGuidanceService.update(this, state.title, state.detail)
-        if (state.getOffNow && !transitGetOffPrompted) {
-            transitGetOffPrompted = true
-            buzzForGetOff()
-        } else if (!state.getOffNow) {
-            transitGetOffPrompted = false
-        }
-        if (!state.offCourse || transitRerouteBusy) return
-        val now = System.currentTimeMillis()
-        // A re-plan re-verifies the pack and reopens the walking graph, so it is not
-        // something to do on every fix: one at a time, and not again for a while.
-        if (now - transitRerouteAt < TRANSIT_REROUTE_INTERVAL_MS) return
-        transitRerouteBusy = true
-        transitRerouteAt = now
-        lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                try {
-                    transitEngine?.plan(TransitCoordinate(loc.latitude, loc.longitude), destination,
-                        Instant.now(), { true }, transitDestinationName)
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    null
+        renderTransitStep(state)
+        if (!transitEvents.beginReplan(state.offCourse, transitRerouteJob?.isActive == true,
+                android.os.SystemClock.elapsedRealtime())) return
+        val engine = transitEngine ?: return
+        val name = transitDestinationName
+        transitRerouteJob = lifecycleScope.launch {
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    engine.plan(TransitCoordinate(loc.latitude, loc.longitude), destination,
+                        transitClock.instant(), coroutineContext::ensureActive, name)
                 }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
             }
-            transitRerouteBusy = false
-            transitRerouteAt = System.currentTimeMillis()
+            if (!transitGuidanceActive || transitGuidance !== guidance) return@launch
             val trip = result?.trip ?: return@launch
             transitPlan = trip
-            transitGuidance = TransitGuidance(trip)
-            result.map?.let { mapController.showTransitRoute(it) }
-            routePanel.showTransit(transitDestinationName, result.panel, result.map.legend(),
-                onStart = { startTransitGuidance() })
-            transitCard.show(TransitGuidance(trip).update(
-                TransitTripPoint(loc.latitude, loc.longitude), transitNow()))
+            val next = TransitGuidance(trip)
+            transitGuidance = next
+            transitEvents.routeChanged()
+            mapController.showTransitRoute(result.map)
+            renderTransitStep(next.update(transitPoint(), transitNow()))
         }
     }
 
@@ -1580,6 +1583,7 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    transitGuidanceActive -> stopTransitGuidance()
                     guidanceView.isShowing -> stopNavigation()
                     routePanel.isShowing -> routePanel.back()
                     layersSheet.isShowing -> layersSheet.dismiss()
@@ -1640,6 +1644,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() { super.onStop(); mapView.onStop() }
     override fun onDestroy() {
+        if (transitGuidanceActive) TransitGuidanceService.stop(this)
+        if (::locationController.isInitialized) locationController.stop()
         if (::appUpdater.isInitialized) appUpdater.close()
         super.onDestroy()
         directory.close()

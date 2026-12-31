@@ -90,4 +90,34 @@ class TransitGuidanceTest {
         assertEquals(TransitGuidance.Phase.WALK, guidance.update(last.point, epoch + 1450).phase)
         assertEquals(TransitGuidance.Phase.DONE, guidance.update(destination, epoch + 1560).phase)
     }
+
+    @Test fun distanceCooldownAndSubsequentReroutesUseTheSameTripClock() {
+        val guidance = TransitGuidance(plan())
+        val near = guidance.update(origin.copy(lat = origin.lat - 0.022), 30)
+        val far = guidance.update(origin.copy(lat = origin.lat - 0.023), 30)
+        assertFalse(near.offCourse)
+        assertTrue(far.offCourse)
+        val events = TransitGuidanceEvents()
+        assertFalse(events.beginReplan(near.offCourse, false, 0))
+        assertTrue(events.beginReplan(far.offCourse, false, 1))
+        events.routeChanged()
+        assertFalse(events.beginReplan(true, false, 90_000))
+        assertFalse(events.beginReplan(true, true, 90_001))
+        assertTrue(events.beginReplan(true, false, 90_001))
+        assertTrue(events.beginReplan(true, false, 180_001))
+    }
+
+    @Test fun eachAlightingBuzzesOnceEvenWithJitterAndAnEstimatedTrip() {
+        val events = TransitGuidanceEvents()
+        val guidance = TransitGuidance(plan().copy(warning = "נתונים ישנים"))
+        val state = guidance.update(alight.point, 780)
+        assertTrue(state.detail.contains("נתונים ישנים"))
+        assertTrue(state.detail.contains("לכיוון"))
+        assertTrue(events.shouldVibrate(state))
+        assertFalse(events.shouldVibrate(state.copy(getOffNow = false)))
+        assertFalse(events.shouldVibrate(state))
+        assertTrue(events.shouldVibrate(state.copy(legIndex = 3)))
+        events.routeChanged()
+        assertTrue(events.shouldVibrate(state))
+    }
 }

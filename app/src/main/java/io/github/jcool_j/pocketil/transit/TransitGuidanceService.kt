@@ -25,10 +25,25 @@ class TransitGuidanceService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val title = intent?.getStringExtra(EXTRA_TITLE) ?: "ניווט בתחבורה ציבורית"
-        val detail = intent?.getStringExtra(EXTRA_DETAIL).orEmpty()
-        startForeground(NOTIFICATION_ID, notification(title, detail))
-        return START_STICKY
+        val step = latest
+        if (step == null) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        try {
+            startForeground(NOTIFICATION_ID, notification(step.first, step.second))
+            running = this
+        } catch (_: SecurityException) {
+            // Location access may have been revoked since the Start tap.
+            stopSelf(startId)
+        }
+        // No saved session to resume after process death.
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        if (running === this) running = null
+        super.onDestroy()
     }
 
     private fun notification(title: String, detail: String): Notification {
@@ -45,9 +60,12 @@ class TransitGuidanceService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             Notification.Builder(this, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(this)
+        if (Build.VERSION.SDK_INT >= 31) builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
         return builder
             .setContentTitle(title)
             .setContentText(detail)
+            .setStyle(Notification.BigTextStyle().bigText(detail))
+            .setCategory(Notification.CATEGORY_NAVIGATION)
             .setSmallIcon(android.R.drawable.ic_menu_directions)
             .setContentIntent(open)
             .setOngoing(true)
@@ -58,26 +76,40 @@ class TransitGuidanceService : Service() {
     companion object {
         private const val CHANNEL = "transit-guidance"
         private const val NOTIFICATION_ID = 42
-        const val EXTRA_TITLE = "title"
-        const val EXTRA_DETAIL = "detail"
+        // The activity and service share the main thread and process.
+        private var latest: Pair<String, String>? = null
+        private var running: TransitGuidanceService? = null
 
-        /** Starts or updates the notification; safe to call on every step. */
-        fun update(context: Context, title: String, detail: String) {
-            val intent = Intent(context, TransitGuidanceService::class.java)
-                .putExtra(EXTRA_TITLE, title)
-                .putExtra(EXTRA_DETAIL, detail)
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startForegroundService(intent)
-                } else {
-                    context.startService(intent)
-                }
-            } catch (_: Exception) {
-                // A background start can be refused; the in-app card still works.
+        internal fun start(context: Context, state: TransitGuidance.State): Boolean {
+            latest = state.title to state.detail
+            return try {
+                context.startForegroundService(Intent(context, TransitGuidanceService::class.java)) != null
+            } catch (_: IllegalStateException) {
+                false
+            } catch (_: SecurityException) {
+                false
+            }
+        }
+
+        internal fun update(state: TransitGuidance.State) {
+            val step = state.title to state.detail
+            if (latest == step) return
+            latest = step
+            refresh()
+        }
+
+        internal fun refresh() {
+            val service = running ?: return
+            val step = latest ?: return
+            val manager = service.getSystemService(NotificationManager::class.java)
+            if (manager.areNotificationsEnabled()) {
+                manager.notify(NOTIFICATION_ID, service.notification(step.first, step.second))
             }
         }
 
         fun stop(context: Context) {
+            latest = null
+            running = null
             context.stopService(Intent(context, TransitGuidanceService::class.java))
         }
     }
