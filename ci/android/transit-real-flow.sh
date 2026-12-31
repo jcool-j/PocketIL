@@ -12,6 +12,10 @@ app_apk=${1:?app APK}; test_apk=${2:?instrumentation APK}
 tool_apk=${3:?tool APK}; tool_test_apk=${4:?tool instrumentation APK}
 desktop_jar=${5:?computer tool jar}; feed_zip=${6:?ministry feed}; foot_zip=${7:?walking graph}
 out=${8:?evidence directory}
+# "real" when the feed is today's ministry file, "synthetic" when the ministry host
+# refused this runner and the chain runs on the invented feed instead. It is said
+# out loud in the log and in the evidence, because the two prove different things.
+label=${9:-real}
 pkg=io.github.jcool_j.pocketil
 tool=io.github.jcool_j.pocketil.transittool
 runner=$pkg.test/androidx.test.runner.AndroidJUnitRunner
@@ -24,6 +28,7 @@ mkdir -p "$out"
 # Packs are built and used here, never kept: the scratch directory goes with the run.
 scratch=$(mktemp -d)
 exec > >(tee "$out/transit-real-flow.txt") 2>&1
+echo "feed: $label"
 collect() {
     rc=$?
     trap - EXIT
@@ -101,6 +106,7 @@ run "$pkg.transit.TransitLiveGuidanceTest" live-guidance
 # Same real data, different producer, so the app's import path is proved against
 # both tools and not against one of them.
 java -Djava.awt.headless=true -jar "$desktop_jar" --cli "$scratch/desktop" \
+    --feed "$feed_zip" --foot "$foot_zip" \
     > "$out/desktop-build.txt" 2>&1 || { cat "$out/desktop-build.txt"; exit 1; }
 cat "$out/desktop-build.txt"
 # The tool now writes the single file PocketIL imports itself.
@@ -117,4 +123,4 @@ install_pack "$desktop_zip" desktop
 
 adb pull "/sdcard/Android/data/$pkg/files" "$out/device-files" || true
 rm -rf "$scratch"
-echo 'transit real-data flow passed'
+echo "transit $label flow passed"
