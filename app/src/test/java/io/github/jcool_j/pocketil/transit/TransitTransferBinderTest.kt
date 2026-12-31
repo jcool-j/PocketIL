@@ -61,4 +61,40 @@ class TransitTransferBinderTest {
         check.close()
         assertEquals(90L, seconds)
     }
+
+    /** The chain that matters: the links the binder writes are the ones the
+     * reader hands the router, and they are what lets a trip change stops. */
+    @Test fun theWrittenLinksLetAJourneyChangeStopsMidTrip() {
+        // Stops 0, 1 and 2 are a short walk apart; stop 3 is across town.
+        val file = timetable(listOf(32.0735 to 34.7795, 32.0739 to 34.7799,
+            32.0743 to 34.7803, 32.0915 to 34.7795))
+        TransitTransferBinder.bind(file, { _, _ -> 40 })
+
+        val links = Array(4) { mutableListOf<TransitWalkEdge>() }
+        val db = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY)
+        db.rawQuery("SELECT src,dst,seconds FROM transfers ORDER BY src,dst", null).use { cursor ->
+            while (cursor.moveToNext()) {
+                links[cursor.getLong(0).toInt()].add(
+                    TransitWalkEdge(cursor.getLong(1).toInt(), cursor.getLong(2).toInt()))
+            }
+        }
+        db.close()
+
+        fun trip(id: Int, times: IntArray) = TransitTrip(id, id + 100, times, times,
+            BooleanArray(times.size) { true }, BooleanArray(times.size) { true })
+        val first = TransitPattern(intArrayOf(0, 1), listOf(trip(1, intArrayOf(100, 200))))
+        val second = TransitPattern(intArrayOf(2, 3), listOf(trip(2, intArrayOf(260, 350))))
+        val router = TransitRouter(4, listOf(first, second), Array<List<TransitWalkEdge>>(4) { links[it] })
+        val route = router.route(90, 1000, listOf(TransitAccess(0, 0)), listOf(TransitAccess(3, 0)))
+        assertTrue("no journey across two lines", route != null)
+        assertTrue("the journey does not walk between the two stops",
+            TransitLeg.Transfer(1, 2, 40) in route!!.legs)
+        assertEquals(2, route.legs.filterIsInstance<TransitLeg.Ride>().size)
+        assertEquals(350, route.arrival)
+
+        // Without the links the same two lines cannot be joined at all.
+        val alone = TransitRouter(4, listOf(first, second), Array(4) { emptyList() })
+        assertTrue("the journey must not exist without the transfer links",
+            alone.route(90, 1000, listOf(TransitAccess(0, 0)), listOf(TransitAccess(3, 0))) == null)
+    }
 }
