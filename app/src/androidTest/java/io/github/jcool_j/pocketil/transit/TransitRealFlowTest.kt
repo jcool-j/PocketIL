@@ -5,8 +5,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
-import java.time.LocalDate
-import java.time.ZoneId
 import java.util.zip.ZipFile
 
 /**
@@ -106,16 +104,8 @@ class TransitRealFlowTest {
             assertTrue("routing did not open the installed pack", engine != null)
             note("routing: pack opened")
 
-            // A weekday morning between two points in Tel Aviv, inside the pack's coverage.
-            val day = generateSequence(LocalDate.parse(status.first!!)) { it.plusDays(1) }
-                .first { it.dayOfWeek.value !in 5..6 }
-            val departure = day.atTime(8, 0).atZone(ZoneId.of("Asia/Jerusalem")).toInstant()
-            // About 5 km across Tel Aviv, so a real journey needs a ride and a
-            // change of line rather than a short walk.
-            val planned = engine!!.plan(TransitCoordinate(32.0735, 34.7795),
-                TransitCoordinate(32.1120, 34.8000), departure, { true })
-            assertTrue("no route result at all", planned != null)
-            note("route: " + planned!!.panel.header)
+            val planned = engine!!.transferJourney(status).result
+            note("route: " + planned.panel.header)
             assertTrue("the route header is empty", planned.panel.header.isNotBlank())
             note("route: " + planned.panel.lines.size + " lines, warning=" + planned.panel.warning)
             planned.panel.lines.forEach { note("  | " + it.replace('\n', ' ')) }

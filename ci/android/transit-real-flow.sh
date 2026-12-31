@@ -109,7 +109,7 @@ java -Djava.awt.headless=true -jar "$desktop_jar" --cli "$scratch/desktop" \
     --feed "$feed_zip" --foot "$foot_zip" \
     > "$out/desktop-build.txt" 2>&1 || { echo "Desktop CLI failed"; exit 1; }
 # Import exactly the CLI export. Repacking the folder would conceal export bugs.
-desktop_zip="$scratch/pocketil-transit-pack.zip"
+desktop_zip="$scratch/desktop/pocketil-transit-pack.zip"
 test -s "$desktop_zip"
 install_pack "$desktop_zip" desktop
 run "$pkg.transit.TransitLiveGuidanceTest" live-guidance-desktop

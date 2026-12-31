@@ -2,7 +2,6 @@ package io.github.jcool_j.pocketil.transit
 
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
-import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -41,14 +40,8 @@ class TransitLiveGuidanceTest {
             val engine = OfflineTransitRoute.forInstalled(files)
             assertNotNull("routing did not open the installed pack", engine)
 
-            val day = generateSequence(LocalDate.parse(status.first!!)) { it.plusDays(1) }
-                .first { it.dayOfWeek.value !in 5..6 }
-            val departure = day.atTime(8, 0).atZone(ZoneId.of("Asia/Jerusalem")).toInstant()
-            val origin = TransitCoordinate(32.0735, 34.7795)
-            val destination = TransitCoordinate(32.1120, 34.8000)
-            val result = engine!!.plan(origin, destination, departure, { true }, "יעד לבדיקה")
-            assertNotNull("no route to follow", result)
-            val trip = result!!.trip
+            val (origin, destination, departure, result) = engine!!.transferJourney(status)
+            val trip = result.trip
             assertNotNull("the route came back without a trip to follow", trip)
             val ride = trip!!.legs.filterIsInstance<TransitTripLeg.Ride>().firstOrNull()
             assertNotNull("the trip has no ride", ride)
@@ -84,6 +77,15 @@ class TransitLiveGuidanceTest {
             note("alighting: " + alighting.phase + " · " + alighting.title + " · " + alighting.detail)
             assertTrue("the get-off prompt did not fire at the alight stop", alighting.getOffNow)
 
+            for (next in trip.legs.filterIsInstance<TransitTripLeg.Ride>().drop(1)) {
+                val atBoard = guidance.update(next.from, next.startEpoch)
+                assertEquals(TransitGuidance.Phase.RIDE, atBoard.phase)
+                assertTrue("missing line or direction after changing vehicles",
+                    next.line in atBoard.title + atBoard.detail && "לכיוון" in atBoard.detail)
+                assertTrue("missed alight after transfer",
+                    guidance.update(next.to, next.endEpoch - 1).getOffNow)
+            }
+
             // The final approach is still a walk. A fix back at the origin
             // is off that leg and has a known, routable stop in both feeds.
             val finalWalk = trip.legs.last() as TransitTripLeg.Walk
@@ -96,7 +98,7 @@ class TransitLiveGuidanceTest {
             assertNotNull("re-planning from off the route returned nothing", replanned)
             assertNotNull("re-planning returned no trip to follow", replanned!!.trip)
             note("re-planned: " + replanned.trip!!.legs.size + " legs, arrival " + replanned.trip.arrivalEpoch)
-            val expired = day.plusWeeks(16).atTime(8, 0).atZone(ZoneId.of("Asia/Jerusalem")).toInstant()
+            val expired = departure.atZone(ZoneId.of("Asia/Jerusalem")).plusWeeks(16).toInstant()
             val estimate = checkNotNull(engine.plan(origin, destination, expired, { true }))
             assertTrue("missing expiration warning", estimate.panel.warning?.contains(status.last!!) == true)
             assertTrue("stale fare", estimate.panel.lines.none { '₪' in it })
