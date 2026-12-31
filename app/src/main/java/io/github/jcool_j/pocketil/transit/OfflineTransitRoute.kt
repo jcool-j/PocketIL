@@ -26,7 +26,9 @@ internal class OfflineTransitRoute(private val store: TransitGenerationStore, pr
                 planner.mapGeometry(found,origin,destination,geometry)
             }
             checkActive()
-            val panel = TransitRoutePresentation.from(found,{ source.stopLabel(it) ?: "תחנה לא מזוהה" }) {
+            val panel = TransitRoutePresentation.from(found,
+                { source.stopLabel(it) ?: "תחנה לא מזוהה" },
+                { source.routeLabel(it) }) {
                 source.pricesFor(it,pack.fares)
             }
             val trip = (found as? TransitPlanResult.Found)?.let { settled ->
@@ -42,7 +44,7 @@ internal class OfflineTransitRoute(private val store: TransitGenerationStore, pr
                         if (label == null || coordinate == null) null
                         else TransitTripStop(id, label, TransitTripPoint(coordinate.lat, coordinate.lon))
                     },
-                    line = { ride -> source.routeLabel(ride.trip) ?: "קו" },
+                    line = { ride -> source.routeLabel(ride.trip) ?: "לא ידוע" },
                 )
             }
             return Result(panel,map,trip)
