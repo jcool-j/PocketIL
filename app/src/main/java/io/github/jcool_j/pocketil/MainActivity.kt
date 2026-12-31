@@ -456,6 +456,7 @@ class MainActivity : ComponentActivity() {
                 io.github.jcool_j.pocketil.ui.TransitPanelStatus(
                     status.installed, status.first, status.last, status.bytes, transitInstaller.canRollback())
             },
+            onDepartures = ::showDepartures,
             onTransitHistory = ::showTransitHistory,
             onTransitImport = { transitImportLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
             onTransitExport = { transitExportLauncher.launch("pocketil-transit.zip") },
@@ -1168,6 +1169,42 @@ class MainActivity : ComponentActivity() {
         val status = transitInstaller.status()
         if (!status.installed) {
             throw java.io.IOException("הקובץ יובא אבל האפליקציה לא מזהה אותו כמותקן")
+        }
+    }
+
+    private var departureJob: Job? = null
+
+    private fun showDepartures() {
+        if (departureJob?.isActive == true || transitBusy) return
+        val fix = locationController.deviceLocation
+        if (!transitInstaller.status().installed || fix == null) {
+            Toast.makeText(this, "נדרשים חבילת תחבורה מותקנת ומיקום עדכני", Toast.LENGTH_LONG).show()
+            return
+        }
+        val progress = AlertDialog.Builder(this).setMessage("מחפש יציאות לפי לוח הזמנים במכשיר…")
+            .setNegativeButton("ביטול") { _, _ -> departureJob?.cancel() }
+            .setOnCancelListener { departureJob?.cancel() }.show()
+        departureJob = lifecycleScope.launch {
+            val stations = try {
+                withContext(Dispatchers.IO) {
+                    io.github.jcool_j.pocketil.transit.TransitDepartures.nearby(filesDir,
+                        TransitCoordinate(fix.latitude, fix.longitude), transitClock.instant(), coroutineContext::ensureActive)
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                Toast.makeText(this@MainActivity, "לא ניתן לקרוא את לוח הזמנים לתאריך זה", Toast.LENGTH_LONG).show()
+                return@launch
+            } finally { progress.dismiss() }
+            if (isFinishing || isDestroyed || !settings.isOpen) return@launch
+            val list = AlertDialog.Builder(this@MainActivity).setTitle("תחנות קרובות").setNegativeButton("סגירה", null)
+            if (stations.isEmpty()) list.setMessage("לא נמצאו תחנות בטווח קילומטר")
+            else list.setItems(stations.map { it.label }.toTypedArray()) { _, index ->
+                val stop = stations[index]
+                AlertDialog.Builder(this@MainActivity).setTitle(stop.label).setMessage(stop.details)
+                    .setPositiveButton("סגירה", null).show()
+            }
+            list.show()
         }
     }
 

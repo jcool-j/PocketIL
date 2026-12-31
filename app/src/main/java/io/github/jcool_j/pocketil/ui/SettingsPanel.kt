@@ -46,6 +46,7 @@ class SettingsPanel(
     private val hasCrashLog: () -> Boolean = { false },
     private val diagnosticsText: () -> String = { "" },
     private val transitStatus: () -> TransitPanelStatus = { TransitPanelStatus(false, null, null, 0) },
+    private val onDepartures: (() -> Unit)? = null,
     private val onTransitHistory: (() -> Unit)? = null,
     private val onTransitImport: () -> Unit = {},
     private val onTransitExport: () -> Unit = {},
@@ -445,6 +446,10 @@ class SettingsPanel(
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         val trips = settingsGroup("נסיעות")
+        onDepartures?.let { departures ->
+            trips.addView(settingsRow(R.drawable.ic_route_24, "יציאות מתחנות קרובות",
+                "לוח זמנים שמור ל־90 הדקות הקרובות", onTap = { if (!transitBusy) departures() }))
+        }
         onTransitHistory?.let { history ->
             trips.addView(settingsRow(R.drawable.ic_history_24, "נסיעות אחרונות",
                 "תכנון מחדש מהמיקום הנוכחי · שמירה רק לפי בחירה", onTap = history))
