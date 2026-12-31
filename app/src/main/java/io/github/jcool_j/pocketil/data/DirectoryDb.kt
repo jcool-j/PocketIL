@@ -67,6 +67,7 @@ class DirectoryDb internal constructor(
     val hasFts5: Boolean get() = fts5Available
     val hasRtree: Boolean get() = rtreeAvailable
 
+    @Synchronized
     fun open() {
         if (db == null && dbFile.exists()) {
             try {
@@ -110,6 +111,7 @@ class DirectoryDb internal constructor(
 
     /** Human-readable diagnostic snapshot for the settings diagnostics row:
      * SQLite build, search-index availability, row counts, a live test query. */
+    @Synchronized
     fun diagnostics(): String {
         val sb = StringBuilder()
         val d = db
@@ -132,10 +134,12 @@ class DirectoryDb internal constructor(
         return sb.toString()
     }
 
+    @Synchronized
     fun close() { db?.close(); db = null }
 
     /** FTS5 prefix search: best text matches (bm25 pool of 1000), ranked by
      * name-match quality and then by distance from (lat, lon). */
+    @Synchronized
     fun search(query: String, lat: Double, lon: Double, limit: Int = 30): List<Place> {
         val d = db ?: return emptyList()
         val out = mutableListOf<Place>()
@@ -182,6 +186,7 @@ class DirectoryDb internal constructor(
     }
 
     /** Uses address fields only, never names or phone numbers as coordinates. */
+    @Synchronized
     internal fun addresses(raw: String, lat: Double, lon: Double): List<AddressCandidate> {
         val d = db ?: return emptyList()
         val parsed = AddressSearch.parse(raw) ?: return emptyList()
@@ -225,6 +230,7 @@ class DirectoryDb internal constructor(
 
     /** Filter at the data layer before ranking or capping. R-Tree gives a
      * coarse box; map rotation/tilt is enforced by the footprint test. */
+    @Synchronized
     internal fun searchVisible(area: VisibleMapArea, lat: Double, lon: Double, text: String?,
                                categories: Set<String>, limit: Int, checkActive: () -> Unit = {}): List<Place> {
         val d = db ?: return emptyList()
@@ -280,6 +286,7 @@ class DirectoryDb internal constructor(
     /** Places within radiusMeters of (lat, lon), nearest first, via the R-Tree index.
      * Starts from a small box and grows: once a box yields `limit` in-range places it
      * provably holds the true nearest `limit`, so dense areas stay fast and correct. */
+    @Synchronized
     fun nearby(lat: Double, lon: Double, radiusMeters: Double = 2000.0, limit: Int = 50): List<Place> {
         if (db == null) return emptyList()
         var radius = minOf(radiusMeters, 400.0)
@@ -334,6 +341,7 @@ class DirectoryDb internal constructor(
     /** Nearest places whose stored category id is one of [categories], for the
      * main-screen category chips (report stage 3). Same growing-box strategy
      * as [nearby]: dense city centers stay fast. */
+    @Synchronized
     fun nearbyCategories(categories: Set<String>, lat: Double, lon: Double,
                          radiusMeters: Double = 8000.0, limit: Int = 30): List<Place> {
         if (db == null || categories.isEmpty()) return emptyList()

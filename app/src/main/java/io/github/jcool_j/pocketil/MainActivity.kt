@@ -627,6 +627,12 @@ class MainActivity : ComponentActivity() {
         chips.onSelectionChanged = searchController::selectCategory
         transitInstaller = TransitPackInstaller(filesDir)
         dataManager = DataManager(this, lifecycleScope, directory)
+        dataManager.withClosedRouting = { change ->
+            synchronized(routingManager) {
+                routingManager.close()
+                change()
+            }
+        }
         dataManager.onMissingData = { missing ->
             offlineDataMissing = missing
             updateChrome()
