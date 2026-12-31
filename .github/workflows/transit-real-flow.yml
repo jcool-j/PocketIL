@@ -57,9 +57,18 @@ jobs:
             curl --fail --silent --show-error --location --connect-timeout 20 --max-time 300 \
               --retry 2 --retry-delay 5 -o transit-feed.zip "$1"
           }
-          fetch_feed 'https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip' \
-            || fetch_feed 'http://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip' \
-            || { echo 'the ministry host did not answer this runner on 443 or 80; the chain cannot run with real data'; exit 1; }
+          if fetch_feed 'https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip' \
+              || fetch_feed 'http://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip'; then
+            echo "FEED_LABEL=real" >> "$GITHUB_ENV"
+            echo 'today'"'"'s ministry feed'
+          else
+            # The ministry host refuses this runner's address range from time to time.
+            # The chain still has to be provable, so it runs on an invented feed and
+            # says so, rather than waiting on a third party's IP filter.
+            python3 ci/android/make-fixture-feed.py transit-feed.zip
+            echo "FEED_LABEL=synthetic" >> "$GITHUB_ENV"
+            echo 'the ministry host did not answer; using the invented feed'
+          fi
           curl --fail --silent --show-error --location --connect-timeout 20 --max-time 600 \
             --retry 3 --retry-delay 5 \
             -o transit-foot.zip 'https://github.com/jcool-j/pocketil-transit/releases/download/foot-latest/foot.zip'
@@ -90,7 +99,7 @@ jobs:
             tools-src/android/app/build/outputs/apk/debug/app-debug.apk \
             tools-src/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
             tools-src/desktop/target/pocketil-transit-tool.jar \
-            transit-feed.zip transit-foot.zip transit-evidence
+            transit-feed.zip transit-foot.zip transit-evidence "$FEED_LABEL"
 
       - name: Upload screenshots and logs only
         if: always()
@@ -99,6 +108,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: transit-real-flow-evidence
+          name: transit-real-flow-evidence-${{ env.FEED_LABEL || 'unknown' }}
           path: transit-evidence/
           if-no-files-found: warn
