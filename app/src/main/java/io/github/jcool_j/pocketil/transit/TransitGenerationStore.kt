@@ -19,12 +19,21 @@ internal class TransitGenerationStore(private val root: File) {
     // records too. Neither digest is taken from a generation directory.
     private companion object { val pointerLock = Any() }
 
-    fun storage() = TransitFiles.reading { TransitFiles.inspect(root, selected()) }
+    // A first-ever import can die before there is a pointer. Permit cleanup
+    // of incomplete staging only, never of unreferenced published packages.
+    private fun firstImportInterrupted() = isPlainDirectory(root) &&
+        root.listFiles()?.none { it.name.startsWith("active") || it.name.startsWith("gen-") } == true
+
+    fun storage() = TransitFiles.reading {
+        val keep = selected()
+        if (keep.isEmpty() && !firstImportInterrupted()) TransitFiles.Usage()
+        else TransitFiles.inspect(root, keep)
+    }
 
     fun cleanup() = TransitFiles.changing {
         val keep = selected()
         // Do not destroy alternatives if the selection or retained files broke.
-        if (keep.isEmpty()) throw java.io.IOException("אין חבילה פעילה תקינה")
+        if (keep.isEmpty() && !firstImportInterrupted()) throw java.io.IOException("אין חבילה פעילה תקינה")
         keep.forEach { TransitPackManifest.verify(generation(it), it) }
         TransitFiles.inspect(root, keep, removeOld = true)
         Unit
@@ -103,11 +112,31 @@ internal class TransitGenerationStore(private val root: File) {
         }
         require(staging.name.startsWith("stage-")) { "unexpected staging name: ${staging.name}" }
         verify(staging)
+        require(!Files.isSymbolicLink(target.toPath())) { "Invalid generation location" }
         if (target.exists()) {
+            require(isPlainDirectory(target))
             // Importing a pack this device already has is not an error: the same
             // file can be imported twice. Keep the verified copy that is already in
             // place, drop the duplicate the import just unpacked, and select it.
-            verify(target)
+            try {
+                verify(target)
+            } catch (_: IllegalArgumentException) {
+                // Only a verified replacement with the same manifest can repair
+                // a damaged generation. Preserve damaged bytes until the user
+                // requests cleanup. Cancellation and I/O failures propagate.
+                val damaged = File(root, "damaged-" + java.util.UUID.randomUUID())
+                Files.move(target.toPath(), damaged.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+                try {
+                    Files.move(staging.toPath(), target.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+                } catch (failure: Exception) {
+                    try {
+                        Files.move(damaged.toPath(), target.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+                    } catch (restore: Exception) { failure.addSuppressed(restore) }
+                    throw failure
+                }
+                select(token, target)
+                return target
+            }
             staging.deleteRecursively()
             select(token, target)
             return target

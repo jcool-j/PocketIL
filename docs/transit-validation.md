@@ -28,7 +28,7 @@ To exercise the real map migration locally, set `POCKETIL_MAP_FIXTURE` to a priv
 
 Keep a full transit ZIP for first install and recovery. For a schedule refresh use **עדכון לוחות זמנים בלבד** on Android or the desktop CLI with `--base` pointing to the full ZIP. A compact update requires the active graph to match the manifest. A mismatch leaves the installed package in place. The installer shares unchanged graph files using hard links where available and copies them otherwise. A PocketIL export always includes the graph. The manifest protects integrity. Check the source independently before importing.
 
-The storage panel shows map, directory, car routing, active transit, rollback, older generations and free space. Shared bytes are counted once when the filesystem exposes file identities. Cleanup is explicit, checks both retained versions and refuses a conflicting operation. Removing all transit data is a separate action. Neither operation changes saved places.
+The storage panel shows map, directory, car routing, active transit, rollback, older generations and free space. Shared bytes are counted once when the filesystem exposes file identities. Cleanup is explicit, checks both retained versions and refuses a conflicting operation. Reimporting a valid full ZIP can repair a corrupt copy of the same generation. Its damaged files and abandoned import directories remain until explicit cleanup. A first interrupted import permits cleanup of its temporary directory even before a package is installed. Removing all transit data is a separate action. Neither operation changes saved places.
 
 ### Local information
 

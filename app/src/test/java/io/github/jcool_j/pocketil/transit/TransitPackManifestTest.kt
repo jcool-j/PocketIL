@@ -185,6 +185,46 @@ class TransitPackManifestTest {
         assertEquals(current, store.rollbackPack(checkNotNull(store.previousDigest())))
     }
 
+    @Test fun cleanupOfInterruptedFirstImportTouchesOnlyInstallerStaging() {
+        val root = tmp.newFolder("transit-store")
+        val stage = File(root, "stage-1801000000000").apply { mkdir() }
+        File(stage, "partial").writeText("unfinished")
+        val untouched = File(root, "stage-unknown").apply { mkdir() }
+        val installer = TransitPackInstaller(tmp.root)
+        assertEquals(1, installer.storage().count)
+        TransitFiles.reading {
+            assertThrows(java.io.IOException::class.java) { installer.cleanup() }
+        }
+        assertTrue(stage.exists())
+        installer.cleanup()
+        assertFalse(stage.exists())
+        assertTrue(untouched.exists())
+    }
+
+    @Test fun samePackageRepairsDamageWithoutLosingRollbackOrDeletingDamagedBytes() {
+        val root = tmp.newFolder("transit-store")
+        val store = TransitGenerationStore(root)
+        val (a, prior) = pack(root, "old", "A")
+        store.installPack(prior, a)
+        val (b, active) = pack(root, "new", "B")
+        val selected = store.installPack(active, b)
+        File(selected, "geometry.bin").writeText("broken")
+        val (invalid, _) = pack(root, "wrong", "C")
+        assertThrows(IllegalArgumentException::class.java) { store.installPack(active, invalid) }
+        assertEquals("broken", File(selected, "geometry.bin").readText())
+        val (repair, _) = pack(root, "repair", "B")
+        store.installPack(active, repair)
+        assertNotNull(store.verifiedActivePack(active))
+        assertEquals(prior, store.previousDigest())
+        val broken = root.listFiles()!!.single { it.name.startsWith("damaged-") }
+        assertEquals("broken", File(broken, "geometry.bin").readText())
+        assertEquals(1, store.storage().count)
+        store.cleanup()
+        assertFalse(broken.exists())
+        store.rollbackPack(prior)
+        assertNotNull(store.verifiedActivePack(prior))
+    }
+
     @Test fun lowSpaceAndUnreadableSelectionDoNotDiscardPreviousFiles() {
         val root = tmp.newFolder("transit-store")
         val store = TransitGenerationStore(root)
