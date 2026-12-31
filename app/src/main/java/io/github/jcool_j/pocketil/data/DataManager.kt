@@ -61,15 +61,27 @@ class DataManager(
         scope.launch {
             val release = DataDownloader.latestRelease()
             val installed = installedDataVersion()
+            val pending = release?.let {
+                withContext(Dispatchers.IO) {
+                    try { DataComponents.pending(activity.filesDir, it) } catch (_: java.io.IOException) { null }
+                }
+            }
             val msg = when {
                 release == null -> "בדיקת העדכון נכשלה - בדקו חיבור לאינטרנט"
+                pending != null && pending.isNotEmpty() -> {
+                    val parts = pending.joinToString(", ") {
+                        when (it) {
+                            PackSwapper.DB -> "עסקים וכתובות"
+                            PackSwapper.MAP -> "מפה"
+                            else -> "ניווט"
+                        }
+                    }
+                    "יש עדכון נתונים: ${release.tag} ($parts). הקבצים ייבדקו לפני ההורדה."
+                }
+                pending != null -> "כל רכיבי הנתונים מעודכנים (${release.tag})"
                 installed == null -> "גרסת הנתונים הזמינה: ${release.tag} (הגרסה המותקנת לא ידועה)"
                 release.tag == installed -> "הנתונים מעודכנים ($installed)"
-                else -> {
-                    val mb = (release.sizes["israel_data_pack.zip"] ?: 0L) / 1048576
-                    val sizeText = if (mb > 0) " - הורדה של כ-$mb מ\"ב" else ""
-                    "יש עדכון נתונים: ${release.tag} (מותקן: $installed)$sizeText"
-                }
+                else -> "יש עדכון נתונים: ${release.tag} (מותקן: $installed). הקבצים ייבדקו לפני ההורדה."
             }
             activity.runOnUiThread { onResult(msg) }
         }
@@ -94,8 +106,8 @@ class DataManager(
 
     private fun commit(staging: File, tag: String?): Boolean {
         if (!validateDirectoryDb(File(staging, PackSwapper.DB)) ||
-            !validatePmtiles(File(staging, PackSwapper.MAP)) ||
-            !File(staging, PackSwapper.ROUTING + "/properties").isFile) return false
+            !DataComponents.validMap(File(staging, PackSwapper.MAP)) ||
+            !DataComponents.validCarGraph(File(staging, PackSwapper.ROUTING))) return false
         return withClosedRouting {
             directory.close()
             PackSwapper.install(activity.filesDir, staging, tag)
@@ -234,16 +246,4 @@ class DataManager(
         io.github.jcool_j.pocketil.CrashReporter.logNonFatal("DataManager.validateDb", e)
         false
     }
-
-    /** PMTiles v3 archives start with the magic "PMTiles" followed by version byte 3. */
-    private fun validatePmtiles(f: File): Boolean = try {
-        if (!f.exists() || f.length() < 127) {
-            false
-        } else {
-            f.inputStream().use { s ->
-                val head = ByteArray(8)
-                s.read(head) == 8 && String(head, 0, 7) == "PMTiles" && head[7] == 3.toByte()
-            }
-        }
-    } catch (_: Exception) { false }
 }
