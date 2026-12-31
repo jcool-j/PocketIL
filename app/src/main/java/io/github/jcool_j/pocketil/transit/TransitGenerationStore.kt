@@ -3,6 +3,7 @@ package io.github.jcool_j.pocketil.transit
 import android.util.AtomicFile
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.file.Files
 
 /** App-private store only. All operations are serialized by the caller's
  * single repository instance; no component outside it may change the root.
@@ -10,6 +11,11 @@ import java.io.FileOutputStream
  * deliberately external until a caller tracks active-reader lifetimes. */
 internal class TransitGenerationStore(private val root: File) {
     private val active = AtomicFile(File(root, "active"))
+
+    /** A real directory, not a link to one. Android's filesDir sits behind a
+     * symlinked ancestor, so only the entry itself may be checked. */
+    private fun isPlainDirectory(directory: File): Boolean =
+        directory.isDirectory && !Files.isSymbolicLink(directory.toPath())
 
     @Synchronized
     fun activeDirectory(): File? {
@@ -24,7 +30,7 @@ internal class TransitGenerationStore(private val root: File) {
             return null
         }
         if (!validToken(token)) return null
-        return generation(token).takeIf { it.isDirectory && it.canonicalFile == it.absoluteFile }
+        return generation(token).takeIf { isPlainDirectory(it) }
     }
 
     /** No local manifest is trusted to choose its own generation digest. */
@@ -37,7 +43,7 @@ internal class TransitGenerationStore(private val root: File) {
     @Synchronized
     fun rollbackPack(expectedDigest: String, checkActive: () -> Unit = {}): File {
         val target = generation(expectedDigest)
-        check(target.canonicalFile == target.absoluteFile) { "Invalid rollback generation location" }
+        check(!Files.isSymbolicLink(target.toPath())) { "Invalid rollback generation location: $target" }
         TransitPackManifest.verify(target, expectedDigest, checkActive)
         select(expectedDigest, target)
         return target
@@ -69,8 +75,11 @@ internal class TransitGenerationStore(private val root: File) {
         require(staging.canonicalFile.parentFile == root.canonicalFile) {
             "staging $staging is not inside the transit store $root"
         }
-        require(staging.canonicalFile == staging.absoluteFile) {
-            "staging path is not canonical: absolute=$staging canonical=${staging.canonicalFile}"
+        // Android hands out filesDir as /data/user/0/<pkg> while its canonical
+        // path is /data/data/<pkg>, so canonical and absolute differ for every
+        // legitimate staging directory. What must never happen is a link.
+        require(!Files.isSymbolicLink(staging.toPath())) {
+            "staging path is a symbolic link: $staging -> ${staging.canonicalPath}"
         }
         require(staging.name.startsWith("stage-")) { "unexpected staging name: ${staging.name}" }
         require(!target.exists()) { "a generation for this digest already exists: $target" }
