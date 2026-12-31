@@ -25,8 +25,11 @@ internal class TransitPattern(val stops: IntArray, val trips: List<TransitTrip>)
 internal data class TransitWalkEdge(val to: Int, val seconds: Int)
 internal data class TransitAccess(val stop: Int, val seconds: Int)
 internal sealed interface TransitLeg {
+    /** [towards] is the last stop of this trip's pattern: the direction a rider
+     * reads on the front of the vehicle, and what the panel shows as "לכיוון". */
     data class Ride(val trip: Int, val shape: Int, val fromIndex: Int, val toIndex: Int,
-                    val from: Int, val to: Int, val departure: Int, val arrival: Int) : TransitLeg
+                    val from: Int, val to: Int, val departure: Int, val arrival: Int,
+                    val towards: Int = -1) : TransitLeg
     data class Transfer(val from: Int, val to: Int, val seconds: Int) : TransitLeg
     data class Access(val stop: Int, val seconds: Int) : TransitLeg
     data class Egress(val stop: Int, val seconds: Int) : TransitLeg
@@ -91,7 +94,7 @@ internal class TransitRouter(
                         if (before != null && t.canAlight[i] && t.arrivals[i] < endExclusive) {
                             improve(arrivals, stop, t.arrivals[i], {
                                 TransitLeg.Ride(t.id, t.shapeId, boardIndex, i, p.stops[boardIndex], stop,
-                                    t.departures[boardIndex], t.arrivals[i])
+                                    t.departures[boardIndex], t.arrivals[i], p.stops[p.stops.size - 1])
                             }, before)
                         }
                         val at = ready[stop]
