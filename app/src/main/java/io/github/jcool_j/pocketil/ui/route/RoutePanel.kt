@@ -153,7 +153,8 @@ class RoutePanel(private val context: Context, private val fonts: Fonts) {
     }
 
     /** Keep warnings before leg details in the same scroll and reading order. */
-    internal fun showTransit(name: String, render: TransitRoutePresentation, legend: String? = null) {
+    internal fun showTransit(name: String, render: TransitRoutePresentation, legend: String? = null,
+                             onStart: (() -> Unit)? = null) {
         buildView()
         destination.text = "יעד: \u2068$name\u2069"
         title.text = render.header
@@ -169,6 +170,12 @@ class RoutePanel(private val context: Context, private val fonts: Fonts) {
         }
         legend?.let { content.addView(label(it, 13f, context.palette.textSecondary), topMargin(8)) }
         render.lines.forEach { content.addView(label(it, 15f), topMargin(8)) }
+        onStart?.let { start ->
+            content.addView(button("התחלת ניווט", true, R.drawable.ic_navigation_24) {
+                dismiss()
+                start()
+            }, topMargin(12))
+        }
         scroll.scrollTo(0, 0)
         root.visibility = View.VISIBLE
     }
