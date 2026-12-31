@@ -46,6 +46,7 @@ class SettingsPanel(
     private val hasCrashLog: () -> Boolean = { false },
     private val diagnosticsText: () -> String = { "" },
     private val transitStatus: () -> TransitPanelStatus = { TransitPanelStatus(false, null, null, 0) },
+    private val onTransitHistory: (() -> Unit)? = null,
     private val onTransitImport: () -> Unit = {},
     private val onTransitExport: () -> Unit = {},
     private val onTransitRollback: () -> Unit = {},
@@ -443,6 +444,11 @@ class SettingsPanel(
             setPadding(context.dp(16), 0, context.dp(16), context.dp(4))
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
+        val trips = settingsGroup("נסיעות")
+        onTransitHistory?.let { history ->
+            trips.addView(settingsRow(R.drawable.ic_history_24, "נסיעות אחרונות",
+                "תכנון מחדש מהמיקום הנוכחי · שמירה רק לפי בחירה", onTap = history))
+        }
         val actions = settingsGroup("ייבוא מקובץ")
         actions.addView(settingsRow(R.drawable.ic_import_24, "ייבוא חבילת תחבורה מקובץ",
             "קובץ ה-ZIP שכלי המחשב או כלי האנדרואיד יצרו", titleColor = context.palette.accent) {
