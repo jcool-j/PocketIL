@@ -204,7 +204,14 @@ internal class CompactTransitDaySource(
                     require(it.step() && it.getText(0) == manifest.first.toString() && it.getText(1) == manifest.last.toString() && !it.step())
                 }
                 val result = Array(stops) { mutableListOf<TransitWalkEdge>() }
+                // A pack built before the transfer links existed has no table.
+                // It still opens, and simply cannot change stops mid-trip.
+                val linked = db.prepare(
+                    "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='transfers'").use {
+                    it.step(); it.getLong(0) > 0L
+                }
                 var count = 0
+                if (!linked) return@use Array<List<TransitWalkEdge>>(stops) { result[it] }
                 db.prepare("SELECT src,dst,seconds FROM transfers ORDER BY src,dst").use {
                     while (it.step()) {
                         val a = it.getLong(0); val b = it.getLong(1); val time = it.getLong(2)
