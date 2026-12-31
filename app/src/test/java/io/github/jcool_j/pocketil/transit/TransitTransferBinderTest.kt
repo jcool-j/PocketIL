@@ -97,4 +97,33 @@ class TransitTransferBinderTest {
         assertTrue("the journey must not exist without the transfer links",
             alone.route(90, 1000, listOf(TransitAccess(0, 0)), listOf(TransitAccess(3, 0))) == null)
     }
+
+    /** A build interrupted after the table was created but before it was filled. */
+    @Test fun anEmptyTableIsFilled() {
+        val file = timetable(listOf(32.0735 to 34.7795, 32.0739 to 34.7799))
+        val db = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE)
+        db.execSQL("CREATE TABLE transfers(src INTEGER,dst INTEGER,seconds INTEGER,PRIMARY KEY(src,dst)) WITHOUT ROWID")
+        db.close()
+        assertFalse("an empty table is not a finished one", TransitTransferBinder.hasLinks(file))
+        assertEquals(2, TransitTransferBinder.bind(file, { _, _ -> 30 }))
+        assertTrue(TransitTransferBinder.hasLinks(file))
+    }
+
+    /** A table with rows that cannot be used is replaced, not trusted. */
+    @Test fun anUnusableTableIsReplaced() {
+        val file = timetable(listOf(32.0735 to 34.7795, 32.0739 to 34.7799))
+        val db = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE)
+        db.execSQL("CREATE TABLE transfers(src INTEGER,dst INTEGER,seconds INTEGER,PRIMARY KEY(src,dst)) WITHOUT ROWID")
+        db.execSQL("INSERT INTO transfers VALUES(0,0,9000)")
+        db.close()
+        assertFalse("a row linking a stop to itself is not usable", TransitTransferBinder.hasLinks(file))
+        assertEquals(2, TransitTransferBinder.bind(file, { _, _ -> 30 }))
+        val check = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY)
+        val rows = ArrayList<String>()
+        check.rawQuery("SELECT src,dst,seconds FROM transfers ORDER BY src,dst", null).use { c ->
+            while (c.moveToNext()) rows.add("${c.getLong(0)}>${c.getLong(1)}:${c.getLong(2)}")
+        }
+        check.close()
+        assertEquals(listOf("0>1:30", "1>0:30"), rows)
+    }
 }
