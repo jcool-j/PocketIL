@@ -36,6 +36,21 @@ class PackSwapperTest {
         assertEquals("routing-$tag", File(dir, "${PackSwapper.ROUTING}/properties").readText())
     }
 
+    @Test fun damagedRecordNeverDiscardsLiveOrSavedFiles() {
+        fakePack(filesDir, "live")
+        val backup = File(filesDir, PackSwapper.BACKUP).apply { mkdir() }
+        fakePack(backup, "saved")
+        val marker = File(filesDir, PackSwapper.MARKER)
+        for (invalid in listOf("invalid", "originals:unknown", "originals:", "originals:${PackSwapper.DB}",
+                "originals:${PackSwapper.DB},${PackSwapper.DB}", "x".repeat(1025))) {
+            marker.writeText(invalid)
+            assertFalse(PackSwapper.recover(filesDir))
+            assertPack(filesDir, "live")
+            assertPack(backup, "saved")
+            assertTrue(marker.exists())
+        }
+    }
+
     @Test fun `clean swap replaces old pack and cleans up`() {
         fakePack(filesDir, "old")
         fakePack(staging, "new")
