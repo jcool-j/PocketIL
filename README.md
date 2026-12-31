@@ -27,9 +27,9 @@ The links below always point to the latest release (`app-latest`).
 
 ## תחבורה ציבורית (אופציונלי) | Optional public transit
 
-**בתהליך בדיקה.** גרסת PocketIL הציבורית 0.8.0 אינה כוללת את הניווט הזה. ההורדות הקיימות של הכלים ישנות. לבדיקת הענף יש לבנות את הכלים [מקוד המקור המתאים](https://github.com/jcool-j/pocketil-transit/tree/feature/transit-guidance-validation).
+**גרסת בדיקה בלבד. ההורדות הישנות אינן מתאימות לענף הזה.** גרסת PocketIL הציבורית 0.8.0 אינה כוללת את הניווט הזה. לבדיקת הענף יש לבנות את הכלים [מקוד המקור המתאים](https://github.com/jcool-j/pocketil-transit/tree/feature/transit-guidance-validation).
 
-| כלי | קישור להורדה לאחר אישור העדכון |
+| כלי | קישורים לגרסאות ישנות עד לאישור עדכון |
 | --- | --- |
 | אנדרואיד | [אפליקציה נפרדת להכנת החבילה](https://github.com/jcool-j/pocketil-transit/releases/download/tool-latest/pocketil-transit-tool.apk) |
 | Windows, macOS, Linux עם Java 17 ומעלה | [קובץ JAR למחשב](https://github.com/jcool-j/pocketil-transit/releases/download/tool-latest/pocketil-transit-tool.jar) |
@@ -38,6 +38,14 @@ The links below always point to the latest release (`app-latest`).
 2. ב־PocketIL בוחרים **הגדרות ← ניווט ותחבורה ציבורית ← ייבוא חבילת תחבורה מקובץ**. לאחר החלפה אפשר לחזור לחבילה הקודמת.
 3. פותחים כרטיס עסק או כתובת, בוחרים **תחבורה ציבורית** ואז **התחלת ניווט**. נדרשת הרשאת מיקום. להצגת ההוראות ברקע יש לאפשר התראות.
 4. אחרי שפג תוקף הנתונים, השעות משוערות והתעריף אינו מאומת. יש לבדוק את הנסיעה מול המפעיל. במעברים בין תחנות ייתכנו מכשולים שאינם נכללים בחישוב.
+
+### עדכונים, אחסון ופרטיות בענף הבדיקה
+
+- שומרים עותק של החבילה המלאה. כשהגרף אינו משתנה, אפשר להכין בכלי העזר עדכון לוחות זמנים בלבד ולייבא את `pocketil-transit-schedule.zip` באותו מסך. אם הגרף אינו מתאים, יש לייבא חבילה מלאה.
+- בוחרים **ניהול שטח אחסון** כדי לראות את הנפח של כל רכיב. **ניקוי גרסאות ישנות** דורש אישור ומשאיר את החבילה הפעילה ואת הקודמת לשחזור. **מחיקת נתוני התחבורה** מסירה את כולן.
+- **יציאות מתחנות קרובות** מציגה את לוח הזמנים השמור ל־90 הדקות הקרובות. אין מידע בזמן אמת. שמירת **נסיעות אחרונות** כבויה כברירת מחדל. לאחר הפעלה נשמרים במכשיר עד עשרה יעדים והקווים אליהם. כיבוי מוחק את הרשימה.
+- בהגדרות **מקומות שמורים** אפשר להגדיר בית ועבודה, לגבות לקובץ מקומי ולשחזר אחרי אישור. הגיבוי כולל כתובות ופרטי קשר ואינו מוצפן. שמרו אותו בתיקייה פרטית. שחזור מוסיף רק מקומות חסרים.
+- בעדכון נתוני האופליין נבדקים בנפרד המפה, מאגר העסקים ונתוני הניווט ברכב. רכיבים תואמים נשארים במכשיר. בהתקנה ישנה ייתכן שתידרש הורדה חד־פעמית נוספת של נתוני הניווט.
 
 The helpers fetch the Ministry feed and OpenStreetMap walking graph locally. PocketIL only imports the resulting ZIP. The optional package does not replace the map, directory or driving files. Import only a package you built or trust. Checksums detect corruption and do not authenticate a sender. Do not redistribute Ministry data or derived packs. See the [candidate notes and device checks](docs/transit-validation.md).
 
