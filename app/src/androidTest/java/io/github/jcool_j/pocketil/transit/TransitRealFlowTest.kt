@@ -109,14 +109,18 @@ class TransitRealFlowTest {
         val planned = engine!!.transferJourney(status).result
         assertTrue("the route header is empty", planned.panel.header.isNotBlank())
         assertTrue("the route has no lines", planned.panel.lines.isNotEmpty())
-        assertTrue("the route has no ride at all, only walking: " + planned.panel.header,
+        assertTrue("the route has no ride at all, only walking",
             planned.map.rides.isNotEmpty())
-        assertTrue("the route does not change line mid-trip, so the transfer links were not used: "
-                + planned.panel.header, planned.map.rides.size >= 2)
+        assertTrue("the route does not change line mid-trip, so the transfer links were not used", planned.map.rides.size >= 2)
         val trip = planned.trip
         assertTrue("the route came back without a trip", trip != null)
         val rides = trip!!.legs.filterIsInstance<TransitTripLeg.Ride>()
         assertTrue("the trip has " + rides.size + " rides", rides.size >= 2)
+        val first = rides.first()
+        val stations = TransitDepartures.nearby(files, TransitCoordinate(first.from.lat, first.from.lon),
+            java.time.Instant.ofEpochSecond(first.startEpoch.toLong() - 60), {})
+        assertTrue("the offline departure board has no line or direction at boarding",
+            stations.any { " · קו " in it.details && " · לכיוון " in it.details })
         val rideRows = planned.panel.lines.filter { it.contains("←") }
         assertTrue("one panel row per ride", rideRows.size == rides.size)
         for ((index, ride) in rides.withIndex()) {
