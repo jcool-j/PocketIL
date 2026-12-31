@@ -37,6 +37,9 @@ internal sealed interface TransitTripLeg {
         val alight: TransitTripStop,
         override val startEpoch: Int,
         override val endEpoch: Int,
+        /** Where this line is heading, from the trip's last stop; null when the
+         * pack cannot say. */
+        val towards: String? = null,
     ) : TransitTripLeg {
         override val from: TransitTripPoint get() = board.point
         override val to: TransitTripPoint get() = alight.point
@@ -87,7 +90,8 @@ internal data class TransitTripPlan(
                     is TransitLeg.Ride -> {
                         val board = stop(leg.from) ?: return null
                         val alight = stop(leg.to) ?: return null
-                        legs.add(TransitTripLeg.Ride(line(leg), board, alight, leg.departure, leg.arrival))
+                        val towards = if (leg.towards >= 0) stop(leg.towards)?.name else null
+                        legs.add(TransitTripLeg.Ride(line(leg), board, alight, leg.departure, leg.arrival, towards))
                         at = leg.arrival
                         here = alight.point
                     }
@@ -157,14 +161,15 @@ internal class TransitGuidance(val plan: TransitTripPlan) {
                 val riding = epoch >= leg.startEpoch
                 when {
                     !riding -> State(Phase.WAIT, "המתנה לקו ${leg.line}",
-                        "יוצא מתחנת ${leg.board.name} בעוד " +
+                        "לכיוון ${leg.towards ?: leg.alight.name} · יוצא מתחנת ${leg.board.name} בעוד " +
                             (((leg.startEpoch - epoch).coerceAtLeast(0) + 59) / 60) + " דקות",
                         index, false, offCourse, remaining)
                     distance <= getOffMetres || epoch >= leg.endEpoch - 60 ->
                         State(Phase.RIDE, "לרדת בתחנה ${leg.alight.name}",
                             "התחנה שלך · $minutes דקות", index, true, offCourse, remaining)
                     else -> State(Phase.RIDE, "נסיעה בקו ${leg.line}",
-                        "רד בתחנת ${leg.alight.name} · עוד $minutes דקות", index, false, offCourse, remaining)
+                        "לכיוון ${leg.towards ?: leg.alight.name} · רד בתחנת ${leg.alight.name} · עוד $minutes דקות",
+                        index, false, offCourse, remaining)
                 }
             }
         }
