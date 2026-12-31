@@ -33,12 +33,16 @@ internal object TransitFiles {
 
     private val name = Regex("gen-[a-f0-9]{64}")
 
+    private val staging = Regex("stage-[0-9]{13}")
+    private val damaged = Regex("damaged-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}")
+
     fun inspect(root: File, selected: List<String>, removeOld: Boolean = false): Usage {
-        if (selected.isEmpty() || !Files.isDirectory(root.toPath(), NOFOLLOW_LINKS)) return Usage()
+        if (!Files.isDirectory(root.toPath(), NOFOLLOW_LINKS)) return Usage()
         val retained = selected.map { File(root, "gen-$it") }
         if (retained.any { !Files.isDirectory(it.toPath(), NOFOLLOW_LINKS) }) return Usage()
         val old = root.listFiles().orEmpty().filter {
-            it !in retained && name.matches(it.name) && Files.isDirectory(it.toPath(), NOFOLLOW_LINKS)
+            val unused = retained.isNotEmpty() && it !in retained && (name.matches(it.name) || damaged.matches(it.name))
+            (unused || staging.matches(it.name)) && Files.isDirectory(it.toPath(), NOFOLLOW_LINKS)
         }
         if (removeOld) {
             old.forEach(::remove)
@@ -52,7 +56,7 @@ internal object TransitFiles {
             val key = attrs.fileKey()
             return if (attrs.isRegularFile && (key == null || seen.add(key))) attrs.size() else 0L
         }
-        return Usage(bytes(retained.first()), retained.getOrNull(1)?.let(::bytes) ?: 0L,
+        return Usage(retained.firstOrNull()?.let(::bytes) ?: 0L, retained.getOrNull(1)?.let(::bytes) ?: 0L,
             old.sumOf(::bytes), old.size)
     }
 }

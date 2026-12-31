@@ -1287,13 +1287,13 @@ class MainActivity : ComponentActivity() {
             val details = listOf("מפה · ${size(offline.mapBytes)}", "מאגר עסקים · ${size(offline.directoryBytes)}",
                 "ניווט ברכב · ${size(routingBytes)}", "תחבורה ציבורית · ${size(usage.current)}",
                 "גרסה קודמת לשחזור · ${size(usage.rollback)}",
-                "גרסאות ישנות (${usage.count}) · ${size(usage.old)}",
+                "גרסאות ישנות וקבצים זמניים (${usage.count}) · ${size(usage.old)}",
                 "מקום פנוי · ${size(filesDir.usableSpace)}").joinToString("\n")
             val dialog = AlertDialog.Builder(this@MainActivity).setTitle("שטח אחסון במכשיר")
                 .setMessage(details).setNegativeButton("סגירה", null)
             if (usage.count > 0) dialog.setPositiveButton("ניקוי גרסאות ישנות") { _, _ ->
                 AlertDialog.Builder(this@MainActivity).setTitle("מחיקת גרסאות ישנות?")
-                    .setMessage("החבילה הפעילה והגרסה הקודמת לשחזור יישמרו. מקומות שמורים לא יימחקו.")
+                    .setMessage("יוסרו גרסאות ישנות, עותקים פגומים שהוחלפו וקובצי ייבוא שלא הושלם. החבילה הפעילה, הגרסה הקודמת ומקומות שמורים יישמרו.")
                     .setNegativeButton("ביטול", null).setPositiveButton("מחיקה") { _, _ ->
                         runTransitWork("בודק ומנקה גרסאות ישנות") { transitInstaller.cleanup() }
                     }.show()
