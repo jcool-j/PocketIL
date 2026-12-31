@@ -23,10 +23,11 @@ class SettingsTransitPageTest {
     @Test fun transitRowOpensTheTransitPage() {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val context = controller.get()
-            var installs = 0
+            var imports = 0
             val panel = SettingsPanel(context, Fonts(context.assets), ScreenState(), { OfflineFiles() },
-                {}, {}, {}, onTransitInstall = { installs++ },
-                transitStatus = { TransitPanelStatus(false, null, null, 0) })
+                {}, {}, {},
+                transitStatus = { TransitPanelStatus(false, null, null, 0) },
+                onTransitImport = { imports++ })
             val view = panel.buildView()
             context.setContentView(view)
             panel.open()
@@ -37,13 +38,15 @@ class SettingsTransitPageTest {
 
             val texts = children(view).filterIsInstance<TextView>().map { it.text.toString() }
             assertTrue("transit page did not open: $texts", texts.any { it == "מצב נתוני התחבורה" })
-            assertTrue("download action missing: $texts",
-                texts.any { it.contains("הורדה") || it.contains("הורדת") })
-            val download = children(view).filterIsInstance<TextView>()
-                .first { it.text.toString() == "הורדה ועיבוד של נתוני התחבורה" }
-            generateSequence(download as View) { it.parent as? View }
+            assertTrue("the page still offers a download: $texts",
+                texts.none { it.contains("הורדה ועיבוד") })
+            assertTrue("import action missing: $texts",
+                texts.any { it == "ייבוא חבילת תחבורה מקובץ" })
+            val import = children(view).filterIsInstance<TextView>()
+                .first { it.text.toString() == "ייבוא חבילת תחבורה מקובץ" }
+            generateSequence(import as View) { it.parent as? View }
                 .first { it.isClickable }.performClick()
-            assertEquals(1, installs)
+            assertEquals(1, imports)
         }
     }
 
@@ -51,7 +54,7 @@ class SettingsTransitPageTest {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val context = controller.get()
             val panel = SettingsPanel(context, Fonts(context.assets), ScreenState(), { OfflineFiles() },
-                {}, {}, {}, onTransitInstall = { },
+                {}, {}, {},
                 transitStatus = { TransitPanelStatus(false, null, null, 0) })
             val view = panel.buildView()
             context.setContentView(view)
