@@ -1,7 +1,6 @@
 package io.github.jcool_j.pocketil
 
 import android.content.Context
-import android.content.Intent
 import android.util.Log
 import java.io.File
 import java.util.Date
@@ -57,17 +56,20 @@ class CrashReporter(context: Context) : Thread.UncaughtExceptionHandler {
         previous?.uncaughtException(thread, error) ?: kotlin.system.exitProcess(2)
     }
 
-    /** The saved trace, or null when there is none (or it is unreadable). */
-    fun logText(): String? = try {
-        logFile.takeIf { hasLog }?.readText()
-    } catch (_: Exception) { null }
-
-    /** Share sheet with the trace as plain text (no FileProvider needed). */
-    fun shareIntent(): Intent? = logText()?.let { text ->
-        Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "PocketIL crash log")
-            putExtra(Intent.EXTRA_TEXT, text)
+    /** Legacy logs contain arbitrary exception messages, locations and paths.
+     * Export only application frame names and source line numbers. */
+    internal fun sanitized(): ByteArray {
+        val frame = Regex("""^\s*at io\.github\.jcool_j\.pocketil\.([A-Za-z0-9_.$]{1,220})\([A-Za-z0-9_]+\.(?:kt|java):(\d{1,6})\)$""")
+        val lines = ArrayDeque<String>()
+        java.io.RandomAccessFile(logFile, "r").use { file ->
+            file.seek((file.length() - 128 * 1024).coerceAtLeast(0))
+            while (true) {
+                val match = frame.matchEntire(file.readLine() ?: break) ?: continue
+                lines.addLast(match.groupValues[1] + " line " + match.groupValues[2])
+                if (lines.size > 48) lines.removeFirst()
+            }
         }
+        require(lines.isNotEmpty())
+        return lines.joinToString("\n", prefix = "PocketIL app frames\n").toByteArray()
     }
 }

@@ -177,6 +177,58 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+    private fun localFile(name: String?, mime: String) =
+        Intent(if (name == null) Intent.ACTION_OPEN_DOCUMENT else Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = mime
+            putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+            if (name != null) putExtra(Intent.EXTRA_TITLE, name)
+        }
+
+    private fun privateDataAction(block: suspend () -> Unit) {
+        lifecycleScope.launch {
+            try { block() }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                Toast.makeText(this@MainActivity, "הפעולה נכשלה. בדקו את הקובץ ואת המקום הפנוי.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun saveLocal(bytes: () -> ByteArray) =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val uri = result.data?.data?.takeIf { result.resultCode == RESULT_OK && it.scheme == "content" }
+                ?: return@registerForActivityResult
+            privateDataAction {
+                withContext(Dispatchers.IO) {
+                    val data = bytes()
+                    checkNotNull(contentResolver.openOutputStream(uri, "wt")).use { it.write(data) }
+                }
+                Toast.makeText(this, "הקובץ נשמר", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+    private val backupFile = saveLocal { savedStore.backup() }
+    private val reportFile = saveLocal { crashReporter.sanitized() }
+    private val restoreFile = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val uri = result.data?.data?.takeIf { result.resultCode == RESULT_OK && it.scheme == "content" }
+            ?: return@registerForActivityResult
+        privateDataAction {
+            val incoming = withContext(Dispatchers.IO) {
+                checkNotNull(contentResolver.openInputStream(uri)).use { savedStore.readBackup(it) }
+            }
+            AlertDialog.Builder(this).setTitle("הוספה למקומות השמורים")
+                .setMessage("בקובץ ${incoming.size} מקומות. שמורים קיימים יישארו ללא שינוי. המשיכו רק אם הקובץ מוכר לכם.")
+                .setNegativeButton("ביטול", null).setPositiveButton("הוספה") { _, _ ->
+                    privateDataAction {
+                        val count = withContext(Dispatchers.IO) { savedStore.merge(incoming) }
+                        if (savedPanel.isOpen) savedPanel.refresh()
+                        Toast.makeText(this, "נוספו $count מקומות", Toast.LENGTH_SHORT).show()
+                    }
+                }.show()
+        }
+    }
+
     private val importPackLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             uri?.let { dataManager.importPack(it) }
@@ -414,11 +466,15 @@ class MainActivity : ComponentActivity() {
             onStorageDetails = ::showStorageDetails,
             onTransitDelete = { deleteTransitPack() },
             onClearSearchHistory = { searchController.clearHistory() },
-            onShareCrashLog = {
-                crashReporter.shareIntent()?.let {
-                    startActivity(Intent.createChooser(it, "שיתוף דוח קריסה"))
-                }
+            onBackup = {
+                AlertDialog.Builder(this).setTitle("גיבוי מקומות שמורים")
+                    .setMessage("הקובץ אינו מוצפן וכולל מיקומים ופרטי קשר. שמרו אותו בתיקייה פרטית במכשיר.")
+                    .setNegativeButton("ביטול", null).setPositiveButton("בחירת קובץ") { _, _ ->
+                        backupFile.launch(localFile("pocketil-favorites.json", "application/json"))
+                    }.show()
             },
+            onRestore = { restoreFile.launch(localFile(null, "*/*")) },
+            onShareCrashLog = { reportFile.launch(localFile("pocketil-crash.txt", "text/plain")) },
             hasCrashLog = { crashReporter.hasLog },
             diagnosticsText = { directory.diagnostics() })
         val settingsView = settings.buildView()
