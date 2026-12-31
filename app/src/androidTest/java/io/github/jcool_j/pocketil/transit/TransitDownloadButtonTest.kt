@@ -10,7 +10,6 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.jcool_j.pocketil.MainActivity
-import io.github.jcool_j.pocketil.ui.SettingsPanel
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -33,6 +32,8 @@ class TransitDownloadButtonTest {
 
     private fun note(line: String) {
         log.append(line).append('\n')
+        // Also on the instrumentation stream, so the CI job log carries the trail.
+        println("TRANSIT-BUTTON " + line)
     }
 
     @Test
@@ -46,17 +47,18 @@ class TransitDownloadButtonTest {
             instrumentation.waitForIdleSync()
             SystemClock.sleep(3_000)
 
-            val settings = settingsPanel(activity)
-            instrumentation.runOnMainSync { settings.openOfflineData() }
+            // Open the transit settings page the way a person does: the Settings
+            // tab in the bottom bar, then the transit row on its main page.
+            val settingsTab = clickableRow(activity, "הגדרות")
+            instrumentation.runOnMainSync { settingsTab.performClick() }
             instrumentation.waitForIdleSync()
-            SystemClock.sleep(1_500)
+            SystemClock.sleep(1_200)
 
-            // The transit controls live on their own settings page, one row in
-            // from the offline data page: open it the way a person would.
+            note("settings: " + snapshot(activity).joinToString(" / "))
             val transitPage = clickableRow(activity, "ניווט ותחבורה ציבורית")
             instrumentation.runOnMainSync { transitPage.performClick() }
             instrumentation.waitForIdleSync()
-            SystemClock.sleep(1_500)
+            SystemClock.sleep(1_200)
 
             val detail = transitDetail(activity)
             note("before: " + detail)
@@ -120,11 +122,6 @@ class TransitDownloadButtonTest {
         }
     }
 
-    private fun settingsPanel(activity: Activity): SettingsPanel {
-        val field = MainActivity::class.java.getDeclaredField("settings").apply { isAccessible = true }
-        return field.get(activity) as SettingsPanel
-    }
-
     private fun transitDetail(activity: Activity): String =
         snapshot(activity).firstOrNull { it.startsWith("מותקן") || it.startsWith("לא מותקן") || it.startsWith("הפעולה נכשלה") }
             ?: "no transit status line on screen"
@@ -159,7 +156,9 @@ class TransitDownloadButtonTest {
             if (view is ViewGroup) for (index in 0 until view.childCount) walk(view.getChildAt(index))
         }
         walk(activity.window.decorView)
-        return checkNotNull(found) { "the transit download row is not on screen" }
+        return checkNotNull(found) {
+            "the row \"$title\" is not on screen | screen: " + snapshot(activity).joinToString(" / ")
+        }
     }
 
     private fun shot(instrumentation: Instrumentation, folder: File, name: String) {
