@@ -34,6 +34,26 @@ class TransitGenerationStoreTest {
         assertEquals(replacement, TransitGenerationStore(root).activeDirectory())
         assertEquals("valid", File(oldReader, "fixture").readText())
     }
+    /** Importing the same file twice is something a user does: the second import
+     * must succeed and land on the pack that is already there. */
+    @Test fun theSamePackCanBeImportedTwice() {
+        val root = tmp.newFolder()
+        val store = TransitGenerationStore(root)
+        val token = "d".repeat(64)
+        fun stage(name: String) = File(root, name).apply {
+            check(mkdir()); File(this, "fixture").writeText("valid")
+        }
+        fun validate(folder: File) {
+            require(File(folder, "fixture").readText() == "valid")
+        }
+        val first = store.publish(token, stage("stage-one"), ::validate)
+        val second = store.publish(token, stage("stage-two"), ::validate)
+        assertEquals(first, second)
+        assertEquals(second, store.activeDirectory())
+        assertEquals("valid", File(second, "fixture").readText())
+        assertFalse("the duplicate import was left behind", File(root, "stage-two").exists())
+    }
+
 
     /** Android hands out filesDir as /data/user/0/<pkg> while the canonical
      * path is /data/data/<pkg>. A store behind that alias is normal, and it
