@@ -113,13 +113,18 @@ internal class TransitPackInstaller(filesDir: File, private val available: () ->
     /** Only the files the pack format names are taken; a download may carry more. */
     private fun extractPack(zip: File, target: File, checkActive: () -> Unit) {
         ZipFile(zip).use { archive ->
-            val wanted = ROOT_FILES + TransitPackManifest.MANIFEST + GRAPH_FILES.map { "$FOOT/$it" } +
-                listOfNotNull(archive.getEntry("$FOOT/$TURN_COSTS")?.name)
+            val marker = archive.getEntry("schedule-only")
+            if (marker != null && marker.size != 0L) throw IOException("עדכון לוחות זמנים לא תקין")
+            val graph = GRAPH_FILES.map { "$FOOT/$it" } + listOfNotNull(archive.getEntry("$FOOT/$TURN_COSTS")?.name)
+            val wanted = ROOT_FILES + TransitPackManifest.MANIFEST + if (marker == null) graph else emptyList()
             val seen = mutableSetOf<String>()
             val entries = archive.entries()
             while (entries.hasMoreElements()) {
                 val name = entries.nextElement().name
-                if (name in wanted && !seen.add(name)) throw IOException("duplicate component: $name")
+                if (marker != null && name !in wanted && name != "schedule-only")
+                    throw IOException("רכיב לא צפוי בעדכון לוחות זמנים")
+                if ((name in wanted || name == "schedule-only") && !seen.add(name))
+                    throw IOException("רכיב כפול בחבילה")
             }
             if (!File(target, FOOT).mkdir()) throw IOException("cannot create the graph directory")
             var remaining = TransitPackManifest.MAX_TOTAL
@@ -134,6 +139,28 @@ internal class TransitPackInstaller(filesDir: File, private val available: () ->
                     FileOutputStream(File(target, name)).use { output ->
                         if (copyBounded(input, output, entry.size, checkActive) != entry.size)
                             throw IOException("truncated component: $name")
+                    }
+                }
+            }
+            if (marker != null) {
+                val fullRequired = "גרף ההליכה חסר או שונה. יש לייבא תחילה את החבילה המלאה המתאימה."
+                val digest = pin() ?: throw IOException(fullRequired)
+                val base = store.verifiedActivePack(digest, checkActive) ?: throw IOException(fullRequired)
+                val fresh = TransitPackManifest.describe(target, sha256(File(target, TransitPackManifest.MANIFEST)))
+                    ?: throw IOException("קובץ עדכון פגום")
+                if (!fresh.sameGraph(base.manifest)) throw IOException(fullRequired)
+                // The graph is immutable. Removing either generation only
+                // releases its own reference. Full export remains self-contained.
+                for (file in base.foot.listFiles() ?: throw IOException(fullRequired)) {
+                    checkActive()
+                    val to = File(target, "$FOOT/${file.name}")
+                    try {
+                        java.nio.file.Files.createLink(to.toPath(), file.toPath())
+                    } catch (_: Exception) {
+                        if (!to.createNewFile()) throw IOException(fullRequired)
+                        file.inputStream().use { input ->
+                            to.outputStream().use { copyBounded(input, it, file.length(), checkActive) }
+                        }
                     }
                 }
             }
