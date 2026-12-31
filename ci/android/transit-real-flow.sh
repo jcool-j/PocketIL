@@ -42,6 +42,7 @@ adb install "$tool_apk" | grep -Fx Success
 adb install -t "$tool_test_apk" | grep -Fx Success
 adb shell pm grant "$pkg" android.permission.ACCESS_COARSE_LOCATION || true
 adb shell pm grant "$pkg" android.permission.ACCESS_FINE_LOCATION || true
+adb shell pm grant "$pkg" android.permission.POST_NOTIFICATIONS
 # A small screen close to the phone this is meant for.
 adb shell wm size 720x1280
 adb shell wm density 320
@@ -56,7 +57,7 @@ run() {
     set -e
     echo "Checking $name"
     if (( rc != 0 )) || ! grep -qE '^OK \(1 test\)' "$out/$name.txt"; then
-        grep -oE '(Transit[A-Za-z]+Test.kt:[0-9]+|[a-zA-Z]+(Exception|Error))' "$out/$name.txt" | head -10 || true
+        grep -oE '(Transit[A-Za-z]+Test.kt:[0-9]+|TransferJourney.kt:[0-9]+|Timed out at [a-z ]+|[a-zA-Z]+(Exception|Error))' "$out/$name.txt" | head -10 || true
         echo "$class did not pass (adb exit $rc)"
         return 1
     fi
@@ -89,6 +90,8 @@ if (( tool_rc != 0 )) || ! grep -qE '^OK \(1 test\)' "$out/tool-build.txt"; then
     echo "the Android tool did not build a pack on the emulator (adb exit $tool_rc)"
     exit 1
 fi
+grep -oE 'TOOL build: [0-9]+s total, peak heap [0-9]+MB' "$out/tool-build.txt" || true
+echo "Android helper passed"
 adb pull "/sdcard/Android/data/$tool/files/pack.zip" "$scratch/pack-android.zip"
 ls -l "$scratch/pack-android.zip"
 
@@ -113,4 +116,5 @@ desktop_zip="$scratch/desktop/pocketil-transit-pack.zip"
 test -s "$desktop_zip"
 install_pack "$desktop_zip" desktop
 run "$pkg.transit.TransitLiveGuidanceTest" live-guidance-desktop
+run "$pkg.transit.TransitEntryPointTest" place-start-background
 echo "transit $label flow passed"

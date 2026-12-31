@@ -9,7 +9,7 @@ on:
       tools_ref:
         description: Reviewed helper commit or branch
         required: true
-        default: 68578f77ef3fb693998c6e22002e38a2d417f26e
+        default: e17bc07e943623801c311eec643860b67784112c
       synthetic:
         type: boolean
         description: Use only the synthetic GTFS fixture
@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: pocketil-transit-real-flow
+  group: pocketil-transit-flow-${{ inputs.synthetic }}
   cancel-in-progress: false
 
 jobs:

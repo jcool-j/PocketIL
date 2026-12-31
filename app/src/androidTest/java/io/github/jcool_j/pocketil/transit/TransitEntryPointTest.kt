@@ -1,0 +1,102 @@
+package io.github.jcool_j.pocketil.transit
+
+import android.accessibilityservice.AccessibilityService
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.Intent
+import android.location.Location
+import android.os.SystemClock
+import android.view.ViewGroup
+import android.widget.TextView
+import androidx.core.view.descendants
+import androidx.lifecycle.Lifecycle
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.jcool_j.pocketil.MainActivity
+import io.github.jcool_j.pocketil.data.Place
+import io.github.jcool_j.pocketil.location.LocationController
+import io.github.jcool_j.pocketil.places.PlaceBottomSheet
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
+import org.junit.Test
+
+/** Disposable emulator only. Use the installed package, actual place and route
+ * controls, and Android's notification manager. The clock and fixes are simulated. */
+class TransitEntryPointTest {
+    private val driver = InstrumentationRegistry.getInstrumentation()
+    private val zone = ZoneId.of("Asia/Jerusalem")
+
+    private fun await(label: String, predicate: () -> Boolean) {
+        repeat(300) {
+            var ready = false
+            driver.runOnMainSync { ready = predicate() }
+            if (ready) return
+            SystemClock.sleep(150)
+        }
+        error("Timed out at $label")
+    }
+
+    // Reach the activity-owned fixture inputs without adding intent extras
+    // or exposing test-only location or place setters to other applications.
+    private inline fun <reified T> MainActivity.field(name: String): T =
+        MainActivity::class.java.getDeclaredField(name).apply { isAccessible = true }.get(this) as T
+
+    @Test fun startFromPlaceThenFollowTheNotificationAfterHome() {
+        val context = driver.targetContext
+        val installer = TransitPackInstaller(context.filesDir)
+        val status = installer.status()
+        val journey = checkNotNull(OfflineTransitRoute.forInstalled(context.filesDir)).transferJourney(status)
+        val expired = journey.departure.atZone(zone).plusWeeks(16).toInstant()
+        val activity = driver.startActivitySync(Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+        val manager = checkNotNull(context.getSystemService(NotificationManager::class.java))
+        val root = checkNotNull(activity.findViewById<ViewGroup>(android.R.id.content))
+        fun button(label: String) = root.descendants.filterIsInstance<TextView>()
+            .firstOrNull { it.isShown && it.isClickable && it.text.toString() == label }
+        fun fix(at: Instant, point: TransitTripPoint) {
+            activity.transitClock = Clock.fixed(at, zone)
+            activity.field<LocationController>("locationController").onLocationChanged(Location("simulated").apply {
+                latitude = point.lat
+                longitude = point.lon
+                accuracy = 5f
+                elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+                time = System.currentTimeMillis()
+            })
+        }
+        fun notification() = manager.activeNotifications.firstOrNull {
+            it.notification.channelId == "transit-guidance"
+        }?.notification
+        try {
+            await("foreground") { activity.lifecycle.currentState == Lifecycle.State.RESUMED }
+            driver.runOnMainSync {
+                fix(expired, TransitTripPoint(journey.origin.lat, journey.origin.lon))
+                activity.field<PlaceBottomSheet>("placeCard").showPlace(Place(
+                    -100, "יעד לבדיקה", null, null, "רחוב בדיקה", null, null,
+                    journey.destination.lat, journey.destination.lon, 0.0), focus = false)
+            }
+            await("place action") { button("תחבורה ציבורית") != null }
+            driver.runOnMainSync { button("תחבורה ציבורית")!!.performClick() }
+            await("estimated route with Start") { button("התחלת ניווט") != null }
+            lateinit var trip: TransitTripPlan
+            driver.runOnMainSync {
+                trip = activity.field("transitPlan")
+                check(trip.warning?.contains(status.last!!) == true)
+                check(root.descendants.filterIsInstance<TextView>().none { it.isShown && '₪' in it.text })
+                button("התחלת ניווט")!!.performClick()
+            }
+            await("card and notification") { button("סיום") != null && notification() != null }
+            check(driver.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
+            await("background") { activity.lifecycle.currentState == Lifecycle.State.CREATED }
+            val ride = trip.legs.filterIsInstance<TransitTripLeg.Ride>().first()
+            driver.runOnMainSync { fix(Instant.ofEpochSecond(ride.endEpoch.toLong() - 1), ride.to) }
+            await("background alighting instruction") {
+                val extras = notification()?.extras
+                extras?.getCharSequence(Notification.EXTRA_TITLE)?.startsWith("לרדת בתחנה") == true &&
+                    extras.getCharSequence(Notification.EXTRA_TEXT)?.contains(ride.line) == true
+            }
+        } finally {
+            driver.runOnMainSync { activity.finish() }
+        }
+        await("service stopped") { notification() == null }
+    }
+}
