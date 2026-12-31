@@ -1,0 +1,194 @@
+package io.github.jcool_j.pocketil.transit
+
+import kotlin.math.cos
+import kotlin.math.sqrt
+
+/** A position on the ground, for the plan and for the fixes that follow it. */
+internal data class TransitTripPoint(val lat: Double, val lon: Double) {
+    fun metresTo(other: TransitTripPoint): Double {
+        val north = (other.lat - lat) * 111_320.0
+        val east = (other.lon - lon) * 111_320.0 * cos(Math.toRadians((lat + other.lat) / 2))
+        return sqrt(north * north + east * east)
+    }
+}
+
+internal data class TransitTripStop(val id: Int, val name: String, val point: TransitTripPoint)
+
+internal sealed interface TransitTripLeg {
+    val startEpoch: Int
+    val endEpoch: Int
+
+    /** The two ends of this leg, for distance checks while following it. */
+    val from: TransitTripPoint
+    val to: TransitTripPoint
+
+    data class Walk(
+        override val startEpoch: Int,
+        override val endEpoch: Int,
+        override val from: TransitTripPoint,
+        override val to: TransitTripPoint,
+        /** The stop being walked to, or null when this walk ends at the destination. */
+        val stop: TransitTripStop?,
+    ) : TransitTripLeg
+
+    data class Ride(
+        val line: String,
+        val board: TransitTripStop,
+        val alight: TransitTripStop,
+        override val startEpoch: Int,
+        override val endEpoch: Int,
+    ) : TransitTripLeg {
+        override val from: TransitTripPoint get() = board.point
+        override val to: TransitTripPoint get() = alight.point
+    }
+}
+
+/**
+ * The planned trip, kept after the panel is drawn so it can be followed: the
+ * legs in order, each with its own times and places. The ride keeps the stop it
+ * boards at and the stop to get off at, which is what guidance needs.
+ */
+internal data class TransitTripPlan(
+    val origin: TransitTripPoint,
+    val destination: TransitTripPoint,
+    val destinationName: String,
+    val arrivalEpoch: Int,
+    val legs: List<TransitTripLeg>,
+) {
+    companion object {
+        fun from(
+            itinerary: TransitItinerary,
+            origin: TransitTripPoint,
+            destination: TransitTripPoint,
+            destinationName: String,
+            clock: Int,
+            stop: (Int) -> TransitTripStop?,
+            line: (TransitLeg.Ride) -> String,
+        ): TransitTripPlan? {
+            val legs = mutableListOf<TransitTripLeg>()
+            var at = clock
+            var here = origin
+            for (leg in itinerary.legs) {
+                when (leg) {
+                    is TransitLeg.Access -> {
+                        val target = stop(leg.stop) ?: return null
+                        legs.add(TransitTripLeg.Walk(at, at + leg.seconds, here, target.point, target))
+                        at += leg.seconds
+                        here = target.point
+                    }
+                    is TransitLeg.Transfer -> {
+                        val target = stop(leg.to) ?: return null
+                        if (leg.from != leg.to) {
+                            legs.add(TransitTripLeg.Walk(at, at + leg.seconds, here, target.point, target))
+                            at += leg.seconds
+                            here = target.point
+                        }
+                    }
+                    is TransitLeg.Ride -> {
+                        val board = stop(leg.from) ?: return null
+                        val alight = stop(leg.to) ?: return null
+                        legs.add(TransitTripLeg.Ride(line(leg), board, alight, leg.departure, leg.arrival))
+                        at = leg.arrival
+                        here = alight.point
+                    }
+                    is TransitLeg.Egress -> {
+                        legs.add(TransitTripLeg.Walk(at, at + leg.seconds, here, destination, null))
+                        at += leg.seconds
+                        here = destination
+                    }
+                }
+            }
+            if (legs.isEmpty()) return null
+            return TransitTripPlan(origin, destination, destinationName, itinerary.arrival, legs)
+        }
+    }
+}
+
+/**
+ * Follows a planned trip from position fixes: which leg is current, what to do
+ * now, when to get off, and whether the user has left the plan and needs a new
+ * one. Plain Kotlin so it can be driven with simulated movement in a test.
+ */
+internal class TransitGuidance(val plan: TransitTripPlan) {
+
+    enum class Phase { WALK, WAIT, RIDE, DONE }
+
+    data class State(
+        val phase: Phase,
+        val title: String,
+        val detail: String,
+        val legIndex: Int,
+        val getOffNow: Boolean,
+        val offCourse: Boolean,
+        val remainingSeconds: Int,
+    )
+
+    /** Stops are close enough to touch at this distance. */
+    private val arrivedMetres = 45.0
+    /** Closer than this to the alight stop means it is time to get off. */
+    private val getOffMetres = 180.0
+    /** Beyond this from the leg being followed, the user has left the plan. */
+    private val offCourseMetres = 600.0
+
+    fun update(position: TransitTripPoint, epoch: Int): State {
+        val index = plan.legs.indexOfFirst { epoch < it.endEpoch }.let { if (it < 0) plan.legs.lastIndex else it }
+        val leg = plan.legs[index]
+        val remaining = (plan.arrivalEpoch - epoch).coerceAtLeast(0)
+        val offCourse = distanceFromLeg(leg, position) > offCourseMetres
+        return when (leg) {
+            is TransitTripLeg.Walk -> {
+                val target = leg.stop
+                val distance = position.metresTo(leg.to)
+                val minutes = ((leg.endEpoch - epoch).coerceAtLeast(0) + 59) / 60
+                if (target == null) {
+                    State(Phase.DONE, "הליכה ליעד", "עוד ${distance.round()} מ׳ · $minutes דקות",
+                        index, false, offCourse, remaining)
+                } else if (distance <= arrivedMetres) {
+                    State(Phase.WAIT, "הגעת לתחנת ${target.name}",
+                        "המשך לפי המסלול בתחנה", index, false, offCourse, remaining)
+                } else {
+                    State(Phase.WALK, "הליכה לתחנת ${target.name}",
+                        "עוד ${distance.round()} מ׳ · $minutes דקות", index, false, offCourse, remaining)
+                }
+            }
+            is TransitTripLeg.Ride -> {
+                val distance = position.metresTo(leg.alight.point)
+                val minutes = ((leg.endEpoch - epoch).coerceAtLeast(0) + 59) / 60
+                val riding = epoch >= leg.startEpoch
+                when {
+                    !riding -> State(Phase.WAIT, "המתנה לקו ${leg.line}",
+                        "יוצא מתחנת ${leg.board.name} בעוד " +
+                            (((leg.startEpoch - epoch).coerceAtLeast(0) + 59) / 60) + " דקות",
+                        index, false, offCourse, remaining)
+                    distance <= getOffMetres || epoch >= leg.endEpoch - 60 ->
+                        State(Phase.RIDE, "לרדת בתחנה ${leg.alight.name}",
+                            "התחנה שלך · $minutes דקות", index, true, offCourse, remaining)
+                    else -> State(Phase.RIDE, "נסיעה בקו ${leg.line}",
+                        "רד בתחנת ${leg.alight.name} · עוד $minutes דקות", index, false, offCourse, remaining)
+                }
+            }
+        }
+    }
+
+    /** How far the fix is from the straight line of the leg being followed. */
+    private fun distanceFromLeg(leg: TransitTripLeg, position: TransitTripPoint): Double {
+        val a = leg.from
+        val b = leg.to
+        val metresPerDegreeLat = 111_320.0
+        val metresPerDegreeLon = 111_320.0 * cos(Math.toRadians((a.lat + b.lat) / 2))
+        val ax = 0.0
+        val ay = 0.0
+        val bx = (b.lon - a.lon) * metresPerDegreeLon
+        val by = (b.lat - a.lat) * metresPerDegreeLat
+        val px = (position.lon - a.lon) * metresPerDegreeLon
+        val py = (position.lat - a.lat) * metresPerDegreeLat
+        val lengthSquared = bx * bx + by * by
+        if (lengthSquared == 0.0) return sqrt(px * px + py * py)
+        val t = ((px * bx + py * by) / lengthSquared).coerceIn(0.0, 1.0)
+        val dx = px - bx * t
+        val dy = py - by * t
+        return sqrt(dx * dx + dy * dy)
+    }
+
+    private fun Double.round(): Int = Math.round(this).toInt()
+}
