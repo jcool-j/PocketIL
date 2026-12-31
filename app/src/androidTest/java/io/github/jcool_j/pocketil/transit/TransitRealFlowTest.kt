@@ -39,7 +39,14 @@ class TransitRealFlowTest {
         val arguments = InstrumentationRegistry.getArguments()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val named = arguments.getString("pack")
-        val file = if (named.isNullOrBlank()) File(context.getExternalFilesDir(null), "pack.zip") else File(named)
+        // The harness cannot write into this app's own directories, so it seeds the
+        // file through the app's private one; that copy wins when it is there.
+        val seeded = File(context.filesDir, "seed/pack.zip")
+        val file = when {
+            seeded.isFile -> seeded
+            !named.isNullOrBlank() -> File(named)
+            else -> File(context.getExternalFilesDir(null), "pack.zip")
+        }
         assertTrue("the pack to import is missing: " + file, file.isFile && file.length() > 0)
         return file
     }
