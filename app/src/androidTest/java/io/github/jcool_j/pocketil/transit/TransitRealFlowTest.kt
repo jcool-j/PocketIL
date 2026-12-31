@@ -59,14 +59,19 @@ class TransitRealFlowTest {
             // A weekday morning between two points in Tel Aviv, inside the pack's coverage.
             val day = LocalDate.parse(status.first!!).plusDays(1)
             val departure = day.atTime(8, 0).atZone(ZoneId.of("Asia/Jerusalem")).toInstant()
+            // About 5 km across Tel Aviv, so a real journey needs a ride and a
+            // transfer rather than a short walk.
             val planned = engine!!.plan(TransitCoordinate(32.0735, 34.7795),
-                TransitCoordinate(32.0853, 34.7818), departure, { true })
+                TransitCoordinate(32.1120, 34.8000), departure, { true })
             assertTrue("no route result at all", planned != null)
             note("route: " + planned!!.panel.header)
             assertTrue("the route header is empty", planned.panel.header.isNotBlank())
             note("route: " + planned.panel.lines.size + " lines, warning=" + planned.panel.warning)
             planned.panel.lines.forEach { note("  | " + it.replace('\n', ' ')) }
             assertTrue("the route has no lines", planned.panel.lines.isNotEmpty())
+            note("route: " + planned.map.rides.size + " rides, " + planned.map.walks.size + " walks")
+            assertTrue("the route has no ride at all, only walking: " + planned.panel.header,
+                planned.map.rides.isNotEmpty())
 
             val exported = File(files, "transit-export.zip")
             exported.outputStream().use { installer.exportPack(it) }
