@@ -72,11 +72,17 @@ run() {
 # and of the walking graph go into the tool's own work directory first; the tool
 # then skips those two downloads and does the build, exactly as it does for a
 # user who has them cached.
-work="/sdcard/Android/data/$tool/files/build"
-adb shell mkdir -p "$work"
-adb push "$foot_zip" "$work/foot.zip"
-adb push "$feed_zip" "$work/feed.zip"
-adb shell ls -l "$work"
+# The app's own private directory is the one place another user may write into on
+# a modern Android: the external one is owned by the app, so a directory created
+# from the shell there cannot be written to by the app itself.
+seed() {
+    local pkg=$1 name=$2 file=$3
+    adb shell run-as "$pkg" mkdir -p files/seed
+    adb exec-in run-as "$pkg" sh -c "cat > files/seed/$name" < "$file"
+    adb shell run-as "$pkg" ls -l "files/seed/$name"
+}
+seed "$tool" foot.zip "$foot_zip"
+seed "$tool" feed.zip "$feed_zip"
 tool_rc=0
 set +e
 timeout 2700 adb shell am instrument -w -e class "$tool.PackBuildTest" "$tool_runner" > "$out/tool-build.txt" 2>&1
@@ -93,11 +99,9 @@ ls -l "$scratch/pack-android.zip"
 # ---- 2. PocketIL imports it, routes, exports and imports again -------------
 install_pack() {
     local from=$1 label=$2
-    adb shell mkdir -p "/sdcard/Android/data/$pkg/files"
-    adb push "$from" "/sdcard/Android/data/$pkg/files/pack.zip"
+    seed "$pkg" pack.zip "$from"
     adb shell am force-stop "$pkg"
-    run "$pkg.transit.TransitRealFlowTest" "real-flow-$label" \
-        "-e pack /sdcard/Android/data/$pkg/files/pack.zip"
+    run "$pkg.transit.TransitRealFlowTest" "real-flow-$label"
 }
 install_pack "$scratch/pack-android.zip" android
 run "$pkg.transit.TransitLiveGuidanceTest" live-guidance
