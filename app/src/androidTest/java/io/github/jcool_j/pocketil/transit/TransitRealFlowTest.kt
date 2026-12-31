@@ -96,6 +96,12 @@ class TransitRealFlowTest {
             check(installer.pin() == selected)
         }
 
+        if (InstrumentationRegistry.getArguments().getString("schedule") == "yes") {
+            val schedule = File(files, "seed/schedule.zip")
+            check(schedule.length() in 1 until pack.length())
+            ZipFile(schedule).use { check(it.getEntry("schedule-only") != null && it.getEntry("foot/nodes") == null) }
+            schedule.inputStream().use { installer.importPack(it, {}, {}) }
+        }
         val status = installer.status()
         assertTrue("the pack was not reported as installed", status.installed)
         val engine = OfflineTransitRoute.forInstalled(files)

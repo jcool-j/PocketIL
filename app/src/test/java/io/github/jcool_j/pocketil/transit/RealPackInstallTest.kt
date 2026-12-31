@@ -41,6 +41,9 @@ class RealPackInstallTest {
                 .joinToString("") { "%02x".format(it) }
             TransitGenerationStore(root).installPack(digest, staging)
         }
+        System.getenv("REAL_SCHEDULE_ZIP")?.let { path ->
+            File(path).inputStream().use { installer.importPack(it, {}, {}) }
+        }
         assertTrue("the real pack did not report as installed", installer.status().installed)
         assertTrue("routing did not open the real pack", OfflineTransitRoute.forInstalled(files) != null)
     }

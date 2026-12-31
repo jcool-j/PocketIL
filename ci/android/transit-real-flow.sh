@@ -97,21 +97,23 @@ if (( tool_rc != 0 )) || ! grep -qE '^OK \(1 test\)' "$out/tool-build.txt"; then
     echo "the Android tool did not build a pack on the emulator (adb exit $tool_rc)"
     exit 1
 fi
-grep -oE 'TOOL build: [0-9]+s total, peak heap [0-9]+MB' "$out/tool-build.txt" || true
+grep -oE 'TOOL full plus update: [0-9]+s total, peak heap [0-9]+MB' "$out/tool-build.txt" || true
 echo "Android helper passed"
 adb pull "/sdcard/Android/data/$tool/files/pack.zip" "$scratch/pack-android.zip"
-ls -l "$scratch/pack-android.zip"
+adb pull "/sdcard/Android/data/$tool/files/schedule.zip" "$scratch/schedule-android.zip"
+ls -l "$scratch/pack-android.zip" "$scratch/schedule-android.zip"
 
 # ---- 2. PocketIL imports it, routes, exports and imports again -------------
 install_pack() {
     local from=$1 label=$2
     seed "$pkg" pack.zip "$from"
+    seed "$pkg" schedule.zip "$3"
     adb shell am force-stop "$pkg"
-    local extra=""
-    if [[ "$label" == desktop ]]; then extra="-e replacement yes"; fi
+    local extra="-e schedule yes"
+    if [[ "$label" == desktop ]]; then extra="$extra -e replacement yes"; fi
     run "$pkg.transit.TransitRealFlowTest" "real-flow-$label" "$extra"
 }
-install_pack "$scratch/pack-android.zip" android
+install_pack "$scratch/pack-android.zip" android "$scratch/schedule-android.zip"
 run "$pkg.transit.TransitLiveGuidanceTest" live-guidance
 
 # ---- 3. The computer tool builds a second pack on the runner ---------------
@@ -123,7 +125,10 @@ java -Djava.awt.headless=true -jar "$desktop_jar" --cli "$scratch/desktop" \
 # Import exactly the CLI export. Repacking the folder would conceal export bugs.
 desktop_zip="$scratch/desktop/pocketil-transit-pack.zip"
 test -s "$desktop_zip"
-install_pack "$desktop_zip" desktop
+java -Djava.awt.headless=true -jar "$desktop_jar" --cli "$scratch/desktop" \
+    --feed "$feed_zip" --base "$desktop_zip" \
+    > "$out/desktop-delta.txt" 2>&1 || { echo "Schedule CLI failed"; exit 1; }
+install_pack "$desktop_zip" desktop "$scratch/desktop/pocketil-transit-schedule.zip"
 run "$pkg.transit.TransitLiveGuidanceTest" live-guidance-desktop
 # This disposable emulator can deliver a competing GPS fix from its default
 # location while opening the place card. Match TransferJourney's fixed origin.
