@@ -119,6 +119,14 @@ internal class CompactTransitDaySource(
         }
     }
 
+    /** The public line label for a trip, so guidance can name the line. */
+    fun routeLabel(tripId: Int): String? = open(file).use { db ->
+        db.prepare("SELECT r.label FROM trips t JOIN routes r ON r.id = t.route WHERE t.id = ?").use {
+            it.bindLong(1, tripId.toLong())
+            if (it.step() && !it.isNull(0)) it.getText(0).takeIf(String::isNotBlank) else null
+        }
+    }
+
     fun stopCoordinate(id: Int): TransitCoordinate? = open(file).use { db ->
         db.prepare("SELECT lat,lon FROM stops WHERE id=?").use {
             it.bindLong(1,id.toLong())
