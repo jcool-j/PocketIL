@@ -5,6 +5,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
@@ -26,6 +28,13 @@ class SavedStore(context: Context) {
         }
         return try {
             val arr = JSONArray(String(bytes, Charsets.UTF_8))
+            decode(arr)
+        } catch (e: Exception) {
+            throw IOException("לא ניתן לקרוא את המקומות השמורים", e)
+        }
+    }
+
+    private fun decode(arr: JSONArray): List<Place> =
             (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
                 Place(
@@ -42,18 +51,76 @@ class SavedStore(context: Context) {
                     website = o.optString("website").ifBlank { null },
                 )
             }
-        } catch (e: Exception) {
-            throw IOException("לא ניתן לקרוא את המקומות השמורים", e)
+
+    private companion object {
+        const val LIMIT = 4 * 1024 * 1024
+        const val COUNT = 10000
+        val lock = Any()
+    }
+
+    /** The file picker opens only after explicit consent. No history or GPS trail. */
+    internal fun backup(): ByteArray {
+        val items = list()
+        val content = JSONObject().put("type", "PocketIL favorites").put("version", 1)
+            .put("places", encode(items)).toString().toByteArray(Charsets.UTF_8)
+        require(content.size <= LIMIT)
+        // Refuse to export a file that cannot be restored by this version.
+        readBackup(content.inputStream())
+        return content
+    }
+
+    internal fun readBackup(input: InputStream): List<Place> {
+        val bytes = ByteArrayOutputStream()
+        val buffer = ByteArray(16384)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            require(bytes.size() + n <= LIMIT)
+            bytes.write(buffer, 0, n)
         }
+        val data = Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes.toByteArray()))
+        val reader = org.json.JSONTokener(data.toString())
+        val json = reader.nextValue() as JSONObject
+        require(reader.nextClean() == 0.toChar() && json.get("type") == "PocketIL favorites" && json.get("version") == 1)
+        val array = json.getJSONArray("places")
+        require(array.length() <= COUNT)
+        val ids = hashSetOf<Long>()
+        for (i in 0 until array.length()) {
+            val row = array.getJSONObject(i)
+            val id = row.get("id")
+            require((id is Int || id is Long) && ids.add(row.getLong("id")))
+            require(row.get("name") is String && row.getString("name").isNotBlank())
+            require(row.get("lat") is Number && row.getDouble("lat") in -90.0..90.0)
+            require(row.get("lon") is Number && row.getDouble("lon") in -180.0..180.0)
+            for (field in listOf("name", "category", "city", "street", "opening_hours", "phone", "website")) {
+                if (!row.has(field)) continue
+                val text = row.get(field)
+                require(text is String && text.length <= 8192 && '\u0000' !in text)
+            }
+        }
+        return decode(array)
+    }
+
+    /** Re-read at confirmation. Local edits always win on duplicate IDs. */
+    internal fun merge(incoming: List<Place>): Int = synchronized(lock) {
+        val current = list()
+        val seen = current.mapTo(hashSetOf()) { it.id }
+        val additions = incoming.filter { seen.add(it.id) }
+        if (additions.isNotEmpty()) {
+            val result = current + additions
+            require(result.size <= COUNT && encode(result).toString().toByteArray().size <= LIMIT - 128)
+            write(result)
+        }
+        additions.size
     }
 
     fun contains(id: Long): Boolean = list().any { it.id == id }
 
     /** Toggles the place; returns true when it is now saved. */
-    fun toggle(p: Place): Boolean {
+    fun toggle(p: Place): Boolean = synchronized(lock) {
         val items = list().toMutableList()
         val existing = items.indexOfFirst { it.id == p.id }
-        return if (existing >= 0) {
+        if (existing >= 0) {
             items.removeAt(existing)
             write(items)
             false
@@ -64,9 +131,9 @@ class SavedStore(context: Context) {
         }
     }
 
-    fun remove(id: Long) = write(list().filterNot { it.id == id })
+    fun remove(id: Long) = synchronized(lock) { write(list().filterNot { it.id == id }) }
 
-    private fun write(items: List<Place>) {
+    private fun encode(items: List<Place>): JSONArray {
         val arr = JSONArray()
         items.forEach { p ->
             arr.put(JSONObject().apply {
@@ -82,6 +149,11 @@ class SavedStore(context: Context) {
                 put("lon", p.lon)
             })
         }
+        return arr
+    }
+
+    private fun write(items: List<Place>) {
+        val arr = encode(items)
         val pending = File(file.parentFile, file.name + ".tmp")
         try {
             pending.outputStream().use {

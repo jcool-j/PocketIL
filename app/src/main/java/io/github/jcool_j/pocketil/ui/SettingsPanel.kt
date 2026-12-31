@@ -39,6 +39,8 @@ class SettingsPanel(
     private val dataUpdateText: () -> String? = { null },
     private val onCheckAppUpdate: () -> Unit = {},
     private val appUpdateState: () -> AppUpdateState = { AppUpdateState() },
+    private val onBackup: (() -> Unit)? = null,
+    private val onRestore: (() -> Unit)? = null,
     private val onShareCrashLog: (() -> Unit)? = null,
     private val onClearSearchHistory: (() -> Unit)? = null,
     private val hasCrashLog: () -> Boolean = { false },
@@ -267,6 +269,13 @@ class SettingsPanel(
         appUpdateRow = AppUpdateRow(update.row, update.title, update.subtitle, progress, fallback)
             .also { it.show(appUpdateState()) }
 
+        if (onBackup != null && onRestore != null) {
+            val saved = settingsGroup("מקומות שמורים")
+            saved.addView(settingsRow(R.drawable.ic_share_24, "גיבוי שמורים לקובץ",
+                "קובץ מקומי הכולל שמות וכתובות של מקומות", onTap = onBackup))
+            saved.addView(settingsRow(R.drawable.ic_import_24, "שחזור שמורים מקובץ",
+                "הוספת מקומות חדשים בלי להחליף את הקיימים", onTap = onRestore))
+        }
         if (onClearSearchHistory != null) {
             settingsGroup("פרטיות").addView(settingsRow(R.drawable.ic_delete_24, "ניקוי היסטוריית חיפוש",
                 "מחיקת החיפושים האחרונים מהמכשיר") {
@@ -281,8 +290,8 @@ class SettingsPanel(
         support.addView(settingsRow(R.drawable.ic_settings_24, "אבחון מסד הנתונים",
             "פרטים טכניים ובדיקת חיפוש", subpage = true) { show(Page.DIAGNOSTICS) })
         if (hasCrashLog() && onShareCrashLog != null) {
-            support.addView(settingsRow(R.drawable.ic_share_24, "שיתוף דוח קריסה",
-                "שיתוף הדוח מהקריסה האחרונה", onTap = onShareCrashLog))
+            support.addView(settingsRow(R.drawable.ic_share_24, "שמירת דוח קריסה מסונן",
+                "שמירה מקומית של שמות פונקציות ומספרי שורות בלבד", onTap = onShareCrashLog))
         }
     }
 
