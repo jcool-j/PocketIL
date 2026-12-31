@@ -82,8 +82,16 @@ internal class TransitGenerationStore(private val root: File) {
             "staging path is a symbolic link: $staging -> ${staging.canonicalPath}"
         }
         require(staging.name.startsWith("stage-")) { "unexpected staging name: ${staging.name}" }
-        require(!target.exists()) { "a generation for this digest already exists: $target" }
         verify(staging)
+        if (target.exists()) {
+            // Importing a pack this device already has is not an error: the same
+            // file can be imported twice. Keep the verified copy that is already in
+            // place, drop the duplicate the import just unpacked, and select it.
+            verify(target)
+            staging.deleteRecursively()
+            select(token, target)
+            return target
+        }
         require(staging.renameTo(target)) { "Failed to move verified transit generation" }
         select(token, target)
         return target
