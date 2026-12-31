@@ -103,10 +103,15 @@ run "$pkg.transit.TransitLiveGuidanceTest" live-guidance
 java -Djava.awt.headless=true -jar "$desktop_jar" --cli "$scratch/desktop" \
     > "$out/desktop-build.txt" 2>&1 || { cat "$out/desktop-build.txt"; exit 1; }
 cat "$out/desktop-build.txt"
-pack_dir=$(find "$scratch/desktop" -maxdepth 3 -name timetable.sqlite -printf '%h\n' | head -1)
-[[ -n "$pack_dir" ]]
-desktop_zip="$scratch/pack-desktop.zip"
-(cd "$pack_dir" && zip -qr "$desktop_zip" .)
+# The tool now writes the single file PocketIL imports itself.
+desktop_zip=$(find "$scratch/desktop" -maxdepth 3 -name 'pocketil-transit-pack.zip' | head -1)
+if [[ -z "$desktop_zip" ]]; then
+    # Older builds only produced the folder: pack it the same way, entries at the root.
+    pack_dir=$(find "$scratch/desktop" -maxdepth 3 -name timetable.sqlite -printf '%h\n' | head -1)
+    [[ -n "$pack_dir" ]]
+    desktop_zip="$scratch/pack-desktop.zip"
+    (cd "$pack_dir" && zip -qr "$desktop_zip" .)
+fi
 ls -l "$desktop_zip"
 install_pack "$desktop_zip" desktop
 
