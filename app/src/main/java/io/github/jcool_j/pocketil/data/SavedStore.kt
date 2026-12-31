@@ -18,6 +18,25 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
  */
 class SavedStore(context: Context) {
 
+    enum class Shortcut(val title: String) { HOME("בית"), WORK("עבודה") }
+    private val shortcuts = context.getSharedPreferences("favorite_shortcuts", Context.MODE_PRIVATE)
+
+    // References only. Assignment is always explicit, and backup excludes
+    // the association between an address and the user's home or workplace.
+    fun shortcut(slot: Shortcut): Place? {
+        if (!shortcuts.contains(slot.name)) return null
+        val id = shortcuts.getLong(slot.name, 0)
+        return list().find { it.id == id }
+    }
+
+    fun assign(slot: Shortcut, place: Place?) = synchronized(lock) {
+        if (place == null) shortcuts.edit().remove(slot.name).apply()
+        else {
+            require(list().any { it.id == place.id && it.lat == place.lat && it.lon == place.lon })
+            shortcuts.edit().putLong(slot.name, place.id).apply()
+        }
+    }
+
     private val file = File(context.filesDir, "saved_places.json")
 
     fun list(): List<Place> {
@@ -161,6 +180,10 @@ class SavedStore(context: Context) {
                 it.fd.sync()
             }
             Files.move(pending.toPath(), file.toPath(), ATOMIC_MOVE)
+            for (slot in Shortcut.values()) {
+                if (shortcuts.contains(slot.name) && items.none { it.id == shortcuts.getLong(slot.name, 0) })
+                    shortcuts.edit().remove(slot.name).apply()
+            }
         } finally {
             pending.delete()
         }

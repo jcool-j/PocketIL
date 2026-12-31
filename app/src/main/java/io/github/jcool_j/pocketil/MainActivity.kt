@@ -469,6 +469,7 @@ class MainActivity : ComponentActivity() {
             onStorageDetails = ::showStorageDetails,
             onTransitDelete = { deleteTransitPack() },
             onClearSearchHistory = { searchController.clearHistory() },
+            onShortcut = ::showShortcut,
             onBackup = {
                 AlertDialog.Builder(this).setTitle("גיבוי מקומות שמורים")
                     .setMessage("הקובץ אינו מוצפן וכולל מיקומים ופרטי קשר. שמרו אותו בתיקייה פרטית במכשיר.")
@@ -1212,6 +1213,31 @@ class MainActivity : ComponentActivity() {
             }
             list.show()
         }
+    }
+
+    private fun showShortcut(slot: SavedStore.Shortcut) = privateDataAction {
+        val (assigned, places) = withContext(Dispatchers.IO) { savedStore.shortcut(slot) to savedStore.list() }
+        if (places.isEmpty()) {
+            Toast.makeText(this, "שמרו מקום מכרטיס המקום כדי להוסיף קיצור דרך", Toast.LENGTH_LONG).show()
+            return@privateDataAction
+        }
+        fun choose() {
+            val names = places.map { listOfNotNull(it.name, it.street, it.city).distinct().joinToString(" · ") }
+            AlertDialog.Builder(this).setTitle("בחירה עבור ${slot.title}").setNegativeButton("ביטול", null)
+                .setItems(names.toTypedArray()) { _, index ->
+                    privateDataAction {
+                        withContext(Dispatchers.IO) { savedStore.assign(slot, places[index]) }
+                        Toast.makeText(this, "קיצור הדרך נשמר במכשיר", Toast.LENGTH_SHORT).show()
+                    }
+                }.show()
+        }
+        if (assigned == null) choose()
+        else AlertDialog.Builder(this).setTitle(slot.title).setMessage(assigned.name)
+            .setPositiveButton("פתיחת מקום") { _, _ ->
+                onTabSelected(BottomNavBar.Tab.EXPLORE)
+                placeCard.showPlace(assigned, focus = true)
+            }.setNeutralButton("שינוי") { _, _ -> choose() }
+            .setNegativeButton("הסרת קיצור בלבד") { _, _ -> savedStore.assign(slot, null) }.show()
     }
 
     private fun showTransitHistory() {
