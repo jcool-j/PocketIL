@@ -650,6 +650,10 @@ class MainActivity : ComponentActivity() {
         routePanel.onDismiss = {
             routeRequestId++
             transitJob?.cancel()
+            // Closing the transit panel ends the trip it was showing, card included.
+            if (transitGuidance != null) stopTransitGuidance()
+            transitPlan = null
+            transitDestination = null
             if (transitRouteShowing) clearRoute()
             transitRouteShowing = false
             routeDestination = null
@@ -1044,6 +1048,11 @@ class MainActivity : ComponentActivity() {
 
     private fun onRouteToPlace(place: Place) {
         transitJob?.cancel()
+        // A car route replaces the transit trip; its card must not keep running
+        // and must not swallow the fixes the car guidance needs.
+        if (transitGuidance != null) stopTransitGuidance()
+        transitPlan = null
+        transitDestination = null
         transitRouteShowing = false
         val requestId = ++routeRequestId
         routeDestination = place
@@ -1215,6 +1224,11 @@ class MainActivity : ComponentActivity() {
 
     private var transitPlan: TransitTripPlan? = null
     private var transitGuidance: TransitGuidance? = null
+
+    /** True only between "התחלת ניווט" and its end. The plan exists before that,
+     * so following it must wait: otherwise the card appears on its own and a fix
+     * can start a re-plan the user never asked for. */
+    private var transitGuidanceActive = false
     private var transitDestination: TransitCoordinate? = null
     private var transitDestinationName = ""
     private var transitRerouteAt = 0L
@@ -1270,7 +1284,7 @@ class MainActivity : ComponentActivity() {
 
     private fun startTransitGuidance() {
         val guidance = transitGuidance ?: return
-        transitCard.show(guidance.update(transitPoint(), transitNow()))
+        transitGuidanceActive = true
         locationController.setGuidanceRate(true)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         transitCard.show(guidance.update(transitPoint(), transitNow()))
@@ -1278,6 +1292,8 @@ class MainActivity : ComponentActivity() {
 
     private fun stopTransitGuidance() {
         transitGuidance = null
+        transitGuidanceActive = false
+        transitRerouteAt = 0L
         transitCard.hide()
         if (!navActive()) {
             locationController.setGuidanceRate(false)
@@ -1295,6 +1311,7 @@ class MainActivity : ComponentActivity() {
 
     /** Off the plan: ask the same engine for a new trip from where the user is. */
     private fun updateTransitGuidance(loc: android.location.Location) {
+        if (!transitGuidanceActive) return
         val guidance = transitGuidance ?: return
         val destination = transitDestination ?: return
         val state = guidance.update(TransitTripPoint(loc.latitude, loc.longitude), transitNow())
@@ -1325,7 +1342,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun onGuidanceFix(loc: android.location.Location) {
-        if (transitGuidance != null) { updateTransitGuidance(loc); return }
+        if (transitGuidanceActive && transitGuidance != null) { updateTransitGuidance(loc); return }
         val session = navSession ?: return
         if (!guidanceView.isShowing || navRerouting) return
         val st = session.update(loc.latitude, loc.longitude)
