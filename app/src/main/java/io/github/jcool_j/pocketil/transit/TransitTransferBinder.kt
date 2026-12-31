@@ -25,18 +25,40 @@ internal object TransitTransferBinder {
     private const val MAX_SECONDS = 7200
     private const val PROGRESS_EVERY = 2_000
 
+    /** True when the timetable already carries usable links. */
     fun hasLinks(timetable: File): Boolean {
-        val db = SQLiteDatabase.openDatabase(timetable.path, null, SQLiteDatabase.OPEN_READONLY)
+        val db = SQLiteDatabase.openDatabase(timetable.path, null, SQLiteDatabase.OPEN_READWRITE)
         return try {
-            hasTable(db)
+            complete(db) != null
         } finally {
             db.close()
         }
     }
 
-    private fun hasTable(db: SQLiteDatabase): Boolean =
-        db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='transfers'", null)
-            .use { it.moveToFirst() }
+    /** The number of usable links, or null when the table is missing, empty or
+     * not usable as it stands. A build interrupted at any point therefore just
+     * gets the table rebuilt instead of failing on a half-written one. */
+    private fun complete(db: SQLiteDatabase): Int? {
+        val stops = try {
+            db.rawQuery("SELECT count(*) FROM stops", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+        } catch (_: Exception) {
+            return null
+        }
+        val rows = try {
+            db.rawQuery("SELECT count(*) FROM transfers", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+        } catch (_: Exception) {
+            return null
+        }
+        if (rows <= 0) return null
+        val broken = try {
+            db.rawQuery("SELECT count(*) FROM transfers WHERE src NOT BETWEEN 0 AND ${stops - 1} "
+                    + "OR dst NOT BETWEEN 0 AND ${stops - 1} OR src = dst "
+                    + "OR seconds NOT BETWEEN 1 AND $MAX_SECONDS", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+        } catch (_: Exception) {
+            return null
+        }
+        return if (broken == 0) rows else null
+    }
 
     /**
      * Writes the table, or leaves an existing one alone. [walk] returns the
@@ -50,7 +72,8 @@ internal object TransitTransferBinder {
     ): Int {
         val db = SQLiteDatabase.openDatabase(timetable.path, null, SQLiteDatabase.OPEN_READWRITE)
         try {
-            if (hasTable(db)) return 0
+            // Already complete: nothing to do, and nothing to recompute.
+            if (complete(db) != null) return 0
             val lats = ArrayList<Double>()
             val lons = ArrayList<Double>()
             db.rawQuery("SELECT lat,lon FROM stops ORDER BY id", null).use { cursor ->
@@ -89,7 +112,9 @@ internal object TransitTransferBinder {
             rows.sortWith(compareBy({ it[0] }, { it[1] }))
             db.beginTransaction()
             try {
-                db.execSQL("CREATE TABLE transfers(src INTEGER,dst INTEGER,seconds INTEGER,PRIMARY KEY(src,dst)) WITHOUT ROWID")
+                db.execSQL("CREATE TABLE IF NOT EXISTS transfers(src INTEGER,dst INTEGER,seconds INTEGER,PRIMARY KEY(src,dst)) WITHOUT ROWID")
+                // Any earlier, unusable table is replaced in this same transaction.
+                db.execSQL("DELETE FROM transfers")
                 val statement = db.compileStatement("INSERT INTO transfers VALUES(?,?,?)")
                 for (row in rows) {
                     statement.clearBindings()
