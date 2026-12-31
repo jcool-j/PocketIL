@@ -93,13 +93,9 @@ jobs:
           disable-animations: false
           disable-linux-hw-accel: 'false'
           emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -memory 3072 -partition-size 4096 -accel on
-          script: bash ci/android/transit-real-flow.sh \
-            app/build/outputs/apk/debug/app-universal-debug.apk \
-            app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
-            tools-src/android/app/build/outputs/apk/debug/app-debug.apk \
-            tools-src/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
-            tools-src/desktop/target/pocketil-transit-tool.jar \
-            transit-feed.zip transit-foot.zip transit-evidence "$FEED_LABEL"
+          # One line on purpose: the action hands this to sh -c, and a backslash
+          # continuation there arrives as literal arguments.
+          script: bash ci/android/transit-real-flow.sh app/build/outputs/apk/debug/app-universal-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk tools-src/android/app/build/outputs/apk/debug/app-debug.apk tools-src/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk tools-src/desktop/target/pocketil-transit-tool.jar transit-feed.zip transit-foot.zip transit-evidence "$FEED_LABEL"
 
       - name: Upload screenshots and logs only
         if: always()
