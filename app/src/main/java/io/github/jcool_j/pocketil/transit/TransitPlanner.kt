@@ -34,61 +34,61 @@ internal sealed interface TransitPlanResult {
 /** Query-time adapter: no DB or timetable payload opens at app startup. */
 internal class TransitPlanner(private val source: TransitDaySource, private val zone: ZoneId = ZoneId.of("Asia/Jerusalem"),
                               private val verifyTransfer: ((Int, Int) -> Int?)? = null) {
-    fun plan(departure: Instant, maxSearchSeconds: Int, access: List<TransitAccess>, egress: List<TransitAccess>,
-             checkActive: () -> Unit = {}): TransitPlanResult {
-        require(maxSearchSeconds in 1..21_600)
+    internal data class Window(val epoch: Instant, val start: Int, val end: Int,
+                               val days: List<Pair<LocalDate, Int>>, val estimated: Boolean,
+                               val hasTemplate: Boolean)
+
+    /** Shared by the board and the router. Day origins use the feed time zone,
+     * including the short and long days around daylight saving transitions. */
+    fun window(departure: Instant, seconds: Int): Window? {
+        require(seconds in 1..21_600)
         val zoned = departure.atZone(zone)
         val local = zoned.toLocalDate()
+        if (local < source.first) return null
         val clock = TransitQueryClock(source.first, source.last, zone)
-        if (local < source.first) return TransitPlanResult.ScheduleUnavailable
-        if (local > source.last) return estimate(clock, zoned, maxSearchSeconds, access, egress, checkActive)
-        val epoch = zoned.withNano(0)
-        val start = if (zoned.nano == 0) 0 else 1
-        // Coverage bounds service dates, not the last arrival. Final-day
-        // trips can still legitimately run at 24:xx or later.
-        val end = start + maxSearchSeconds
-        val dates = clock.serviceDates(local, source.maxServiceSeconds).toMutableList()
-        val nextDate = local.plusDays(1)
-        // GTFS noon-minus-twelve can land before midnight on a spring
-        // transition, so consult the next service date by instant as well.
-        if (clock.covers(nextDate) && clock.origin(nextDate).toInstant().isBefore(epoch.plusSeconds(end.toLong()).toInstant()))
-            dates.add(nextDate)
-        val combined = shiftedPatterns(dates.map { it to clock.elapsedSeconds(epoch, it, 0) }, start, end, checkActive)
-        val route = TransitRouter(source.stopCount, combined, source.transfers, verifyTransfer)
-            .route(start, end, access, egress, checkActive = checkActive)
-        return if (route != null) TransitPlanResult.Found(epoch.toInstant(), route) else TransitPlanResult.NoRouteInWindow
-    }
-
-    private fun estimate(clock: TransitQueryClock, zoned: java.time.ZonedDateTime, seconds: Int,
-                         access: List<TransitAccess>, egress: List<TransitAccess>, checkActive: () -> Unit): TransitPlanResult {
         val epoch = zoned.withNano(0)
         val start = if (zoned.nano == 0) 0 else 1
         val end = start + seconds
-        val local = zoned.toLocalDate()
+        if (local <= source.last) {
+            val dates = clock.serviceDates(local, source.maxServiceSeconds).toMutableList()
+            val next = local.plusDays(1)
+            // On a spring transition the next service day may start before midnight.
+            if (clock.covers(next) && clock.origin(next).toInstant() < epoch.plusSeconds(end.toLong()).toInstant())
+                dates.add(next)
+            return Window(epoch.toInstant(), start, end,
+                dates.map { it to clock.elapsedSeconds(epoch, it, 0) }, false, true)
+        }
         val primary = source.latestRegularDate(local.dayOfWeek)?.takeIf(clock::covers)
         val selected = mutableListOf<Pair<LocalDate, Int>>()
-        val historicalDays = linkedSetOf<LocalDate>()
         for (dayDelta in -3L..1L) {
             val target = local.plusDays(dayDelta)
             val offset = Math.toIntExact(clock.origin(target).toEpochSecond() - epoch.toEpochSecond())
             if (offset >= end || offset + source.maxServiceSeconds < start) continue
-            // The first expired night can still include published service.
-            // Preserve its actual exceptions, even if that day had no trips.
+            // The first expired night can still include published exceptions.
             val history = when {
                 target < source.first -> null
                 clock.covers(target) -> target
                 dayDelta == 0L -> primary
                 else -> source.latestRegularDate(target.dayOfWeek)?.takeIf(clock::covers)
             } ?: continue
-            historicalDays.add(history)
             selected.add(history to offset)
         }
-        val patterns = shiftedPatterns(selected, start, end, checkActive)
+        return Window(epoch.toInstant(), start, end, selected, true, primary != null)
+    }
+
+    fun plan(departure: Instant, maxSearchSeconds: Int, access: List<TransitAccess>, egress: List<TransitAccess>,
+             checkActive: () -> Unit = {}): TransitPlanResult {
+        val window = window(departure, maxSearchSeconds) ?: return TransitPlanResult.ScheduleUnavailable
+        val (epoch, start, end, days) = window
+        val patterns = shiftedPatterns(days, start, end, checkActive)
         val route = TransitRouter(source.stopCount, patterns, source.transfers, verifyTransfer)
             .route(start, end, access, egress, checkActive = checkActive)
-        if (route == null && primary == null) return TransitPlanResult.NoHistoricalPattern(source.last)
+        if (!window.estimated)
+            return if (route != null) TransitPlanResult.Found(epoch, route) else TransitPlanResult.NoRouteInWindow
+        if (route == null && !window.hasTemplate) return TransitPlanResult.NoHistoricalPattern(source.last)
+        val historicalDays = days.mapTo(linkedSetOf()) { it.first }
         return if (route == null) TransitPlanResult.NoEstimatedRoute(source.last, historicalDays)
-        else TransitPlanResult.Estimated(epoch.toInstant(), route, source.last, historicalDays)
+        else TransitPlanResult.Estimated(epoch, route, source.last, historicalDays)
     }
 
     private fun shiftedPatterns(days: List<Pair<LocalDate, Int>>, start: Int, end: Int,
