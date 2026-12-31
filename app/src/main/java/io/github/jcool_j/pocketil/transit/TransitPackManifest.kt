@@ -17,6 +17,9 @@ internal class TransitPackManifest private constructor(
 ) {
     private data class Entry(val size: Long, val sha256: String)
 
+    fun sameGraph(other: TransitPackManifest) =
+        entries.filterKeys { it.startsWith("foot/") } == other.entries.filterKeys { it.startsWith("foot/") }
+
     class Verified internal constructor(val directory: File, val manifest: TransitPackManifest) {
         val timetable get() = File(directory, "timetable.sqlite")
         val fares get() = File(directory, "fares.pifr")

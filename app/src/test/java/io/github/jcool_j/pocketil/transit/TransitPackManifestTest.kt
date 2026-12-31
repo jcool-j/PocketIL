@@ -200,4 +200,49 @@ class TransitPackManifestTest {
         assertThrows(java.io.IOException::class.java) { installer.cleanup() }
         assertTrue(selected.isDirectory)
     }
+
+    @Test fun timetableUpdateRequiresAnExactGraphAndExportsACompletePack() {
+        val installer = TransitPackInstaller(tmp.root)
+        val (base, pin) = pack(tmp.root, "base", "A")
+        val (next, _) = pack(tmp.root, "next", "B")
+        fun zip(dir: File, scheduleOnly: Boolean): ByteArray {
+            val bytes = java.io.ByteArrayOutputStream()
+            java.util.zip.ZipOutputStream(bytes).use { out ->
+                if (scheduleOnly) {
+                    out.putNextEntry(java.util.zip.ZipEntry("schedule-only"))
+                    out.closeEntry()
+                }
+                for (name in files + TransitPackManifest.MANIFEST) {
+                    if (scheduleOnly && name.startsWith("foot/")) continue
+                    out.putNextEntry(java.util.zip.ZipEntry(name))
+                    out.write(File(dir, name).readBytes())
+                    out.closeEntry()
+                }
+            }
+            return bytes.toByteArray()
+        }
+        fun install(bytes: ByteArray) = installer.importPack(bytes.inputStream(), {}, {})
+        assertThrows(java.io.IOException::class.java) { install(zip(next, true)) }
+        install(zip(base, false))
+        assertThrows(java.io.IOException::class.java) { install(zip(next, true)) }
+        assertEquals(pin, installer.pin())
+        val baseLines = File(base, TransitPackManifest.MANIFEST).readLines()
+        val manifest = File(next, TransitPackManifest.MANIFEST)
+        manifest.writeText(manifest.readLines().mapIndexed { i, line ->
+            if (line.startsWith("file foot/")) baseLines[i] else line
+        }.joinToString("\n", postfix = "\n"))
+        install(zip(next, true))
+        val updated = checkNotNull(installer.pin())
+        assertNotEquals(pin, updated)
+        fun nodes(id: String) = File(tmp.root, "transit-store/gen-$id/foot/nodes")
+        assertTrue(Files.isSameFile(nodes(pin).toPath(), nodes(updated).toPath()))
+        installer.rollback()
+        assertEquals(pin, installer.pin())
+        installer.rollback()
+        val bytes = java.io.ByteArrayOutputStream()
+        installer.exportPack(bytes)
+        installer.delete()
+        install(bytes.toByteArray())
+        assertEquals(updated, installer.pin())
+    }
 }
