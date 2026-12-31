@@ -40,6 +40,7 @@ internal sealed interface TransitTripLeg {
         /** Where this line is heading, from the trip's last stop; null when the
          * pack cannot say. */
         val towards: String? = null,
+        val path: List<TransitTripPoint> = emptyList(),
     ) : TransitTripLeg {
         override val from: TransitTripPoint get() = board.point
         override val to: TransitTripPoint get() = alight.point
@@ -68,6 +69,7 @@ internal data class TransitTripPlan(
             clock: Int,
             stop: (Int) -> TransitTripStop?,
             line: (TransitLeg.Ride) -> String,
+            ridePath: (TransitLeg.Ride) -> List<TransitTripPoint> = { emptyList() },
         ): TransitTripPlan? {
             val legs = mutableListOf<TransitTripLeg>()
             // Router timestamps are offsets from this query, including overnight trips.
@@ -93,7 +95,7 @@ internal data class TransitTripPlan(
                         val board = stop(leg.from) ?: return null
                         val alight = stop(leg.to) ?: return null
                         val towards = if (leg.towards >= 0) stop(leg.towards)?.name else null
-                        legs.add(TransitTripLeg.Ride(line(leg), board, alight, clock + leg.departure, clock + leg.arrival, towards))
+                        legs.add(TransitTripLeg.Ride(line(leg), board, alight, clock + leg.departure, clock + leg.arrival, towards, ridePath(leg)))
                         at = clock + leg.arrival
                         here = alight.point
                     }
@@ -145,7 +147,7 @@ internal class TransitGuidance(val plan: TransitTripPlan) {
         val index = plan.legs.indexOfFirst { epoch < it.endEpoch }.let { if (it < 0) plan.legs.lastIndex else it }
         val leg = plan.legs[index]
         val remaining = (plan.arrivalEpoch - epoch).coerceAtLeast(0)
-        val offCourse = distanceFromLeg(leg, position) > offCourseMetres
+        val offCourse = isOffCourse(leg, position)
         return when (leg) {
             is TransitTripLeg.Walk -> {
                 val target = leg.stop
@@ -187,10 +189,19 @@ internal class TransitGuidance(val plan: TransitTripPlan) {
         }
     }
 
-    /** How far the fix is from the straight line of the leg being followed. */
-    private fun distanceFromLeg(leg: TransitTripLeg, position: TransitTripPoint): Double {
-        val a = leg.from
-        val b = leg.to
+    /** Follow the same clipped vehicle path as the map. On a long curving
+     * ride a passenger can be kilometres from the chord between its stops. */
+    private fun isOffCourse(leg: TransitTripLeg, position: TransitTripPoint): Boolean {
+        if (leg is TransitTripLeg.Ride && leg.path.size >= 2) {
+            for (i in 1 until leg.path.size) {
+                if (distance(leg.path[i - 1], leg.path[i], position) <= offCourseMetres) return false
+            }
+            return true
+        }
+        return distance(leg.from, leg.to, position) > offCourseMetres
+    }
+
+    private fun distance(a: TransitTripPoint, b: TransitTripPoint, position: TransitTripPoint): Double {
         val metresPerDegreeLat = 111_320.0
         val metresPerDegreeLon = 111_320.0 * cos(Math.toRadians((a.lat + b.lat) / 2))
         val bx = (b.lon - a.lon) * metresPerDegreeLon

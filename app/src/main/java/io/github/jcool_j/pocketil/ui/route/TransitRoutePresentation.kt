@@ -42,10 +42,9 @@ internal data class TransitRoutePresentation(val header: String, val warning: St
                         }
                         // Which line to take belongs on the ride itself: without it the
                         // row says where to get on and off but not what to board.
-                        val line = routeLabel(leg.trip)?.trim().orEmpty()
-                        val towards = if (leg.towards >= 0) stopLabel(leg.towards) else null
-                        val direction = if (towards.isNullOrBlank()) "" else " · לכיוון $towards"
-                        val route = if (line.isEmpty()) "" else "קו $line$direction · "
+                        val line = routeLabel(leg.trip)?.trim().orEmpty().ifBlank { "לא ידוע" }
+                        val towards = if (leg.towards >= 0) stopLabel(leg.towards) else stopLabel(leg.to)
+                        val route = "קו $line · לכיוון $towards · "
                         "$route${stopLabel(leg.from)} ← ${stopLabel(leg.to)}\n$times\n$cost"
                     }
                     is TransitLeg.Access -> if (leg.seconds == 0) null else "הליכה לתחנת ${stopLabel(leg.stop)}, ${minute(leg.seconds)} דקות"

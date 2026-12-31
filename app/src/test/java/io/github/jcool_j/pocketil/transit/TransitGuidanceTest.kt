@@ -120,4 +120,14 @@ class TransitGuidanceTest {
         events.routeChanged()
         assertTrue(events.shouldVibrate(state))
     }
+
+    @Test fun aPassengerOnACurvedLineIsNotOffCourse() {
+        val trip = plan()
+        val ride = trip.legs[1] as TransitTripLeg.Ride
+        val bend = TransitTripPoint(32.12, 34.81)
+        val routed = ride.copy(path = listOf(ride.from, bend, ride.to))
+        val guidance = TransitGuidance(trip.copy(legs = listOf(trip.legs[0], routed, trip.legs[2])))
+        assertFalse(guidance.update(bend, 600).offCourse)
+        assertTrue(guidance.update(bend.copy(lat = 32.16), 600).offCourse)
+    }
 }

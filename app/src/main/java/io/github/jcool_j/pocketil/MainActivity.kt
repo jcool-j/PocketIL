@@ -1339,10 +1339,16 @@ class MainActivity : ComponentActivity() {
         val vibrator = getSystemService(android.os.Vibrator::class.java) ?: return
         if (!vibrator.hasVibrator()) return
         val pattern = longArrayOf(0, 400, 200, 400)
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            vibrator.vibrate(android.os.VibrationEffect.createWaveform(pattern, -1))
+        val effect = android.os.VibrationEffect.createWaveform(pattern, -1)
+        // Explicit notification usage lets the system apply the user's alert
+        // preferences when the activity is in the background.
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            vibrator.vibrate(effect, android.os.VibrationAttributes.Builder()
+                .setUsage(android.os.VibrationAttributes.USAGE_NOTIFICATION).build())
         } else {
-            @Suppress("DEPRECATION") vibrator.vibrate(pattern, -1)
+            @Suppress("DEPRECATION")
+            vibrator.vibrate(effect, android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION).build())
         }
     }
 

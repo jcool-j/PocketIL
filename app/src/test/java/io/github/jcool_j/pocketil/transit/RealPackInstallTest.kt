@@ -28,18 +28,19 @@ class RealPackInstallTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val files = context.filesDir
         File(files, "transit-store").deleteRecursively()
-        val root = File(files, "transit-store").apply { mkdirs() }
-        val staging = File(root, "stage-resume")
-        source.copyRecursively(staging, overwrite = true)
-        val manifest = File(staging, "generation.manifest").readBytes()
-        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(manifest)
-            .joinToString("") { "%02x".format(it) }
-
-        val store = TransitGenerationStore(root)
-        store.installPack(digest, staging)
-        File(root, "pin").writeText(digest)
-
         val installer = TransitPackInstaller(files)
+        val archive = System.getenv("REAL_PACK_ZIP")
+        if (!archive.isNullOrBlank()) {
+            File(archive).inputStream().use { installer.importPack(it, {}, {}) }
+        } else {
+            val root = File(files, "transit-store").apply { mkdirs() }
+            val staging = File(root, "stage-resume")
+            source.copyRecursively(staging, overwrite = true)
+            val manifest = File(staging, "generation.manifest").readBytes()
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(manifest)
+                .joinToString("") { "%02x".format(it) }
+            TransitGenerationStore(root).installPack(digest, staging)
+        }
         assertTrue("the real pack did not report as installed", installer.status().installed)
         assertTrue("routing did not open the real pack", OfflineTransitRoute.forInstalled(files) != null)
     }
