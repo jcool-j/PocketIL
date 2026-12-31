@@ -61,4 +61,43 @@ class TransitPrivatePackHostTest {
             assertTrue(foot.access(start.coordinate,listOf(end)).isNotEmpty())
         }
     }
+
+    /** Local benchmark, never write a stop, line, timetable or endpoint to a log. */
+    @Test fun privateTransferQueryMeasuresGraphRouting() {
+        val dir = System.getenv("POCKETIL_PRIVATE_TEST_PACK")
+        val pin = System.getenv("POCKETIL_PRIVATE_TEST_PIN")
+        assumeTrue(dir != null && pin != null)
+        val pack = TransitPackManifest.verify(File(checkNotNull(dir)), File(checkNotNull(pin)).readText().trim())
+        val source = CompactTransitDaySource.fromPack(pack, ::transitTestDb)
+        val day = generateSequence(source.first) { it.plusDays(1) }.takeWhile { it <= source.last }
+            .first { it.dayOfWeek.value !in 5..6 }
+        val start = day.atTime(8,0).atZone(java.time.ZoneId.of("Asia/Jerusalem"))
+        val origin = TransitCoordinate(32.0735,34.7795)
+        val destinations = listOf(TransitCoordinate(32.1120,34.8000), TransitCoordinate(32.0933,34.8683),
+            TransitCoordinate(32.0328,34.8321), TransitCoordinate(32.0841,34.8860))
+        val runtime = Runtime.getRuntime()
+        var high = 0L
+        val elapsed = mutableListOf<Long>()
+        var walks = 0
+        requireNotNull(TransitFootAccess.open(pack.foot)).use { foot ->
+            val planner = CoordinateTransitPlanner(source, foot)
+            for (to in destinations) {
+                val t = System.nanoTime()
+                val result = planner.plan(start.toInstant(), 7200, origin, to) {
+                    high = maxOf(high, runtime.totalMemory() - runtime.freeMemory())
+                }
+                elapsed.add((System.nanoTime()-t)/1_000_000)
+                if (result !is TransitPlanResult.Found) continue
+                for (walk in result.itinerary.legs.filterIsInstance<TransitLeg.Transfer>()) {
+                    if (walk.from == walk.to) continue
+                    val actual = checkNotNull(foot.transferSeconds(checkNotNull(source.stopCoordinate(walk.from)),
+                        checkNotNull(source.stopCoordinate(walk.to))))
+                    assertEquals(maxOf(actual, 20), walk.seconds)
+                    walks++
+                }
+            }
+        }
+        println("PRIVATE_BENCHMARK ms=$elapsed sampledHeapMiB=${high shr 20} verifiedWalks=$walks")
+        assertTrue("No between-stop transfer in the sample", walks > 0)
+    }
 }
