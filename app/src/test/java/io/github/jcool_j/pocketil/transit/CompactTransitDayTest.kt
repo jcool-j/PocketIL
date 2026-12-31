@@ -55,8 +55,9 @@ class CompactTransitDayTest {
         assertEquals(600, estimate.itinerary.arrival)
         assertEquals(last, estimate.coverageEnd)
         assertTrue(first in estimate.sourceDates)
-        assertEquals(TransitPlanResult.NoHistoricalPattern(last),
-            planner.plan(expiredSunday.plusDays(1).atStartOfDay(clock.zone).toInstant(), 3600, access, end))
+        // No Monday template, but Sunday's 24:05 trip still serves Monday morning.
+        assertEquals(300, (planner.plan(expiredSunday.plusDays(1).atStartOfDay(clock.zone).toInstant(),
+            3600, access, end) as TransitPlanResult.Estimated).itinerary.arrival)
         assertEquals(TransitPlanResult.NoHistoricalPattern(last),
             planner.plan(expiredSunday.minusDays(1).atStartOfDay(clock.zone).toInstant(), 3600, access, end))
         assertTrue(planner.plan(expiredSunday.atStartOfDay(clock.zone).plusHours(12).toInstant(),

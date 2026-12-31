@@ -132,7 +132,33 @@ class TransitRouterTest {
         assertEquals(listOf(date.plusDays(1), date), loaded)
         val expired = planner.plan(clock.origin(date.plusDays(2)).toInstant(), 3600, access, egress)
         assertEquals(TransitPlanResult.NoHistoricalPattern(date.plusDays(1)), expired)
-        assertEquals(2, loaded.size)
+        assertEquals(listOf(date.plusDays(1), date, date.plusDays(1)), loaded)
+    }
+
+    @Test fun finalNightPreservesPublishedTripsAndCancellationsAcrossExpiry() {
+        val last = LocalDate.of(2026, 12, 31)
+        var cancelled = false
+        val source = object : TransitDaySource {
+            override val first = last.minusWeeks(1)
+            override val last = LocalDate.of(2026, 12, 31)
+            override val maxServiceSeconds = 90_000
+            override val stopCount = 2
+            override val transfers = Array<List<TransitWalkEdge>>(2) { emptyList() }
+            override fun latestRegularDate(weekday: java.time.DayOfWeek) =
+                if (weekday == last.dayOfWeek) first else null
+            override fun patternsForActiveDate(date: LocalDate): List<TransitPattern> =
+                if (date == first || date == last && !cancelled)
+                    listOf(TransitPattern(intArrayOf(0, 1), listOf(trip(1, intArrayOf(86_520, 86_700)))))
+                else emptyList()
+        }
+        val midnight = last.plusDays(1).atStartOfDay(java.time.ZoneId.of("Asia/Jerusalem")).toInstant()
+        fun plan(offset: Long) = TransitPlanner(source).plan(midnight.plusSeconds(offset), 900,
+            listOf(TransitAccess(0, 0)), listOf(TransitAccess(1, 0)))
+        assertEquals(360, (plan(-60) as TransitPlanResult.Found).itinerary.arrival)
+        assertEquals(300, (plan(0) as TransitPlanResult.Estimated).itinerary.arrival)
+        cancelled = true
+        assertEquals(TransitPlanResult.NoRouteInWindow, plan(-60))
+        assertEquals(TransitPlanResult.NoHistoricalPattern(last), plan(0))
     }
 
     @Test fun fareNeverGuessesMissingOrAmbiguousRules() {
