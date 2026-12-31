@@ -46,4 +46,31 @@ class TransitRoutePanelTest {
         val covered = texts(panel.buildView())
         assertTrue(covered.any { "₪8.50" in it }); assertFalse(covered.any { "בערך" in it || "שגויות" in it })
     }
+
+    /** A rider has to be told which line to board, on the ride itself. */
+    @Test fun everyRideNamesItsLine() {
+        val ctx = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val panel = RoutePanel(ctx, Fonts(ctx.assets))
+        ctx.setContentView(panel.buildView())
+        val day = LocalDate.of(2026, 12, 17)
+        val first = TransitLeg.Ride(7, 0, 0, 1, 1, 2, 60, 300, 9)
+        val second = TransitLeg.Ride(11, 0, 0, 1, 2, 3, 400, 700, 12)
+        val epoch = Instant.parse("2026-12-20T22:00:00Z")
+        val result = TransitPlanResult.Found(epoch, TransitItinerary(700, listOf(first, second)))
+        val presentation = TransitRoutePresentation.from(result, { "תחנה $it" }, { trip -> if (trip == 7) "5" else "18" }) {
+            listOf(TransitFareLookup.PricedRide(first, TransitStandardFare(850, "ILS")),
+                TransitFareLookup.PricedRide(second, TransitStandardFare(850, "ILS")))
+        }
+        panel.showTransit("יעד בדיקה", presentation)
+        val body = texts(panel.buildView())
+        val rideRows = presentation.lines.filter { it.contains("←") }
+        assertEquals(2, rideRows.size)
+        assertTrue("the first ride does not name its line: $rideRows", rideRows[0].startsWith("קו 5 · "))
+        assertTrue("the second ride does not name its line: $rideRows", rideRows[1].startsWith("קו 18 · "))
+        assertTrue("the first ride does not name its direction: $rideRows",
+            rideRows[0].contains("לכיוון תחנה 9"))
+        assertTrue("the second ride does not name its direction: $rideRows",
+            rideRows[1].contains("לכיוון תחנה 12"))
+        assertTrue("the line is not drawn on the panel: $body", body.any { "קו 5" in it })
+    }
 }
