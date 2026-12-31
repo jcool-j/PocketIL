@@ -1,6 +1,7 @@
 package io.github.jcool_j.pocketil.transit
 
-/** Times are elapsed seconds from a common query epoch, not seconds modulo 24h.
+/** Service-day seconds can exceed 24 hours. TransitPattern.offset converts them
+ * to elapsed seconds from the query epoch during each scan.
  * The pack reader must expand exact calendars (including exceptions and previous
  * service-day trips running after midnight) and exclude malformed trips. */
 internal class TransitTrip(
@@ -17,7 +18,7 @@ internal class TransitTrip(
     }
 }
 
-internal class TransitPattern(val stops: IntArray, val trips: List<TransitTrip>) {
+internal class TransitPattern(val stops: IntArray, val trips: List<TransitTrip>, val offset: Int = 0) {
     init { require(stops.size >= 2 && trips.all { it.arrivals.size == stops.size }) }
 }
 
@@ -122,14 +123,16 @@ internal class TransitRouter(
                     for (i in p.stops.indices) {
                         val stop = p.stops[i]
                         val before = boarded
-                        if (before != null && t.canAlight[i] && t.arrivals[i] < endExclusive) {
-                            improve(arrivals, stop, t.arrivals[i], {
+                        val arrival = t.arrivals[i] + p.offset
+                        val departure = t.departures[i] + p.offset
+                        if (before != null && t.canAlight[i] && arrival < endExclusive) {
+                            improve(arrivals, stop, arrival, {
                                 TransitLeg.Ride(t.id, t.shapeId, boardIndex, i, p.stops[boardIndex], stop,
-                                    t.departures[boardIndex], t.arrivals[i], p.stops[p.stops.size - 1])
+                                    t.departures[boardIndex] + p.offset, arrival, p.stops[p.stops.size - 1])
                             }, before)
                         }
                         val at = ready[stop]
-                        if (before == null && at != null && t.canBoard[i] && t.departures[i] >= at.time && t.departures[i] < endExclusive) {
+                        if (before == null && at != null && t.canBoard[i] && departure >= at.time && departure < endExclusive) {
                             boarded = at
                             boardIndex = i
                         }
