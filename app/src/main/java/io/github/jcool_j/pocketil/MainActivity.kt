@@ -401,7 +401,6 @@ class MainActivity : ComponentActivity() {
                 io.github.jcool_j.pocketil.ui.TransitPanelStatus(
                     status.installed, status.first, status.last, status.bytes)
             },
-            onTransitInstall = { installTransitPack() },
             onTransitImport = { transitImportLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
             onTransitExport = { transitExportLauncher.launch("pocketil-transit.zip") },
             onTransitDelete = { deleteTransitPack() },
@@ -1082,17 +1081,11 @@ class MainActivity : ComponentActivity() {
         frameRouteOnMap(route.points)
     }
 
-    /** One optional action: walking graph, ministry feed, build and switch. */
-    private fun installTransitPack() = runTransitWork("מתחיל") { report ->
-        transitInstaller.install({ progress -> report(progress.label, progress.percent) }, { true })
-        requireTransitInstalled()
-    }
-
-    /** The work reported success; make sure the pack is really there and usable. */
+    /** The import reported success; make sure the pack is really there and usable. */
     private fun requireTransitInstalled() {
         val status = transitInstaller.status()
         if (!status.installed) {
-            throw java.io.IOException("החבילה נבנתה אבל האפליקציה לא מזהה אותה כמותקנת")
+            throw java.io.IOException("הקובץ יובא אבל האפליקציה לא מזהה אותו כמותקן")
         }
     }
 
@@ -1100,7 +1093,7 @@ class MainActivity : ComponentActivity() {
         if (transitBusy) return
         AlertDialog.Builder(this)
             .setTitle("מחיקת נתוני התחבורה")
-            .setMessage("החבילה תוסר מהמכשיר ותכנון מסלול בתחבורה ציבורית ייכבה. אפשר להוריד או לייבא אותה שוב.")
+            .setMessage("החבילה תוסר מהמכשיר ותכנון מסלול בתחבורה ציבורית ייכבה. אפשר לייבא אותה שוב מהקובץ.")
             .setNegativeButton("ביטול", null)
             .setPositiveButton("מחיקה") { _, _ ->
                 transitInstaller.delete()
