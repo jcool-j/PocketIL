@@ -502,7 +502,9 @@ class SettingsPanel(
             }
         }
         renderTransitRows()
-        refreshMain()
+        // refreshMain() routes a transit refresh back here, so calling it while
+        // this page is the visible one recursed until the stack ran out.
+        if (page != Page.TRANSIT) refreshMain()
     }
 
     private fun renderTransitRows() {
