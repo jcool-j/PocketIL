@@ -98,13 +98,12 @@ internal class TransitPlanner(private val source: TransitDaySource, private val 
             checkActive()
             for (p in source.patternsInWindow(date, start - offset, end - offset, checkActive)) {
                 checkActive()
-                val trips = p.trips.mapNotNull { t ->
-                    if (t.departures.first() + offset >= end || t.arrivals.last() + offset < start) null
-                    else TransitTrip(t.id, t.shapeId,
-                        IntArray(t.arrivals.size) { t.arrivals[it] + offset },
-                        IntArray(t.departures.size) { t.departures[it] + offset }, t.canBoard, t.canAlight)
+                // Keep a single set of decoded arrays per service day, even
+                // when the walking graph requires multiple routing rounds.
+                val trips = p.trips.filter { t ->
+                    t.departures.first() + offset < end && t.arrivals.last() + offset >= start
                 }
-                if (trips.isNotEmpty()) combined.add(TransitPattern(p.stops, trips))
+                if (trips.isNotEmpty()) combined.add(TransitPattern(p.stops, trips, offset))
             }
         }
         return combined
