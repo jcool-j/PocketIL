@@ -12,12 +12,13 @@ internal object PackSwapper {
     const val DB = "israel_directory.db"
     const val MAP = "israel_map.pmtiles"
     const val ROUTING = "israel_routing"
+    const val COMPONENTS = "data_components.txt"
     const val VERSION = "data_version.txt"
     const val STAGING = "data_pack_tmp"
     const val BACKUP = "data_pack_backup"
     const val MARKER = "data_pack_swap.inprogress"
     private val required = listOf(DB, MAP, ROUTING)
-    private val members = required + VERSION
+    private val members = required + listOf(VERSION, COMPONENTS)
 
     private fun complete(root: File) = File(root, DB).isFile && File(root, MAP).isFile &&
         File(root, "$ROUTING/properties").isFile
@@ -59,6 +60,7 @@ internal object PackSwapper {
             }
             for (name in members) {
                 if (name == VERSION && version == null) continue
+                if (name == COMPONENTS && !File(staging, name).isFile) continue
                 rename(File(staging, name), File(root, name))
             }
             if (!complete(root) || !marker.delete()) throw IOException("Cannot commit offline pack")
@@ -71,6 +73,24 @@ internal object PackSwapper {
             return false
         } finally {
             staging.deleteRecursively()
+        }
+    }
+
+    /** A confirmed removal has the same rollback boundary as an install. */
+    @Synchronized
+    fun remove(root: File, rename: (File, File) -> Unit = ::move): Boolean {
+        val backup = File(root, BACKUP)
+        return try {
+            if (!repair(root) || !backup.mkdir()) return false
+            val originals = members.filter { File(root, it).exists() }
+            record(root, originals)
+            for (name in originals) rename(File(root, name), File(backup, name))
+            if (!File(root, MARKER).delete()) throw IOException("Cannot commit removal")
+            backup.deleteRecursively()
+            true
+        } catch (_: Exception) {
+            runCatching { repair(root) }
+            false
         }
     }
 
