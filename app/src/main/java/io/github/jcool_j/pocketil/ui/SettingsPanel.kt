@@ -44,7 +44,6 @@ class SettingsPanel(
     private val hasCrashLog: () -> Boolean = { false },
     private val diagnosticsText: () -> String = { "" },
     private val transitStatus: () -> TransitPanelStatus = { TransitPanelStatus(false, null, null, 0) },
-    private val onTransitInstall: () -> Unit = {},
     private val onTransitImport: () -> Unit = {},
     private val onTransitExport: () -> Unit = {},
     private val onTransitDelete: () -> Unit = {},
@@ -138,7 +137,7 @@ class SettingsPanel(
         return when {
             status.installed && status.last != null -> "מותקן · תוקף עד ${status.last}"
             status.installed -> "מותקן במכשיר"
-            else -> "לא מותקן · הורדה אופציונלית"
+            else -> "לא מותקן · ייבוא מקובץ"
         }
     }
 
@@ -423,22 +422,15 @@ class SettingsPanel(
         transitProgressView = progress
 
         content.addView(context.panelText(fonts,
-            "הנתונים אופציונליים. ההורדה כוללת את גרף ההליכה ואת קובץ משרד התחבורה, " +
-                "והקובץ של המשרד נמחק מהמכשיר מיד לאחר העיבוד. תכנון מסלול בתחבורה ציבורית " +
-                "יפעל רק אחרי שהנתונים מותקנים.", 13f, context.palette.textSecondary).apply {
+            "נתוני התחבורה לא נבנים בתוך PocketIL. בונים אותם בכלי הנפרד למחשב או בכלי לאנדרואיד, " +
+                "ומייבאים לכאן את הקובץ שהם יוצרים. תכנון מסלול בתחבורה ציבורית יפעל רק " +
+                "אחרי שהחבילה מיובאת ומותקנת.", 13f, context.palette.textSecondary).apply {
             setPadding(context.dp(16), 0, context.dp(16), context.dp(4))
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
-        val actions = settingsGroup("הורדה ועיבוד")
-        actions.addView(settingsRow(R.drawable.ic_download_24, "הורדה ועיבוד של נתוני התחבורה",
-            "ניווט והליכה ונתוני משרד התחבורה. נדרש חיבור לאינטרנט.", titleColor = context.palette.accent) {
-            if (!transitBusy) {
-                setTransitError(null)
-                onTransitInstall()
-            }
-        })
+        val actions = settingsGroup("ייבוא מקובץ")
         actions.addView(settingsRow(R.drawable.ic_import_24, "ייבוא חבילת תחבורה מקובץ",
-            "קובץ שיצרו האפליקציה או התוכנה הנפרדות") {
+            "קובץ ה-ZIP שכלי המחשב או כלי האנדרואיד יצרו", titleColor = context.palette.accent) {
             if (!transitBusy) {
                 setTransitError(null)
                 onTransitImport()
