@@ -1,20 +1,29 @@
 package io.github.jcool_j.pocketil.transit
 
+import android.database.sqlite.SQLiteDatabase
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.zip.ZipFile
 
 /**
- * The whole optional transit flow on a real device or emulator, with the real
- * ministry feed and the real walking graph: download, build, check, install,
- * report as installed, plan a real route, then export, delete and import.
+ * The whole optional transit flow on a real device or emulator, starting from
+ * the pack file a standalone tool built from the real ministry feed and the
+ * real walking graph: import, check, install, report as installed, plan a real
+ * route that changes line mid-trip, then export, delete and import back.
+ *
+ * The app itself never downloads or builds the pack, so this test takes the
+ * file the harness puts on the device: the Android tool's own output, or the
+ * computer tool's. The path comes from the `pack` instrumentation argument and
+ * defaults to `pack.zip` in the app's external files directory.
  *
  * Run with:
  *   adb shell am instrument -w -e class \
  *     io.github.jcool_j.pocketil.transit.TransitRealFlowTest \
+ *     -e pack /sdcard/Android/data/io.github.jcool_j.pocketil/files/pack.zip \
  *     io.github.jcool_j.pocketil.test/androidx.test.runner.AndroidJUnitRunner
  */
 class TransitRealFlowTest {
@@ -23,29 +32,63 @@ class TransitRealFlowTest {
 
     private fun note(line: String) {
         log.append(line).append('\n')
+        println("TRANSIT-FLOW " + line)
+    }
+
+    private fun packToImport(): File {
+        val arguments = InstrumentationRegistry.getArguments()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val named = arguments.getString("pack")
+        val file = if (named.isNullOrBlank()) File(context.getExternalFilesDir(null), "pack.zip") else File(named)
+        assertTrue("the pack to import is missing: " + file, file.isFile && file.length() > 0)
+        return file
+    }
+
+    /** The tool has to link stops that can be walked between: without that table
+     * the router can only continue on the stop it alighted at, so a journey that
+     * changes line is unreachable. */
+    private fun checkTransfers(pack: File, context: android.content.Context): Int {
+        val extracted = File(context.cacheDir, "pack-timetable-check.sqlite")
+        extracted.delete()
+        ZipFile(pack).use { archive ->
+            val entry = archive.getEntry("timetable.sqlite")
+            assertTrue("the pack carries no timetable", entry != null)
+            archive.getInputStream(entry).use { input ->
+                extracted.outputStream().use { output -> input.copyTo(output, 1 shl 16) }
+            }
+        }
+        val db = SQLiteDatabase.openDatabase(extracted.path, null, SQLiteDatabase.OPEN_READONLY)
+        val links = try {
+            db.rawQuery("SELECT count(*) FROM transfers", null).use { if (it.moveToFirst()) it.getInt(0) else -1 }
+        } finally {
+            db.close()
+            extracted.delete()
+        }
+        return links
     }
 
     @Test
-    fun installsPlansExportsAndImportsTheRealPack() {
+    fun importsPlansExportsAndImportsTheRealPack() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val files = context.filesDir
         val output = File(context.getExternalFilesDir(null) ?: files, "transit-real-flow.log")
         try {
-            File(files, "transit-export.zip").delete()
+            val pack = packToImport()
+            note("pack: " + pack.path + ", " + pack.length() + " bytes")
+            val links = checkTransfers(pack, context)
+            note("pack: " + links + " transfer links")
+            assertTrue("the tool's pack carries no transfer links, so no journey can change line",
+                links > 0)
+
             val installer = TransitPackInstaller(files)
-            if (installer.status().installed) {
-                // The button test already downloaded and built this pack; keep it
-                // so the run costs one real download, not two.
-                note("install: skipped, a pack is already installed")
-            } else {
-                File(files, "transit-store").deleteRecursively()
-                note("install: start")
-                val started = System.currentTimeMillis()
-                installer.install(
+            File(files, "transit-export.zip").delete()
+            val started = System.currentTimeMillis()
+            pack.inputStream().use { input ->
+                installer.importPack(input,
                     { progress -> note("  " + progress.phase + " " + progress.label + " " + progress.percent + "%") },
                     { true })
-                note("install: finished in " + (System.currentTimeMillis() - started) / 1000 + "s")
             }
+            note("import: finished in " + (System.currentTimeMillis() - started) / 1000 + "s")
 
             val status = installer.status()
             assertTrue("the pack was not reported as installed", status.installed)
@@ -60,7 +103,7 @@ class TransitRealFlowTest {
             val day = LocalDate.parse(status.first!!).plusDays(1)
             val departure = day.atTime(8, 0).atZone(ZoneId.of("Asia/Jerusalem")).toInstant()
             // About 5 km across Tel Aviv, so a real journey needs a ride and a
-            // transfer rather than a short walk.
+            // change of line rather than a short walk.
             val planned = engine!!.plan(TransitCoordinate(32.0735, 34.7795),
                 TransitCoordinate(32.1120, 34.8000), departure, { true })
             assertTrue("no route result at all", planned != null)
@@ -72,6 +115,32 @@ class TransitRealFlowTest {
             note("route: " + planned.map.rides.size + " rides, " + planned.map.walks.size + " walks")
             assertTrue("the route has no ride at all, only walking: " + planned.panel.header,
                 planned.map.rides.isNotEmpty())
+            assertTrue("the route does not change line mid-trip, so the transfer links were not used: "
+                    + planned.panel.header, planned.map.rides.size >= 2)
+            val trip = planned.trip
+            assertTrue("the route came back without a trip", trip != null)
+            val rides = trip!!.legs.filterIsInstance<TransitTripLeg.Ride>()
+            assertTrue("the trip has " + rides.size + " rides", rides.size >= 2)
+            note("trip: " + rides.size + " rides, change at " + rides[0].alight.name +
+                " to line " + rides[1].line)
+            // A rider has to be told which line to board, on the ride itself.
+            for (ride in rides) {
+                assertTrue("a ride names no line: " + ride.line, ride.line.isNotBlank() &&
+                    ride.line != "לא ידוע")
+                note("line: " + ride.line + " " + ride.board.name + " -> " + ride.alight.name)
+            }
+            val rideRows = planned.panel.lines.filter { it.contains("←") }
+            assertTrue("no ride row on the panel", rideRows.isNotEmpty())
+            for (row in rideRows) {
+                assertTrue("a ride row names no line: " + row.replace('\n', ' '),
+                    row.startsWith("קו "))
+                assertTrue("a ride row names no direction: " + row.replace('\n', ' '),
+                    row.contains("לכיוון "))
+            }
+            for (ride in rides) {
+                assertTrue("a ride carries no direction: " + ride.line + " / " + ride.towards,
+                    !ride.towards.isNullOrBlank())
+            }
 
             val exported = File(files, "transit-export.zip")
             exported.outputStream().use { installer.exportPack(it) }
