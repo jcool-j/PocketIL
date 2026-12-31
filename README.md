@@ -25,6 +25,22 @@ The links below always point to the latest release (`app-latest`).
 | `israel_directory.db` | SQLite (FTS5 + R-Tree) | Businesses, addresses, phones. Instant text search + nearby search |
 | `israel_routing.zip` | GraphHopper 9.1 graph (car, CH + turn costs) | Offline in-app turn-by-turn routing with Hebrew instructions |
 
+## תחבורה ציבורית (אופציונלי) | Optional public transit
+
+**בתהליך בדיקה.** גרסת PocketIL הציבורית 0.8.0 אינה כוללת את הניווט הזה. ההורדות הקיימות של הכלים ישנות. לבדיקת הענף יש לבנות את הכלים [מקוד המקור המתאים](https://github.com/jcool-j/pocketil-transit/tree/feature/transit-guidance-validation).
+
+| כלי | קישור להורדה לאחר אישור העדכון |
+| --- | --- |
+| אנדרואיד | [אפליקציה נפרדת להכנת החבילה](https://github.com/jcool-j/pocketil-transit/releases/download/tool-latest/pocketil-transit-tool.apk) |
+| Windows, macOS, Linux עם Java 17 ומעלה | [קובץ JAR למחשב](https://github.com/jcool-j/pocketil-transit/releases/download/tool-latest/pocketil-transit-tool.jar) |
+
+1. מורידים את הנתונים ובונים את החבילה באחד הכלים. שומרים את `pocketil-transit-pack.zip` בלי לחלץ אותו.
+2. ב־PocketIL בוחרים **הגדרות ← ניווט ותחבורה ציבורית ← ייבוא חבילת תחבורה מקובץ**. לאחר החלפה אפשר לחזור לחבילה הקודמת.
+3. פותחים כרטיס עסק או כתובת, בוחרים **תחבורה ציבורית** ואז **התחלת ניווט**. נדרשת הרשאת מיקום. להצגת ההוראות ברקע יש לאפשר התראות.
+4. אחרי שפג תוקף הנתונים, השעות משוערות והתעריף אינו מאומת. יש לבדוק את הנסיעה מול המפעיל. במעברים בין תחנות ייתכנו מכשולים שאינם נכללים בחישוב.
+
+The helpers fetch the Ministry feed and OpenStreetMap walking graph locally. PocketIL only imports the resulting ZIP. The optional package does not replace the map, directory or driving files. Import only a package you built or trust. Checksums detect corruption and do not authenticate a sender. Do not redistribute Ministry data or derived packs. See the [candidate notes and device checks](docs/transit-validation.md).
+
 ## ממשק וניווט | Interface and navigation
 
 שיפורי הממשק והניווט בגרסה 0.6.0:

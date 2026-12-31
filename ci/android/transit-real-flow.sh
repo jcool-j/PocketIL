@@ -75,8 +75,15 @@ run() {
 seed() {
     local pkg=$1 name=$2 file=$3
     adb shell run-as "$pkg" mkdir -p files/seed
-    adb exec-in run-as "$pkg" sh -c "cat > files/seed/$name" < "$file"
-    adb shell run-as "$pkg" ls -l "files/seed/$name"
+    # exec-in can return before a small fixture is even opened. Shell v2
+    # without a PTY waits for dd to close the file and reports its exit code.
+    local staged="files/seed/$name.part" expected actual
+    expected=$(sha256sum "$file" | cut -d' ' -f1)
+    adb shell -T run-as "$pkg" dd "of=$staged" bs=65536 < "$file" >/dev/null
+    actual=$(adb shell run-as "$pkg" sha256sum "$staged" | cut -d' ' -f1)
+    [[ "$expected" == "$actual" ]] || { echo "incomplete private transfer: $name"; return 1; }
+    adb shell run-as "$pkg" mv "$staged" "files/seed/$name"
+    echo "Verified private transfer of $name"
 }
 seed "$tool" foot.zip "$foot_zip"
 seed "$tool" feed.zip "$feed_zip"

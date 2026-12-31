@@ -9,7 +9,7 @@ on:
       tools_ref:
         description: Reviewed helper commit or branch
         required: true
-        default: e17bc07e943623801c311eec643860b67784112c
+        default: 31d1b4a7483dfef8567c57165a460fae3fe528ca
       synthetic:
         type: boolean
         description: Use only the synthetic GTFS fixture
