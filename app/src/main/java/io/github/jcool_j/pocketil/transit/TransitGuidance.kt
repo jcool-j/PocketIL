@@ -69,6 +69,7 @@ internal data class TransitTripPlan(
             line: (TransitLeg.Ride) -> String,
         ): TransitTripPlan? {
             val legs = mutableListOf<TransitTripLeg>()
+            // Router timestamps are offsets from this query, including overnight trips.
             var at = clock
             var here = origin
             for (leg in itinerary.legs) {
@@ -91,8 +92,8 @@ internal data class TransitTripPlan(
                         val board = stop(leg.from) ?: return null
                         val alight = stop(leg.to) ?: return null
                         val towards = if (leg.towards >= 0) stop(leg.towards)?.name else null
-                        legs.add(TransitTripLeg.Ride(line(leg), board, alight, leg.departure, leg.arrival, towards))
-                        at = leg.arrival
+                        legs.add(TransitTripLeg.Ride(line(leg), board, alight, clock + leg.departure, clock + leg.arrival, towards))
+                        at = clock + leg.arrival
                         here = alight.point
                     }
                     is TransitLeg.Egress -> {
@@ -103,7 +104,7 @@ internal data class TransitTripPlan(
                 }
             }
             if (legs.isEmpty()) return null
-            return TransitTripPlan(origin, destination, destinationName, itinerary.arrival, legs)
+            return TransitTripPlan(origin, destination, destinationName, clock + itinerary.arrival, legs)
         }
     }
 }
@@ -132,7 +133,7 @@ internal class TransitGuidance(val plan: TransitTripPlan) {
     /** Closer than this to the alight stop means it is time to get off. */
     private val getOffMetres = 180.0
     /** Beyond this from the leg being followed, the user has left the plan. */
-    private val offCourseMetres = 600.0
+    private val offCourseMetres = 2500.0
 
     fun update(position: TransitTripPoint, epoch: Int): State {
         val index = plan.legs.indexOfFirst { epoch < it.endEpoch }.let { if (it < 0) plan.legs.lastIndex else it }
@@ -145,11 +146,16 @@ internal class TransitGuidance(val plan: TransitTripPlan) {
                 val distance = position.metresTo(leg.to)
                 val minutes = ((leg.endEpoch - epoch).coerceAtLeast(0) + 59) / 60
                 if (target == null) {
-                    State(Phase.DONE, "הליכה ליעד", "עוד ${distance.round()} מ׳ · $minutes דקות",
+                    if (distance <= arrivedMetres) State(Phase.DONE, "הגעת ליעד", plan.destinationName,
+                        index, false, false, 0)
+                    else State(Phase.WALK, "הליכה ליעד", "עוד ${distance.round()} מ׳ · $minutes דקות",
                         index, false, offCourse, remaining)
                 } else if (distance <= arrivedMetres) {
+                    val next = plan.legs.getOrNull(index + 1) as? TransitTripLeg.Ride
                     State(Phase.WAIT, "הגעת לתחנת ${target.name}",
-                        "המשך לפי המסלול בתחנה", index, false, offCourse, remaining)
+                        if (next == null) "המשך לפי המסלול בתחנה"
+                        else "המתנה לקו ${next.line} · לכיוון ${next.towards ?: next.alight.name}",
+                        index, false, offCourse, remaining)
                 } else {
                     State(Phase.WALK, "הליכה לתחנת ${target.name}",
                         "עוד ${distance.round()} מ׳ · $minutes דקות", index, false, offCourse, remaining)
@@ -166,7 +172,7 @@ internal class TransitGuidance(val plan: TransitTripPlan) {
                         index, false, offCourse, remaining)
                     distance <= getOffMetres || epoch >= leg.endEpoch - 60 ->
                         State(Phase.RIDE, "לרדת בתחנה ${leg.alight.name}",
-                            "התחנה שלך · $minutes דקות", index, true, offCourse, remaining)
+                            "קו ${leg.line} · לכיוון ${leg.towards ?: leg.alight.name} · $minutes דקות", index, true, offCourse, remaining)
                     else -> State(Phase.RIDE, "נסיעה בקו ${leg.line}",
                         "לכיוון ${leg.towards ?: leg.alight.name} · רד בתחנת ${leg.alight.name} · עוד $minutes דקות",
                         index, false, offCourse, remaining)
@@ -181,8 +187,6 @@ internal class TransitGuidance(val plan: TransitTripPlan) {
         val b = leg.to
         val metresPerDegreeLat = 111_320.0
         val metresPerDegreeLon = 111_320.0 * cos(Math.toRadians((a.lat + b.lat) / 2))
-        val ax = 0.0
-        val ay = 0.0
         val bx = (b.lon - a.lon) * metresPerDegreeLon
         val by = (b.lat - a.lat) * metresPerDegreeLat
         val px = (position.lon - a.lon) * metresPerDegreeLon

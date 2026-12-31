@@ -31,13 +31,18 @@ internal class OfflineTransitRoute(private val store: TransitGenerationStore, pr
                 { source.routeLabel(it) }) {
                 source.pricesFor(it,pack.fares)
             }
-            val trip = (found as? TransitPlanResult.Found)?.let { settled ->
+            val journey = when (found) {
+                is TransitPlanResult.Found -> found.epoch to found.itinerary
+                is TransitPlanResult.Estimated -> found.epoch to found.itinerary
+                else -> null
+            }
+            val trip = journey?.let { (epoch, itinerary) ->
                 TransitTripPlan.from(
-                    itinerary = settled.itinerary,
+                    itinerary = itinerary,
                     origin = TransitTripPoint(origin.lat, origin.lon),
                     destination = TransitTripPoint(destination.lat, destination.lon),
                     destinationName = destinationName,
-                    clock = settled.epoch.epochSecond.toInt(),
+                    clock = epoch.epochSecond.toInt(),
                     stop = { id ->
                         val label = source.stopLabel(id)
                         val coordinate = source.stopCoordinate(id)

@@ -1154,7 +1154,8 @@ class MainActivity : ComponentActivity() {
      * verifies every file and that is far too slow for a UI thread. */
     private fun applyTransitAvailability() {
         val installed = transitInstaller.status().installed
-        if (!installed) transitEngine = null
+        // Replacement changes the pinned digest even though installed stays true.
+        transitEngine = null
         placeCard.onTransitRouteTo = if (installed) {
             { place -> withTransitEngine { engine -> onTransitRouteToPlace(place, engine) } }
         } else {
@@ -1167,7 +1168,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             val engine = withContext(Dispatchers.IO) { OfflineTransitRoute.forInstalled(filesDir) }
             if (engine == null) {
-                settings.setTransitError("הנתונים מותקנים אבל לא נטענו. אפשר למחוק ולהוריד שוב.")
+                settings.setTransitError("הנתונים מותקנים אבל לא נטענו. אפשר לייבא את הקובץ שוב.")
                 return@launch
             }
             transitEngine = engine
@@ -1212,9 +1213,6 @@ class MainActivity : ComponentActivity() {
             transitGuidance = result.trip?.let { TransitGuidance(it) }
             transitDestination = TransitCoordinate(place.lat, place.lon)
             transitDestinationName = place.name
-            // Without a trip there is nothing to follow: an estimated route from
-            // expired data has no timetable behind it, so the panel must not offer
-            // a button that would only close it.
             routePanel.showTransit(place.name,result.panel,result.map.legend(),
                 onStart = if (result.trip != null) ({ startTransitGuidance() }) else null)
             frameRouteOnMap((result.map.rides+result.map.walks).flatten().map { LatLng(it.lat,it.lon) })
@@ -1294,6 +1292,7 @@ class MainActivity : ComponentActivity() {
     private fun startTransitGuidance() {
         val guidance = transitGuidance ?: return
         transitGuidanceActive = true
+        updateChrome()
         locationController.setGuidanceRate(true)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val state = guidance.update(transitPoint(), transitNow())

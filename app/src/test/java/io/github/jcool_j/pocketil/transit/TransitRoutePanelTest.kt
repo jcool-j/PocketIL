@@ -73,4 +73,27 @@ class TransitRoutePanelTest {
             rideRows[1].contains("לכיוון תחנה 12"))
         assertTrue("the line is not drawn on the panel: $body", body.any { "קו 5" in it })
     }
+
+    @Test fun tappingStartKeepsTheTripAndHidesOnlyTheSummary() {
+        val ctx = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val panel = RoutePanel(ctx, Fonts(ctx.assets))
+        ctx.setContentView(panel.buildView())
+        var tripAvailable = true
+        var started = false
+        panel.onDismiss = { tripAvailable = false }
+        panel.showTransit("יעד", TransitRoutePresentation("מסלול משוער", "תוקף הנתונים הסתיים", emptyList()),
+            onStart = { started = tripAvailable })
+        fun findButton(view: View): View? = when (view) {
+            is TextView -> view.takeIf { it.text.toString() == "התחלת ניווט" }
+            is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { findButton(view.getChildAt(it)) }
+            else -> null
+        }
+        val button = checkNotNull(findButton(panel.buildView()))
+        assertTrue(button.performClick())
+        assertTrue(started)
+        assertFalse(panel.isShowing)
+        panel.showTransit("יעד", TransitRoutePresentation("מסלול", null, emptyList()))
+        panel.dismiss()
+        assertFalse(tripAvailable)
+    }
 }

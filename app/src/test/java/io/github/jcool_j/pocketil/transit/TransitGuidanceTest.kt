@@ -64,4 +64,30 @@ class TransitGuidanceTest {
         assertEquals(TransitGuidance.Phase.DONE, state.phase)
         assertTrue(state.title, state.title.contains("יעד"))
     }
+
+    @Test fun itineraryOffsetsAreAddedExactlyOnceAcrossMidnightAndTransfers() {
+        val epoch = java.time.Instant.parse("2026-12-31T21:58:00Z").epochSecond.toInt()
+        val next = TransitTripStop(3, "תחנת מעבר", TransitTripPoint(32.0855, 34.7901))
+        val last = TransitTripStop(4, "סוף", TransitTripPoint(32.0900, 34.7930))
+        val stops = listOf(board, alight, next, last).associateBy { it.id }
+        val itinerary = TransitItinerary(1560, listOf(
+            TransitLeg.Access(1, 240),
+            TransitLeg.Ride(10, 0, 0, 1, 1, 2, 300, 900, 2),
+            TransitLeg.Transfer(2, 3, 90),
+            TransitLeg.Ride(20, 1, 0, 1, 3, 4, 1050, 1440, 4),
+            TransitLeg.Egress(4, 120)))
+        val trip = checkNotNull(TransitTripPlan.from(itinerary, origin, destination, "יעד",
+            epoch, stops::get, { it.trip.toString() }))
+        val guidance = TransitGuidance(trip)
+        val waiting = guidance.update(board.point, epoch + 245)
+        assertEquals(TransitGuidance.Phase.WAIT, waiting.phase)
+        assertEquals(1315, waiting.remainingSeconds)
+        assertEquals(epoch + 1560, trip.arrivalEpoch)
+        assertEquals(listOf(0, 300, 900, 1050, 1440), trip.legs.map { it.startEpoch - epoch })
+        assertEquals(TransitGuidance.Phase.RIDE, guidance.update(board.point, epoch + 320).phase)
+        assertEquals(TransitGuidance.Phase.WALK, guidance.update(alight.point, epoch + 920).phase)
+        assertEquals(TransitGuidance.Phase.WAIT, guidance.update(next.point, epoch + 1000).phase)
+        assertEquals(TransitGuidance.Phase.WALK, guidance.update(last.point, epoch + 1450).phase)
+        assertEquals(TransitGuidance.Phase.DONE, guidance.update(destination, epoch + 1560).phase)
+    }
 }

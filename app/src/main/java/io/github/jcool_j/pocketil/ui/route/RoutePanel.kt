@@ -172,8 +172,10 @@ class RoutePanel(private val context: Context, private val fonts: Fonts) {
         render.lines.forEach { content.addView(label(it, 15f), topMargin(8)) }
         onStart?.let { start ->
             content.addView(button("התחלת ניווט", true, R.drawable.ic_navigation_24) {
-                dismiss()
+                // Dismissal discards the trip. Starting must preserve it and the map.
+                root.visibility = View.GONE
                 start()
+                onBoundsChanged?.invoke()
             }, topMargin(12))
         }
         scroll.scrollTo(0, 0)
