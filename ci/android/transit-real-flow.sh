@@ -74,6 +74,9 @@ if ! run TransitDownloadButtonTest download-button; then
     fi
 fi
 run TransitRealFlowTest real-flow
+# His phone is in the state this covers: a finished build from an older version
+# in the staging directory, nothing installed yet.
+run TransitResumeTest resume
 adb pull "/sdcard/Android/data/$pkg/files" "$out/device-files" || true
 find "$out" -name '*.zip' -delete || true
 echo 'transit real-data flow passed'
