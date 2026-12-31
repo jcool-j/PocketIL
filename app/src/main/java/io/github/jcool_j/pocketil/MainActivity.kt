@@ -411,6 +411,7 @@ class MainActivity : ComponentActivity() {
                     requireTransitInstalled()
                 }
             },
+            onStorageDetails = ::showStorageDetails,
             onTransitDelete = { deleteTransitPack() },
             onClearSearchHistory = { searchController.clearHistory() },
             onShareCrashLog = {
@@ -1112,23 +1113,62 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun showStorageDetails() {
+        if (transitBusy) return
+        lifecycleScope.launch {
+            val snapshot = try {
+                withContext(Dispatchers.IO) {
+                    val offline = dataManager.installedFiles()
+                    val route = java.io.File(filesDir, "israel_routing")
+                    val routingBytes = route.walkTopDown().onEnter {
+                        !java.nio.file.Files.isSymbolicLink(it.toPath())
+                    }.filter { it.isFile && !java.nio.file.Files.isSymbolicLink(it.toPath()) }.sumOf { it.length() }
+                    Triple(offline, routingBytes, transitInstaller.storage())
+                }
+            } catch (_: java.io.IOException) {
+                Toast.makeText(this@MainActivity, "לא ניתן לבדוק את האחסון כעת", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            if (isFinishing || isDestroyed || transitBusy) return@launch
+            val (offline, routingBytes, usage) = snapshot
+            fun size(n: Long?) = android.text.format.Formatter.formatFileSize(this@MainActivity, n ?: 0L)
+            val details = listOf("מפה · ${size(offline.mapBytes)}", "מאגר עסקים · ${size(offline.directoryBytes)}",
+                "ניווט ברכב · ${size(routingBytes)}", "תחבורה ציבורית · ${size(usage.current)}",
+                "גרסה קודמת לשחזור · ${size(usage.rollback)}",
+                "גרסאות ישנות (${usage.count}) · ${size(usage.old)}",
+                "מקום פנוי · ${size(filesDir.usableSpace)}").joinToString("\n")
+            val dialog = AlertDialog.Builder(this@MainActivity).setTitle("שטח אחסון במכשיר")
+                .setMessage(details).setNegativeButton("סגירה", null)
+            if (usage.count > 0) dialog.setPositiveButton("ניקוי גרסאות ישנות") { _, _ ->
+                AlertDialog.Builder(this@MainActivity).setTitle("מחיקת גרסאות ישנות?")
+                    .setMessage("החבילה הפעילה והגרסה הקודמת לשחזור יישמרו. מקומות שמורים לא יימחקו.")
+                    .setNegativeButton("ביטול", null).setPositiveButton("מחיקה") { _, _ ->
+                        runTransitWork("בודק ומנקה גרסאות ישנות") { transitInstaller.cleanup() }
+                    }.show()
+            }
+            dialog.show()
+        }
+    }
+
     private fun deleteTransitPack() {
         if (transitBusy) return
         AlertDialog.Builder(this)
             .setTitle("מחיקת נתוני התחבורה")
-            .setMessage("החבילה תוסר מהמכשיר ותכנון מסלול בתחבורה ציבורית ייכבה. אפשר לייבא אותה שוב מהקובץ.")
+            .setMessage("כל חבילות התחבורה, כולל הגרסה הקודמת לשחזור, יוסרו מהמכשיר ותכנון מסלול בתחבורה ציבורית ייכבה. אפשר לייבא אותה שוב מהקובץ.")
             .setNegativeButton("ביטול", null)
             .setPositiveButton("מחיקה") { _, _ ->
-                transitInstaller.delete()
-                applyTransitAvailability()
-                settings.refreshTransit()
+                runTransitWork("מוחק את חבילות התחבורה", "חבילות התחבורה הוסרו") { transitInstaller.delete() }
             }
             .show()
     }
 
     /** Runs a pack operation off the main thread and reports its progress in Settings. */
-    private fun runTransitWork(startLabel: String, block: suspend (report: (String, Int) -> Unit) -> Unit) {
+    private fun runTransitWork(startLabel: String, success: String = "נתוני התחבורה מוכנים", block: suspend (report: (String, Int) -> Unit) -> Unit) {
         if (transitBusy) return
+        if (transitGuidanceActive || transitRouteShowing || transitJob?.isActive == true) {
+            Toast.makeText(this, "יש לסגור את מסלול התחבורה לפני הפעולה", Toast.LENGTH_LONG).show()
+            return
+        }
         transitBusy = true
         var lastLabel = startLabel
         settings.setTransitProgress(true, startLabel, -1)
@@ -1142,7 +1182,7 @@ class MainActivity : ComponentActivity() {
                 }
                 withContext(Dispatchers.Main) {
                     settings.setTransitError(null)
-                    Toast.makeText(this@MainActivity, "נתוני התחבורה מוכנים", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, success, Toast.LENGTH_SHORT).show()
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
@@ -1178,6 +1218,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun withTransitEngine(then: (OfflineTransitRoute) -> Unit) {
+        if (transitBusy) return
         transitEngine?.let { then(it); return }
         lifecycleScope.launch {
             val engine = withContext(Dispatchers.IO) { OfflineTransitRoute.forInstalled(filesDir) }

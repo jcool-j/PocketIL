@@ -150,4 +150,54 @@ class TransitPackManifestTest {
         installer.rollback()
         assertEquals(b.second, installer.pin())
     }
+
+    @Test fun cleanupRechecksRetainedGenerationsAndWillNotRaceReadersOrFollowLinks() {
+        val root = tmp.newFolder("transit-store")
+        val store = TransitGenerationStore(root)
+        fun install(name: String): File {
+            val (dir, pin) = pack(root, name, name)
+            return store.installPack(pin, dir)
+        }
+        val unused = install("A")
+        val previous = install("B")
+        val current = install("C")
+        val other = tmp.newFolder("outside")
+        val keep = File(other, "do-not-delete").apply { writeText("saved") }
+        Files.createSymbolicLink(File(unused, "link").toPath(), other.toPath())
+        Files.createSymbolicLink(File(root, "gen-" + "e".repeat(64)).toPath(), other.toPath())
+        assertEquals(1, store.storage().count)
+        assertTrue(store.storage().old > 0)
+        TransitFiles.reading {
+            assertThrows(java.io.IOException::class.java) { TransitPackInstaller(tmp.root).cleanup() }
+            assertThrows(java.io.IOException::class.java) { TransitPackInstaller(tmp.root).delete() }
+        }
+        val before = File(previous, "geometry.bin").readBytes()
+        File(previous, "geometry.bin").writeText("bad")
+        assertThrows(IllegalArgumentException::class.java) { store.cleanup() }
+        assertTrue(unused.exists())
+        File(previous, "geometry.bin").writeBytes(before)
+        store.cleanup()
+        assertEquals("saved", keep.readText())
+        assertEquals(0, store.storage().count)
+        assertFalse(unused.exists())
+        assertEquals(current, store.activeDirectory())
+        assertEquals(previous, store.rollbackPack(checkNotNull(store.previousDigest())))
+        assertEquals(current, store.rollbackPack(checkNotNull(store.previousDigest())))
+    }
+
+    @Test fun lowSpaceAndUnreadableSelectionDoNotDiscardPreviousFiles() {
+        val root = tmp.newFolder("transit-store")
+        val store = TransitGenerationStore(root)
+        val (staging, pin) = pack(root, "before", "A")
+        val selected = store.installPack(pin, staging)
+        val installer = TransitPackInstaller(tmp.root) { 1L }
+        assertThrows(java.io.IOException::class.java) {
+            installer.importPack(byteArrayOf(1).inputStream(), {}, {})
+        }
+        assertEquals(pin, installer.pin())
+        assertFalse(root.listFiles()!!.any { it.name.startsWith("stage-") })
+        File(root, "active").writeText("bad pointer")
+        assertThrows(java.io.IOException::class.java) { installer.cleanup() }
+        assertTrue(selected.isDirectory)
+    }
 }

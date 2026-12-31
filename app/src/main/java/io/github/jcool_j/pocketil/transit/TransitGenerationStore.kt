@@ -5,10 +5,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
 
-/** App-private store only. All operations are serialized by the caller's
- * single repository instance; no component outside it may change the root.
- * Installation gives old readers stable generation directories. Retention is
- * deliberately external until a caller tracks active-reader lifetimes. */
+/** App-private store. All production mutations hold the process-wide
+ * TransitFiles write lock. The shorter pointer lock also protects UI reads. */
 internal class TransitGenerationStore(private val root: File) {
     private val active = AtomicFile(File(root, "active"))
 
@@ -19,7 +17,22 @@ internal class TransitGenerationStore(private val root: File) {
 
     // Both trusted digests live in one atomic record. Read legacy one-line
     // records too. Neither digest is taken from a generation directory.
-    private fun selected(): List<String> = try {
+    private companion object { val pointerLock = Any() }
+
+    fun storage() = TransitFiles.reading { TransitFiles.inspect(root, selected()) }
+
+    fun cleanup() = TransitFiles.changing {
+        val keep = selected()
+        // Do not destroy alternatives if the selection or retained files broke.
+        if (keep.isEmpty()) throw java.io.IOException("אין חבילה פעילה תקינה")
+        keep.forEach { TransitPackManifest.verify(generation(it), it) }
+        TransitFiles.inspect(root, keep, removeOld = true)
+        Unit
+    }
+
+    private fun selected(): List<String> = synchronized(pointerLock) { readSelection() }
+
+    private fun readSelection(): List<String> = try {
         active.openRead().buffered().use { input ->
             val buffer = ByteArray(130)
             val count = input.readNBytesCompat(buffer)
@@ -104,7 +117,7 @@ internal class TransitGenerationStore(private val root: File) {
         return target
     }
 
-    private fun select(token: String, target: File) {
+    private fun select(token: String, target: File) = synchronized(pointerLock) {
         var output: FileOutputStream? = null
         try {
             val old = selected()

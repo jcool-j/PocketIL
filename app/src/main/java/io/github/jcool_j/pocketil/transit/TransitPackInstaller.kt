@@ -18,7 +18,7 @@ import java.util.zip.ZipOutputStream
  * becomes active until the file has been unpacked, its manifest digest computed
  * locally, and every file verified by the store.
  */
-internal class TransitPackInstaller(filesDir: File) {
+internal class TransitPackInstaller(filesDir: File, private val available: () -> Long = { filesDir.usableSpace }) {
 
     enum class Phase { SEAL, DONE }
 
@@ -33,7 +33,14 @@ internal class TransitPackInstaller(filesDir: File) {
 
     fun canRollback(): Boolean = store.previousDigest() != null
 
-    fun rollback(checkActive: () -> Unit = {}) {
+    fun storage() = store.storage()
+    fun cleanup() = store.cleanup()
+
+    fun rollback(checkActive: () -> Unit = {}) = TransitFiles.changing {
+        rollbackLocked(checkActive)
+    }
+
+    private fun rollbackLocked(checkActive: () -> Unit) {
         val previous = store.previousDigest() ?: throw IOException("אין חבילה קודמת")
         store.rollbackPack(previous, checkActive)
     }
@@ -50,7 +57,8 @@ internal class TransitPackInstaller(filesDir: File) {
     }
 
     /** Installs a pack produced by the standalone app or the computer tool. */
-    fun importPack(source: InputStream, onProgress: (Progress) -> Unit, checkActive: () -> Unit) {
+    fun importPack(source: InputStream, onProgress: (Progress) -> Unit, checkActive: () -> Unit) = TransitFiles.changing {
+        if (java.nio.file.Files.isSymbolicLink(root.toPath())) throw IOException("תיקייה לא תקינה")
         if (!root.isDirectory && !root.mkdirs()) throw IOException("cannot create the transit store")
         val staging = File(root, "stage-" + System.currentTimeMillis())
         if (!staging.mkdir()) throw IOException("cannot create a staging directory")
@@ -75,7 +83,7 @@ internal class TransitPackInstaller(filesDir: File) {
     }
 
     /** Writes the installed generation, manifest included, as one file. */
-    fun exportPack(output: OutputStream) {
+    fun exportPack(output: OutputStream) = TransitFiles.reading {
         val digest = pin() ?: throw IOException("no transit pack is installed")
         val verified = store.verifiedActivePack(digest) ?: throw IOException("no transit pack is installed")
         ZipOutputStream(output.buffered()).use { zip ->
@@ -95,8 +103,11 @@ internal class TransitPackInstaller(filesDir: File) {
         }
     }
 
-    fun delete() {
-        root.deleteRecursively()
+    fun delete() = TransitFiles.changing {
+        if (root.exists()) {
+            if (java.nio.file.Files.isSymbolicLink(root.toPath())) throw IOException("תיקייה לא תקינה")
+            TransitFiles.remove(root)
+        }
     }
 
     /** Only the files the pack format names are taken; a download may carry more. */
@@ -137,6 +148,8 @@ internal class TransitPackInstaller(filesDir: File) {
             checkActive()
             val n = input.read(buffer)
             if (n == -1) return count
+            if (count % (4L shl 20) < n && available() < (20L shl 20))
+                throw IOException("אין מספיק מקום פנוי. פנו מקום ונסו שוב.")
             count += n
             if (count > limit) throw IOException("transit pack exceeds size limit")
             output.write(buffer, 0, n)

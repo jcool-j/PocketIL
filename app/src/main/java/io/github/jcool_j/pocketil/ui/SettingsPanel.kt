@@ -47,6 +47,7 @@ class SettingsPanel(
     private val onTransitImport: () -> Unit = {},
     private val onTransitExport: () -> Unit = {},
     private val onTransitRollback: () -> Unit = {},
+    private val onStorageDetails: () -> Unit = {},
     private val onTransitDelete: () -> Unit = {},
 ) {
     lateinit var panel: LinearLayout
@@ -373,6 +374,8 @@ class SettingsPanel(
         actions.addView(importAction)
 
         val storage = settingsGroup("ניהול אחסון")
+        storage.addView(settingsRow(R.drawable.ic_layers_24, "פירוט שטח אחסון",
+            "מפה, מאגר עסקים, ניווט וחבילות תחבורה ישנות") { if (!transferBusy) onStorageDetails() })
         val deleteAction = settingsRow(R.drawable.ic_delete_24, "מחיקת הנתונים מהמכשיר",
             "מסירה את חבילת האופליין. מקומות שמורים לא יימחקו.", titleColor = context.palette.destructive) {
             confirmDelete()
@@ -445,6 +448,8 @@ class SettingsPanel(
             "שמירת עותק לשימוש אישי") {
             if (!transitBusy) onTransitExport()
         }
+        storage.addView(settingsRow(R.drawable.ic_layers_24, "ניהול שטח אחסון",
+            "בדיקת נפח ומחיקת גרסאות ישנות בלבד") { if (!transitBusy) onStorageDetails() })
         val delete = settingsRow(R.drawable.ic_delete_24, "מחיקת נתוני התחבורה",
             "מסירה את החבילה מהמכשיר. שאר האפליקציה ממשיכה לעבוד.", titleColor = context.palette.destructive) {
             if (!transitBusy) onTransitDelete()

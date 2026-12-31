@@ -14,6 +14,13 @@ internal class OfflineTransitRoute(private val store: TransitGenerationStore, pr
 
     fun plan(origin: TransitCoordinate, destination: TransitCoordinate, departure: Instant,
              checkActive: () -> Unit, destinationName: String = ""): Result? {
+        return TransitFiles.reading {
+            planWhileOpen(origin, destination, departure, checkActive, destinationName)
+        }
+    }
+
+    private fun planWhileOpen(origin: TransitCoordinate, destination: TransitCoordinate, departure: Instant,
+                              checkActive: () -> Unit, destinationName: String): Result? {
         val pack = store.verifiedActivePack(pin,checkActive) ?: return null
         checkActive()
         val source = CompactTransitDaySource.fromPack(pack)
