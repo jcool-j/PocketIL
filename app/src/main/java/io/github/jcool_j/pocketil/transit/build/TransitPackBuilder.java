@@ -431,7 +431,11 @@ public final class TransitPackBuilder {
 
             t = System.nanoTime();
             say(progress, "בונה אינדקס ובודק...");
+            // Android rejects a commit with no open transaction (JDBC tolerates it),
+            // so the index gets its own explicit transaction.
+            db.begin();
             db.exec("CREATE INDEX trip_by_service ON trips(service)");
+            db.markSuccess();
             db.commit();
             r.integrity = db.integrityCheck();
             r.indexSec = secs(t);
