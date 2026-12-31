@@ -48,7 +48,11 @@ class DataComponentsTest {
         assertTrue(PackSwapper.install(root, prepare("initial"), "one"))
         assertEquals(listOf(db.name, DataComponents.ROUTE_ZIP), requests)
         val versions = File(root, PackSwapper.COMPONENTS).readText()
+        fun current() = DataDownloader.DataVersion("one", DataComponents.names.associateWith { it },
+            hashes = DataComponents.names.associateWith { DataComponents.sha(File(remote, it)) })
+        assertEquals(emptyList<String>(), DataComponents.pending(root, current()))
         db.writeText("db2")
+        assertEquals(listOf(db.name), DataComponents.pending(root, current()))
         try { prepare("bad", true); fail() } catch (_: IOException) { }
         assertEquals("db1", File(root, db.name).readText())
         val update = prepare("update")
@@ -77,6 +81,67 @@ class DataComponentsTest {
         assertFalse(File(root, PackSwapper.VERSION).exists())
         assertFalse(File(root, PackSwapper.COMPONENTS).exists())
         assertEquals("private", fav.readText())
+    }
+
+    /** Optional published map archives. The test operates only on temporary
+     * copies and refuses any download that lacks a matching SHA-256. */
+    @Test fun existingPublishedMapMigratesOnceThenReusesAllComponents() = runBlocking {
+        val source = System.getenv("POCKETIL_MAP_FIXTURE")?.let(::File)
+        org.junit.Assume.assumeNotNull(source)
+        val hashes = File(source, "hashes").readLines().associate {
+            it.substringAfter("  ") to it.substringBefore("  ")
+        }
+        val archive = File(source, "israel_data_pack.zip")
+        check(DataComponents.sha(archive) == hashes[archive.name])
+        val root = tmp.newFolder("legacy")
+        DataComponents.extract(archive, root)
+        val release = DataDownloader.DataVersion("published", DataComponents.names.associateWith { it },
+            hashes = hashes)
+        val requests = mutableListOf<String>()
+        repeat(2) { attempt ->
+            val stage = tmp.newFolder("new-$attempt")
+            DataComponents.stage(root, stage, release) { name, output ->
+                requests.add(name)
+                File(source, name).copyTo(output)
+                true
+            }
+            assertTrue(DataComponents.validMap(File(stage, PackSwapper.MAP)))
+            assertTrue(DataComponents.validCarGraph(File(stage, PackSwapper.ROUTING)))
+            assertTrue(PackSwapper.install(root, stage, release.tag))
+            assertEquals(emptyList<String>(), DataComponents.pending(root, release))
+            assertEquals(listOf(DataComponents.ROUTE_ZIP), requests)
+        }
+    }
+
+    @Test fun validateCarAndMapFilesBeforeReplacement() {
+        val root = tmp.newFolder("small")
+        fun resource(name: String) = File(root, name).apply {
+            checkNotNull(DataComponentsTest::class.java.getResourceAsStream("/$name")).use { input ->
+                outputStream().use { input.copyTo(it) }
+            }
+        }
+        val map = resource("district.pmtiles")
+        assertTrue(DataComponents.validMap(map))
+        java.io.RandomAccessFile(map, "rw").use { it.setLength(127) }
+        assertFalse(DataComponents.validMap(map))
+        val graph = tmp.newFolder("car")
+        DataComponents.extract(resource("tiny_routing_graph.zip"), graph, true)
+        assertTrue(DataComponents.validCarGraph(graph))
+        File(graph, "nodes").appendText("x")
+        assertFalse(DataComponents.validCarGraph(graph))
+        assertTrue(File(graph, "edges").delete())
+        assertFalse(DataComponents.validCarGraph(graph))
+    }
+
+    @Test fun corruptZipWithIntactEntrySizeIsRejected() {
+        val archive = tmp.newFile("bad.zip")
+        zip(archive, PackSwapper.DB)
+        val bytes = archive.readBytes()
+        val header = (0..bytes.size - 4).first { bytes[it] == 80.toByte() && bytes[it+1] == 75.toByte() &&
+            bytes[it+2] == 1.toByte() && bytes[it+3] == 2.toByte() }
+        bytes[header+16] = (bytes[header+16].toInt() xor 1).toByte()
+        archive.writeBytes(bytes)
+        assertThrows(IOException::class.java) { DataComponents.extract(archive, tmp.newFolder("extract")) }
     }
 
     @Test fun rejectsSiblingTraversalAndInjectedMetadata() {

@@ -19,6 +19,26 @@ internal object DataComponents {
         it in release.files && release.hashes[it]?.matches(digest) == true
     }
 
+    private fun installed(root: File): List<String>? {
+        val f = File(root, PackSwapper.COMPONENTS)
+        if (!f.isFile || f.length() !in 1..512) return null
+        return f.readLines().takeIf { lines ->
+            lines.size == 5 && lines.first() == "PocketIL components 1" &&
+                lines.drop(1).all { digest.matches(it) }
+        }
+    }
+
+    /** Lightweight update notice only. Installation still hashes the actual files,
+     * even if a publisher replaces one asset without changing the release tag. */
+    fun pending(root: File, release: DataDownloader.DataVersion): List<String>? {
+        if (!supported(release) || File(root, PackSwapper.MARKER).exists()) return null
+        val old = installed(root) ?: return null
+        return names.filterIndexed { index, name ->
+            val path = if (name == ROUTE_ZIP) "${PackSwapper.ROUTING}/properties" else name
+            old[index + 1] != release.hashes[name] || !File(root, path).isFile
+        }
+    }
+
     private fun MessageDigest.hex() = digest().joinToString("") { "%02x".format(it) }
 
     fun sha(file: File): String {
@@ -60,8 +80,7 @@ internal object DataComponents {
     suspend fun stage(root: File, stage: File, release: DataDownloader.DataVersion,
                       fetch: suspend (String, File) -> Boolean) {
         require(supported(release) && stage.isDirectory && stage.list()?.isEmpty() == true)
-        val record = File(root, PackSwapper.COMPONENTS)
-        val old = if (record.isFile && record.length() in 1..512) record.readLines() else emptyList()
+        val old = installed(root)
         val route = File(root, PackSwapper.ROUTING)
         val newRoute = File(stage, PackSwapper.ROUTING)
         check(newRoute.mkdir())
@@ -69,7 +88,7 @@ internal object DataComponents {
             val expected = release.hashes.getValue(name)
             val out = File(stage, name)
             if (name == ROUTE_ZIP) {
-                if (old.size == 5 && old.first() == "PocketIL components 1" && old[3] == expected &&
+                if (old != null && old[3] == expected &&
                     old[4] == graphHash(route)) {
                     for (file in checkNotNull(route.listFiles())) reuse(file, File(newRoute, file.name))
                     check(graphHash(newRoute) == old[4])
@@ -94,6 +113,36 @@ internal object DataComponents {
         File(stage, PackSwapper.COMPONENTS).writeText(lines.joinToString("\n"))
     }
 
+    /** PMTiles v3 has four little-endian offset/length pairs. Sections may
+     * appear in different orders and a small map can omit its leaf directory. */
+    fun validMap(map: File): Boolean {
+        val size = map.length()
+        if (!map.isFile || size < 127) return false
+        val header = ByteArray(127)
+        map.inputStream().use { java.io.DataInputStream(it).readFully(header) }
+        if (String(header, 0, 7, Charsets.US_ASCII) != "PMTiles" || header[7] != 3.toByte()) return false
+        val fields = java.nio.ByteBuffer.wrap(header).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        for (section in 0..3) {
+            val offset = fields.getLong(8 + 16 * section)
+            val length = fields.getLong(16 + 16 * section)
+            if (length == 0L && section in 1..2) continue
+            if (offset !in 127L until size || length !in 1L..(size - offset)) return false
+        }
+        return true
+    }
+
+    /** Check the exact car CH format used by the pipeline without opening a
+     * second country-sized graph while the previous one is still in memory. */
+    fun validCarGraph(folder: File): Boolean =
+        listOf("properties", "turn_costs", "nodes", "edges", "location_index", "nodes_ch_car",
+            "shortcuts_car", "edgekv_vals", "edgekv_keys", "geometry").all { name ->
+            val file = File(folder, name)
+            if (!file.isFile || file.length() <= 100) return@all false
+            java.io.DataInputStream(file.inputStream()).use { input ->
+                input.readInt() == 0x00024748 && input.readLong() == file.length() - 100
+            }
+        }
+
     /** Fresh, private staging only. Accept flat GraphHopper files exclusively.
      * Canonical prefix tests alone also match a sibling such as data_pack_tmp2. */
     fun extract(archive: File, stage: File, graphOnly: Boolean = false) {
@@ -117,15 +166,17 @@ internal object DataComponents {
                 zip.getInputStream(entry).use { input ->
                     target.outputStream().use { output ->
                         val buffer = ByteArray(65536)
+                        val crc = java.util.zip.CRC32()
                         var total = 0L
                         while (true) {
                             val n = input.read(buffer)
                             if (n < 0) break
                             total += n
                             if (total > entry.size) throw IOException("Invalid entry length")
+                            crc.update(buffer, 0, n)
                             output.write(buffer, 0, n)
                         }
-                        if (total != entry.size) throw IOException("Truncated entry")
+                        if (total != entry.size || crc.value != entry.crc) throw IOException("Corrupt entry")
                     }
                 }
             }
