@@ -1212,8 +1212,11 @@ class MainActivity : ComponentActivity() {
             transitGuidance = result.trip?.let { TransitGuidance(it) }
             transitDestination = TransitCoordinate(place.lat, place.lon)
             transitDestinationName = place.name
+            // Without a trip there is nothing to follow: an estimated route from
+            // expired data has no timetable behind it, so the panel must not offer
+            // a button that would only close it.
             routePanel.showTransit(place.name,result.panel,result.map.legend(),
-                onStart = { startTransitGuidance() })
+                onStart = if (result.trip != null) ({ startTransitGuidance() }) else null)
             frameRouteOnMap((result.map.rides+result.map.walks).flatten().map { LatLng(it.lat,it.lon) })
         }
     }
@@ -1229,6 +1232,12 @@ class MainActivity : ComponentActivity() {
      * so following it must wait: otherwise the card appears on its own and a fix
      * can start a re-plan the user never asked for. */
     private var transitGuidanceActive = false
+
+    /** One re-plan at a time, and at most one every so often. */
+    private var transitRerouteBusy = false
+
+    /** The buzz fires when the prompt appears, not on every fix that still shows it. */
+    private var transitGetOffPrompted = false
     private var transitDestination: TransitCoordinate? = null
     private var transitDestinationName = ""
     private var transitRerouteAt = 0L
@@ -1287,13 +1296,41 @@ class MainActivity : ComponentActivity() {
         transitGuidanceActive = true
         locationController.setGuidanceRate(true)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        transitCard.show(guidance.update(transitPoint(), transitNow()))
+        val state = guidance.update(transitPoint(), transitNow())
+        transitCard.show(state)
+        // The trip keeps being followed with the screen off, so it needs the
+        // foreground service and its notification from the first step.
+        askForNotificationPermission()
+        io.github.jcool_j.pocketil.transit.TransitGuidanceService.update(this, state.title, state.detail)
+    }
+
+    /** Android 13 and later ask before an app may post a notification. */
+    private fun askForNotificationPermission() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4711)
+    }
+
+    /** The get-off prompt is the one step a rider cannot miss, and the phone may be
+     * in a pocket with the screen off. */
+    private fun buzzForGetOff() {
+        val vibrator = getSystemService(android.os.Vibrator::class.java) ?: return
+        if (!vibrator.hasVibrator()) return
+        val pattern = longArrayOf(0, 400, 200, 400)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            vibrator.vibrate(android.os.VibrationEffect.createWaveform(pattern, -1))
+        } else {
+            @Suppress("DEPRECATION") vibrator.vibrate(pattern, -1)
+        }
     }
 
     private fun stopTransitGuidance() {
         transitGuidance = null
         transitGuidanceActive = false
         transitRerouteAt = 0L
+        transitGetOffPrompted = false
+        io.github.jcool_j.pocketil.transit.TransitGuidanceService.stop(this)
         transitCard.hide()
         if (!navActive()) {
             locationController.setGuidanceRate(false)
@@ -1309,6 +1346,12 @@ class MainActivity : ComponentActivity() {
 
     private fun transitNow(): Int = (System.currentTimeMillis() / 1000).toInt()
 
+    private companion object {
+        /** Long enough that a rider gets a new plan within a minute or two of
+         * leaving the route, short enough that it never becomes a loop. */
+        const val TRANSIT_REROUTE_INTERVAL_MS = 90_000L
+    }
+
     /** Off the plan: ask the same engine for a new trip from where the user is. */
     private fun updateTransitGuidance(loc: android.location.Location) {
         if (!transitGuidanceActive) return
@@ -1316,8 +1359,20 @@ class MainActivity : ComponentActivity() {
         val destination = transitDestination ?: return
         val state = guidance.update(TransitTripPoint(loc.latitude, loc.longitude), transitNow())
         transitCard.show(state)
-        if (!state.offCourse || transitRerouteAt != 0L) return
-        transitRerouteAt = System.currentTimeMillis()
+        io.github.jcool_j.pocketil.transit.TransitGuidanceService.update(this, state.title, state.detail)
+        if (state.getOffNow && !transitGetOffPrompted) {
+            transitGetOffPrompted = true
+            buzzForGetOff()
+        } else if (!state.getOffNow) {
+            transitGetOffPrompted = false
+        }
+        if (!state.offCourse || transitRerouteBusy) return
+        val now = System.currentTimeMillis()
+        // A re-plan re-verifies the pack and reopens the walking graph, so it is not
+        // something to do on every fix: one at a time, and not again for a while.
+        if (now - transitRerouteAt < TRANSIT_REROUTE_INTERVAL_MS) return
+        transitRerouteBusy = true
+        transitRerouteAt = now
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 try {
@@ -1329,7 +1384,8 @@ class MainActivity : ComponentActivity() {
                     null
                 }
             }
-            transitRerouteAt = 0L
+            transitRerouteBusy = false
+            transitRerouteAt = System.currentTimeMillis()
             val trip = result?.trip ?: return@launch
             transitPlan = trip
             transitGuidance = TransitGuidance(trip)
@@ -1558,7 +1614,9 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         mapView.onPause()
-        locationController.stop()
+        // A followed trip is the one thing that must survive the screen going off:
+        // the foreground service keeps the process and its location updates alive.
+        if (!transitGuidanceActive) locationController.stop()
     }
 
     /** Rotation and window resizes keep the activity (search, route, guidance
