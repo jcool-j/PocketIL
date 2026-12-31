@@ -45,6 +45,7 @@ internal class TransitRouter(
     private val stopCount: Int,
     private val patterns: List<TransitPattern>,
     private val transfers: Array<List<TransitWalkEdge>>,
+    private val verifyTransfer: ((Int, Int) -> Int?)? = null,
 ) {
     private val patternIndex: Array<IntArray>
 
@@ -61,6 +62,36 @@ internal class TransitRouter(
     fun route(start: Int, endExclusive: Int, origin: List<TransitAccess>, destination: List<TransitAccess>,
               maxBoardings: Int = 4, sameStopTransferSeconds: Int = 120,
               checkActive: () -> Unit = {}): TransitItinerary? {
+        val verify = verifyTransfer ?: return scan(start, endExclusive, origin, destination,
+            maxBoardings, sameStopTransferSeconds, checkActive, null, false)
+        // Legacy packs and current helpers contain candidate pairs. Start with
+        // the minimum interchange time and refine only the winning itinerary.
+        // Re-scan with actual directed pedestrian costs so a detour that misses a
+        // departure can select another bus, or another stop. Never return an
+        // unchecked leg, even when the routing budget is reached.
+        val checked = HashMap<Int, MutableMap<Int, Int>>()
+        repeat(24) {
+            val trip = scan(start, endExclusive, origin, destination, maxBoardings,
+                sameStopTransferSeconds, checkActive, checked, false) ?: return null
+            var changed = false
+            for (leg in trip.legs) {
+                if (leg !is TransitLeg.Transfer || leg.from == leg.to) continue
+                val row = checked.getOrPut(leg.from) { HashMap() }
+                if (leg.to in row) continue
+                checkActive()
+                val actual = verify(leg.from, leg.to)?.takeIf { it in 0..MAX_WALK }?.coerceAtLeast(20) ?: -1
+                row[leg.to] = actual
+                if (actual != leg.seconds) changed = true
+            }
+            if (!changed) return trip
+        }
+        return scan(start, endExclusive, origin, destination, maxBoardings,
+            sameStopTransferSeconds, checkActive, checked, true)
+    }
+
+    private fun scan(start: Int, endExclusive: Int, origin: List<TransitAccess>, destination: List<TransitAccess>,
+                     maxBoardings: Int, sameStopTransferSeconds: Int, checkActive: () -> Unit,
+                     checked: Map<Int, Map<Int, Int>>?, checkedOnly: Boolean): TransitItinerary? {
         require(start < endExclusive && start >= 0 && maxBoardings in 1..8 && sameStopTransferSeconds in 0..MAX_WALK)
         require((origin + destination).all { it.stop in 0 until stopCount && it.seconds in 0..MAX_WALK })
         fun plus(t: Int, seconds: Int) = (t.toLong() + seconds).takeIf { it < endExclusive }?.toInt()
@@ -116,8 +147,14 @@ internal class TransitRouter(
                 plus(label.time, sameStopTransferSeconds)?.let { time ->
                     improve(next, from, time, { TransitLeg.Transfer(from, from, sameStopTransferSeconds) }, label)
                 }
-                for ((to, seconds) in transfers[from]) plus(label.time, seconds)?.let { time ->
-                    improve(next, to, time, { TransitLeg.Transfer(from, to, seconds) }, label)
+                val verified = checked?.get(from)
+                for ((to, stored) in transfers[from]) {
+                    if (to == from) continue
+                    val seconds = if (checked == null) stored else verified?.get(to) ?: if (checkedOnly) -1 else 20
+                    if (seconds < 0) continue
+                    plus(label.time, seconds)?.let { time ->
+                        improve(next, to, time, { TransitLeg.Transfer(from, to, seconds) }, label)
+                    }
                 }
             }
             ready = next

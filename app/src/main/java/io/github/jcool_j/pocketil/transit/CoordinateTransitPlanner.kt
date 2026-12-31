@@ -21,6 +21,14 @@ internal class CoordinateTransitPlanner(
         val a = foot.access(from, source.nearbyStops(from), checkActive)
         val b = foot.egress(to, source.nearbyStops(to), checkActive)
         if (a.isEmpty() || b.isEmpty()) return TransitPlanResult.NoWalkableStops
-        return TransitPlanner(source, zone).plan(departure, seconds, a, b, checkActive)
+        val coordinates = mutableMapOf<Int, TransitCoordinate?>()
+        fun stop(id: Int) = coordinates.getOrPut(id) { source.stopCoordinate(id) }
+        val planner = TransitPlanner(source, zone) { src, dst ->
+            checkActive()
+            val start = stop(src)
+            val end = stop(dst)
+            if (start == null || end == null) null else foot.transferSeconds(start, end)
+        }
+        return planner.plan(departure, seconds, a, b, checkActive)
     }
 }
