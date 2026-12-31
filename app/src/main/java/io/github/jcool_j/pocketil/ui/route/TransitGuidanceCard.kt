@@ -19,7 +19,7 @@ import io.github.jcool_j.pocketil.ui.rounded
  * long is left, turning into the get-off prompt when the stop arrives. Same
  * cards, colours and type as the rest of the app.
  */
-class TransitGuidanceCard(private val context: Context, private val fonts: Fonts) {
+internal class TransitGuidanceCard(private val context: Context, private val fonts: Fonts) {
 
     var onStop: (() -> Unit)? = null
 
