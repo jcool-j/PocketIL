@@ -260,7 +260,27 @@ internal class TransitPackInstaller(filesDir: File) {
         }
     }
 
+    /** Three attempts before giving up: a phone on mobile data drops a
+     * connection often enough that one lost socket must not fail a build. */
     private fun download(url: String, target: File, onPercent: (Int) -> Unit) {
+        var lastError: IOException? = null
+        for (attempt in 1..3) {
+            try {
+                transfer(url, target, onPercent)
+                return
+            } catch (error: IOException) {
+                lastError = error
+                target.delete()
+                if (attempt < 3) {
+                    onPercent(0)
+                    Thread.sleep(attempt * 5_000L)
+                }
+            }
+        }
+        throw IOException("the download failed 3 times: " + (lastError?.message ?: "no reason given"), lastError)
+    }
+
+    private fun transfer(url: String, target: File, onPercent: (Int) -> Unit) {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 30_000
             readTimeout = 60_000
