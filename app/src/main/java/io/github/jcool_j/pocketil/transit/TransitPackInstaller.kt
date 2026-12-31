@@ -130,7 +130,6 @@ internal class TransitPackInstaller(filesDir: File) {
      * being thrown away. */
     private fun linkTransfers(staging: File, onProgress: (Progress) -> Unit) {
         val timetable = File(staging, TIMETABLE)
-        if (TransitTransferBinder.hasLinks(timetable)) return
         onProgress(Progress(Phase.BUILD, "מחשב קישורי הליכה בין תחנות", 0))
         val foot = TransitFootAccess.open(File(staging, FOOT))
             ?: throw IOException("the walking graph did not open for the transfer links")
