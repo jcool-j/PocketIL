@@ -19,6 +19,17 @@ The links below always point to the latest release (`app-latest`).
 | [הורדה — universal](https://github.com/jcool-j/PocketIL/releases/download/app-latest/app-universal-release.apk) | עובד על כל מכשיר, קובץ גדול יותר — אם לא בטוחים, קחו את זה |
 | [הורדה — 32-bit (armeabi-v7a)](https://github.com/jcool-j/PocketIL/releases/download/app-latest/app-armeabi-v7a-release.apk) | מכשירים ישנים מאוד בלבד |
 
+## תחבורה ציבורית (אופציונלי) | Public transit (optional)
+
+ניווט בתחבורה ציבורית בתוך האפליקציה דורש חבילת נתונים נפרדת שנבנית מקובץ הפתוח של משרד התחבורה. בונים אותה פעם אחת, בכל אחד משני הכלים שב-[pocketil-transit](https://github.com/jcool-j/pocketil-transit):
+
+- **תוכנה למחשב** (Windows, macOS, לינוקס; דורשת Java 17): [הורדה ישירה של pocketil-transit-tool.jar](https://github.com/jcool-j/pocketil-transit/releases/download/tool-latest/pocketil-transit-tool.jar) · [עמוד ההורדות](https://github.com/jcool-j/pocketil-transit/releases/tag/tool-latest). מורידה את הנתונים, בונה את החבילה ופותחת תיקייה לייבוא.
+- **אפליקציית אנדרואיד נפרדת**: בונה את החבילה על הטלפון ושומרת קובץ ZIP. הורדות בעמוד [הגרסאות של pocketil-transit](https://github.com/jcool-j/pocketil-transit/releases).
+
+אחרי שיש קובץ: PocketIL ← הגדרות ← ניווט ותחבורה ציבורית ← ייבוא חבילת תחבורה מקובץ. אפשר גם להוריד ולעבד ישירות מתוך PocketIL באותו מסך.
+
+Public transit routing needs one extra pack, built locally from the Ministry of Transport's open feed. Build it with either tool in [pocketil-transit](https://github.com/jcool-j/pocketil-transit): the desktop tool ([jar](https://github.com/jcool-j/pocketil-transit/releases/download/tool-latest/pocketil-transit-tool.jar), Java 17) or the standalone Android app. Then import the result in PocketIL under Settings, public transit.
+
 | File | Format | Purpose |
 | --- | --- | --- |
 | `israel_map.pmtiles` | PMTiles (vector tiles) | Map rendering: roads, buildings, street names, parks |
