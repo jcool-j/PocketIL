@@ -110,7 +110,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: updater-installer-evidence
-          path: updater-evidence/
+          # Only synthetic UI and measurements. Keep dumps, raw logs and XML local.
+          path: |
+            updater-evidence/*.png
+            updater-evidence/*.tsv
           if-no-files-found: ignore
 
   release:
