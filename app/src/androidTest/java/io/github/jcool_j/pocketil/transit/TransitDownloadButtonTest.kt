@@ -51,11 +51,19 @@ class TransitDownloadButtonTest {
             instrumentation.waitForIdleSync()
             SystemClock.sleep(1_500)
 
+            // The transit controls live on their own settings page, one row in
+            // from the offline data page: open it the way a person would.
+            val transitPage = clickableRow(activity, "ניווט ותחבורה ציבורית")
+            instrumentation.runOnMainSync { transitPage.performClick() }
+            instrumentation.waitForIdleSync()
+            SystemClock.sleep(1_500)
+
             val detail = transitDetail(activity)
             note("before: " + detail)
-            assertTrue("the transit row does not start out uninstalled: " + detail,
+            assertTrue("the transit row does not start out uninstalled: " + detail +
+                " | screen: " + snapshot(activity).joinToString(" / "),
                 detail.contains("לא מותקן"))
-            shot(instrumentation, external, "transit-01-offline-page.png")
+            shot(instrumentation, external, "transit-01-transit-page.png")
 
             val row = clickableRow(activity, "הורדה ועיבוד של נתוני התחבורה")
             note("tap: " + textOf(row))
