@@ -64,8 +64,16 @@ internal class TransitGenerationStore(private val root: File) {
     @Synchronized
     fun publish(token: String, staging: File, verify: (File) -> Unit): File {
         val target = generation(token)
-        require(root.isDirectory && staging.canonicalFile.parentFile == root.canonicalFile && staging.isDirectory && staging.canonicalFile == staging.absoluteFile)
-        require(staging.name.startsWith("stage-") && !target.exists())
+        require(root.isDirectory) { "transit store root is missing: $root" }
+        require(staging.isDirectory) { "staging directory is missing: $staging" }
+        require(staging.canonicalFile.parentFile == root.canonicalFile) {
+            "staging $staging is not inside the transit store $root"
+        }
+        require(staging.canonicalFile == staging.absoluteFile) {
+            "staging path is not canonical: absolute=$staging canonical=${staging.canonicalFile}"
+        }
+        require(staging.name.startsWith("stage-")) { "unexpected staging name: ${staging.name}" }
+        require(!target.exists()) { "a generation for this digest already exists: $target" }
         verify(staging)
         require(staging.renameTo(target)) { "Failed to move verified transit generation" }
         select(token, target)
