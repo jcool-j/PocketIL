@@ -1,0 +1,37 @@
+name: Land the transit pack work
+
+# One-off helper: repository writes go through the owner's browser session, so
+# this job applies a prepared set of files to the transit branch and pushes it.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  land:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Apply and push
+        run: |
+          set -euo pipefail
+          git config user.name "jcool-j"
+          git config user.email "j.cool.jcolll@gmail.com"
+          git checkout feature/transit-ondevice
+          curl -fsSL -o /tmp/bundle.b64 \
+            https://raw.githubusercontent.com/jcool-j/PocketIL/main/docs/land/transit-pack.b64
+          python3 - /tmp/bundle.b64 <<'PY'
+          import base64, sys
+          for line in open(sys.argv[1], encoding='utf-8'):
+              path, encoded = line.rstrip('\n').split('\t')
+              open(path, 'wb').write(base64.b64decode(encoded))
+              print('wrote', path)
+          PY
+          git add -A
+          git diff --cached --stat
+          git commit -m "Build the transit pack on the device and add the optional Settings flow"
+          git push origin feature/transit-ondevice
