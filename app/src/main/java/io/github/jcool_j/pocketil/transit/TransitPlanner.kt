@@ -32,7 +32,8 @@ internal sealed interface TransitPlanResult {
 }
 
 /** Query-time adapter: no DB or timetable payload opens at app startup. */
-internal class TransitPlanner(private val source: TransitDaySource, private val zone: ZoneId = ZoneId.of("Asia/Jerusalem")) {
+internal class TransitPlanner(private val source: TransitDaySource, private val zone: ZoneId = ZoneId.of("Asia/Jerusalem"),
+                              private val verifyTransfer: ((Int, Int) -> Int?)? = null) {
     fun plan(departure: Instant, maxSearchSeconds: Int, access: List<TransitAccess>, egress: List<TransitAccess>,
              checkActive: () -> Unit = {}): TransitPlanResult {
         require(maxSearchSeconds in 1..21_600)
@@ -53,7 +54,7 @@ internal class TransitPlanner(private val source: TransitDaySource, private val 
         if (clock.covers(nextDate) && clock.origin(nextDate).toInstant().isBefore(epoch.plusSeconds(end.toLong()).toInstant()))
             dates.add(nextDate)
         val combined = shiftedPatterns(dates.map { it to clock.elapsedSeconds(epoch, it, 0) }, start, end, checkActive)
-        val route = TransitRouter(source.stopCount, combined, source.transfers)
+        val route = TransitRouter(source.stopCount, combined, source.transfers, verifyTransfer)
             .route(start, end, access, egress, checkActive = checkActive)
         return if (route != null) TransitPlanResult.Found(epoch.toInstant(), route) else TransitPlanResult.NoRouteInWindow
     }
@@ -83,7 +84,7 @@ internal class TransitPlanner(private val source: TransitDaySource, private val 
             selected.add(history to offset)
         }
         val patterns = shiftedPatterns(selected, start, end, checkActive)
-        val route = TransitRouter(source.stopCount, patterns, source.transfers)
+        val route = TransitRouter(source.stopCount, patterns, source.transfers, verifyTransfer)
             .route(start, end, access, egress, checkActive = checkActive)
         if (route == null && primary == null) return TransitPlanResult.NoHistoricalPattern(source.last)
         return if (route == null) TransitPlanResult.NoEstimatedRoute(source.last, historicalDays)

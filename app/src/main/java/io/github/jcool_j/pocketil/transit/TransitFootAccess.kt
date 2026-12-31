@@ -27,8 +27,14 @@ internal class TransitFootAccess private constructor(private val graph: GraphHop
 
     private fun seconds(from: TransitCoordinate, to: TransitCoordinate): Int? = verified(from,to)?.second
 
-    /** Walking time between two stops, for the transfer links the pack stores. */
-    fun transferSeconds(from: TransitCoordinate, to: TransitCoordinate): Int? = seconds(from, to)
+    /** Nearby stops may snap to one point across a divider. Do not invent
+     * a crossing out of snap connectors alone for separated platforms. */
+    fun transferSeconds(from: TransitCoordinate, to: TransitCoordinate): Int? {
+        val (path, seconds) = verified(from, to) ?: return null
+        val direct = DistanceCalcEarth.DIST_EARTH.calcDist(from.lat, from.lon, to.lat, to.lon)
+        if (direct > 12 && path.distance < 1) return null
+        return seconds
+    }
 
     /** Show only graph-produced points; never draw a snap connector across a barrier. */
     fun path(from: TransitCoordinate, to: TransitCoordinate): List<TransitCoordinate>? =

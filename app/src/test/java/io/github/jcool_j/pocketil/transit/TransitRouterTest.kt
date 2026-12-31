@@ -45,6 +45,29 @@ class TransitRouterTest {
         assertTrue(TransitLeg.Transfer(1, 2, 55) in route.legs)
     }
 
+    @Test fun directedGraphDetourMissesFirstBusAndAnUnwalkablePairNeverRoutes() {
+        val a = TransitPattern(intArrayOf(0, 1), listOf(trip(1, intArrayOf(100, 200))))
+        val b = TransitPattern(intArrayOf(2, 3), listOf(trip(2, intArrayOf(240, 300)),
+            trip(3, intArrayOf(390, 460))))
+        val c = TransitPattern(intArrayOf(4, 3), listOf(trip(4, intArrayOf(265, 320))))
+        val links = Array<List<TransitWalkEdge>>(6) {
+            if (it == 1) listOf(TransitWalkEdge(2, 30), TransitWalkEdge(4, 600)) else emptyList()
+        }
+        val calls = mutableListOf<Pair<Int,Int>>()
+        val router = TransitRouter(6, listOf(a,b,c), links) { src, dst ->
+            calls.add(src to dst)
+            if (dst == 2) 121 else null
+        }
+        val result = router.find()!!
+        assertEquals(460, result.arrival)
+        assertEquals(listOf(1 to 2, 1 to 4), calls)
+        assertTrue(TransitLeg.Transfer(1, 2, 121) in result.legs)
+        assertNull(TransitRouter(6, listOf(a,b,c), links) { _, _ -> null }.find())
+        assertEquals(320, TransitRouter(6, listOf(a,b,c), links) { _, dst ->
+            if (dst == 4) 40 else null
+        }.find()!!.arrival)
+    }
+
     @Test fun repeatedStopPreservesBoardAndAlightPositions() {
         val p = TransitPattern(intArrayOf(0, 1, 0, 3), listOf(trip(1, intArrayOf(100, 120, 140, 180))))
         val ride = router(p).find(start = 130)!!.legs.filterIsInstance<TransitLeg.Ride>().single()
