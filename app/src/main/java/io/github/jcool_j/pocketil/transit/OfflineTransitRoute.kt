@@ -8,10 +8,12 @@ import java.io.IOException
 /** Only called when the host has a trusted pin. This does not download, accept
  * a pack-supplied pin, or automatically switch away from car routing. */
 internal class OfflineTransitRoute(private val store: TransitGenerationStore, private val pin: String) {
-    data class Result(val panel: TransitRoutePresentation,val map: TransitMapGeometry)
+    data class Result(val panel: TransitRoutePresentation, val map: TransitMapGeometry,
+                      /** The same trip as data, for following it once the panel is drawn. */
+                      val trip: TransitTripPlan?)
 
     fun plan(origin: TransitCoordinate, destination: TransitCoordinate, departure: Instant,
-             checkActive: () -> Unit): Result? {
+             checkActive: () -> Unit, destinationName: String = ""): Result? {
         val pack = store.verifiedActivePack(pin,checkActive) ?: return null
         checkActive()
         val source = CompactTransitDaySource.fromPack(pack)
@@ -27,7 +29,23 @@ internal class OfflineTransitRoute(private val store: TransitGenerationStore, pr
             val panel = TransitRoutePresentation.from(found,{ source.stopLabel(it) ?: "תחנה לא מזוהה" }) {
                 source.pricesFor(it,pack.fares)
             }
-            return Result(panel,map)
+            val trip = (found as? TransitPlanResult.Found)?.let { settled ->
+                TransitTripPlan.from(
+                    itinerary = settled.itinerary,
+                    origin = TransitTripPoint(origin.lat, origin.lon),
+                    destination = TransitTripPoint(destination.lat, destination.lon),
+                    destinationName = destinationName,
+                    clock = settled.epoch.epochSecond.toInt(),
+                    stop = { id ->
+                        val label = source.stopLabel(id)
+                        val coordinate = source.stopCoordinate(id)
+                        if (label == null || coordinate == null) null
+                        else TransitTripStop(id, label, TransitTripPoint(coordinate.lat, coordinate.lon))
+                    },
+                    line = { ride -> source.routeLabel(ride.trip) ?: "קו" },
+                )
+            }
+            return Result(panel,map,trip)
         }
     }
 
