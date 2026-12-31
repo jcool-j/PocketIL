@@ -98,6 +98,8 @@ internal class TransitPackInstaller(filesDir: File) {
             }
             built = true
             checkActive()
+            linkTransfers(staging, onProgress)
+            checkActive()
             val parts = info.readText().split(' ')
             if (parts.size != 3) throw IOException("the build record is missing")
             onProgress(Progress(Phase.SEAL, "בודק את החבילה", 100))
@@ -119,6 +121,23 @@ internal class TransitPackInstaller(filesDir: File) {
         } finally {
             feedZip.delete()
             if (installed) staging.deleteRecursively()
+        }
+    }
+
+    /** The ministry feed carries no transfers.txt, so the transfer links are
+     * derived from the walking graph the pack already has. A staging directory
+     * built before this step existed gets the table filled on resume instead of
+     * being thrown away. */
+    private fun linkTransfers(staging: File, onProgress: (Progress) -> Unit) {
+        val timetable = File(staging, TIMETABLE)
+        if (TransitTransferBinder.hasLinks(timetable)) return
+        onProgress(Progress(Phase.BUILD, "מחשב קישורי הליכה בין תחנות", 0))
+        val foot = TransitFootAccess.open(File(staging, FOOT))
+            ?: throw IOException("the walking graph did not open for the transfer links")
+        foot.use {
+            TransitTransferBinder.bind(timetable, { a, b -> it.transferSeconds(a, b) }) { percent ->
+                onProgress(Progress(Phase.BUILD, "מחשב קישורי הליכה בין תחנות", percent))
+            }
         }
     }
 
