@@ -50,13 +50,13 @@ internal class TransitPackInstaller(filesDir: File) {
 
     fun status(): Status {
         val digest = pin() ?: return Status(false, null, null, 0, 0)
-        val verified = try {
-            store.verifiedActivePack(digest)
-        } catch (_: Exception) {
-            null
-        } ?: return Status(false, null, null, 0, 0)
-        return Status(true, verified.manifest.first.toString(), verified.manifest.last.toString(),
-            sizeOf(verified.directory), verified.manifest.stopCount)
+        // Cheap on purpose: this runs on the UI thread. Hashing every pack file
+        // here froze the settings page for seconds; the full verification stays
+        // with install and with opening the pack for routing.
+        val manifest = store.describeActivePack(digest) ?: return Status(false, null, null, 0, 0)
+        val directory = store.activeDirectory() ?: return Status(false, null, null, 0, 0)
+        return Status(true, manifest.first.toString(), manifest.last.toString(),
+            sizeOf(directory), manifest.stopCount)
     }
 
     /** One action: the walking graph, the ministry feed, the build and the switch. */
@@ -169,6 +169,12 @@ internal class TransitPackInstaller(filesDir: File) {
                 onProgress(Progress(Phase.BUILD, text, 0))
             }
         } finally {
+            // A write-ahead log left behind would sit in the pack directory and
+            // make the sealed layout invalid, so fold it into the database first.
+            try {
+                db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() }
+            } catch (_: Exception) {
+            }
             adapter.close()
         }
     }

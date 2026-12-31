@@ -66,6 +66,7 @@ class SettingsPanel(
     private var confirmation: AlertDialog? = null
     private var transitRow: Row? = null
     private var transitBusy = false
+    private var transitError: String? = null
     private var transitLabelView: TextView? = null
     private var transitProgressView: ProgressBar? = null
     private var transitDetailView: TextView? = null
@@ -480,6 +481,7 @@ class SettingsPanel(
     }
 
     fun setTransitError(message: String?) {
+        transitError = message
         val detail = transitDetailView ?: return
         if (message == null) {
             refreshTransit()
@@ -492,7 +494,12 @@ class SettingsPanel(
     fun refreshTransit() {
         val status = transitStatus()
         val detail = transitDetailView
-        if (detail != null) {
+        val failure = transitError
+        if (detail != null && failure != null) {
+            // A failure stays on screen until the next action clears it.
+            detail.setTextColor(context.palette.destructive)
+            detail.text = failure
+        } else if (detail != null) {
             detail.setTextColor(context.palette.textPrimary)
             detail.text = when {
                 status.installed && status.first != null && status.last != null ->

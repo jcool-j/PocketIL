@@ -148,6 +148,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var transitInstaller: TransitPackInstaller
     private var transitBusy = false
+    @Volatile private var transitEngine: OfflineTransitRoute? = null
 
     private val transitImportLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -157,6 +158,7 @@ class MainActivity : ComponentActivity() {
                 input.use {
                     transitInstaller.importPack(it, { progress -> report(progress.label, progress.percent) }, { true })
                 }
+                requireTransitInstalled()
             }
         }
 
@@ -1077,6 +1079,15 @@ class MainActivity : ComponentActivity() {
     /** One optional action: walking graph, ministry feed, build and switch. */
     private fun installTransitPack() = runTransitWork("מתחיל") { report ->
         transitInstaller.install({ progress -> report(progress.label, progress.percent) }, { true })
+        requireTransitInstalled()
+    }
+
+    /** The work reported success; make sure the pack is really there and usable. */
+    private fun requireTransitInstalled() {
+        val status = transitInstaller.status()
+        if (!status.installed) {
+            throw java.io.IOException("החבילה נבנתה אבל האפליקציה לא מזהה אותה כמותקנת")
+        }
     }
 
     private fun deleteTransitPack() {
@@ -1097,11 +1108,13 @@ class MainActivity : ComponentActivity() {
     private fun runTransitWork(startLabel: String, block: suspend (report: (String, Int) -> Unit) -> Unit) {
         if (transitBusy) return
         transitBusy = true
+        var lastLabel = startLabel
         settings.setTransitProgress(true, startLabel, -1)
         lifecycleScope.launch {
             try {
                 withContext(Dispatchers.IO) {
                     block { label, percent ->
+                        lastLabel = label
                         runOnUiThread { settings.setTransitProgress(true, label, percent) }
                     }
                 }
@@ -1113,7 +1126,9 @@ class MainActivity : ComponentActivity() {
                 throw cancelled
             } catch (error: Exception) {
                 withContext(Dispatchers.Main) {
-                    settings.setTransitError("הפעולה נכשלה: " + (error.message ?: "שגיאה לא ידועה"))
+                    settings.setTransitError(
+                        "הפעולה נכשלה בשלב \"$lastLabel\": " +
+                            (error.message ?: error.javaClass.simpleName))
                 }
             } finally {
                 withContext(Dispatchers.Main) {
@@ -1126,10 +1141,30 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Turns the place-card transit action on only when a verified pack is installed. */
+    /** Turns the place-card transit action on when a pack is installed. The pack
+     * itself is opened off the main thread, on first use, because opening it
+     * verifies every file and that is far too slow for a UI thread. */
     private fun applyTransitAvailability() {
-        val engine = OfflineTransitRoute.forInstalled(filesDir)
-        placeCard.onTransitRouteTo = engine?.let { ready -> { place: Place -> onTransitRouteToPlace(place, ready) } }
+        val installed = transitInstaller.status().installed
+        if (!installed) transitEngine = null
+        placeCard.onTransitRouteTo = if (installed) {
+            { place -> withTransitEngine { engine -> onTransitRouteToPlace(place, engine) } }
+        } else {
+            null
+        }
+    }
+
+    private fun withTransitEngine(then: (OfflineTransitRoute) -> Unit) {
+        transitEngine?.let { then(it); return }
+        lifecycleScope.launch {
+            val engine = withContext(Dispatchers.IO) { OfflineTransitRoute.forInstalled(filesDir) }
+            if (engine == null) {
+                settings.setTransitError("הנתונים מותקנים אבל לא נטענו. אפשר למחוק ולהוריד שוב.")
+                return@launch
+            }
+            transitEngine = engine
+            then(engine)
+        }
     }
 
     private fun onTransitRouteToPlace(place: Place, engine: OfflineTransitRoute) {

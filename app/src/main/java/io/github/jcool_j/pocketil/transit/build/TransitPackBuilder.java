@@ -1220,7 +1220,13 @@ public final class TransitPackBuilder {
         for (File f : children) names.add(f.getName());
         HashSet<String> expected = new HashSet<>(Arrays.asList(ROOT_FILES));
         expected.add("foot");
-        if (!names.equals(expected)) throw new IOException("missing or unexpected pack components");
+        if (!names.equals(expected)) {
+            HashSet<String> missing = new HashSet<>(expected);
+            missing.removeAll(names);
+            HashSet<String> extra = new HashSet<>(names);
+            extra.removeAll(expected);
+            throw new IOException("missing or unexpected pack components: missing=" + missing + " extra=" + extra);
+        }
         File foot = new File(folder, "foot");
         if (!foot.isDirectory()) throw new IOException("invalid pedestrian graph directory");
         HashSet<String> graph = new HashSet<>();
@@ -1232,7 +1238,7 @@ public final class TransitPackBuilder {
         HashSet<String> optional = new HashSet<>(Arrays.asList(OPTIONAL_GRAPH_FILES));
         for (String name : graph) {
             if (!allowed.contains(name) && !optional.contains(name)) {
-                throw new IOException("unexpected pedestrian graph file");
+                throw new IOException("unexpected pedestrian graph file: " + name);
             }
         }
         ArrayList<String> paths = new ArrayList<>();

@@ -68,6 +68,24 @@ internal class TransitPackManifest private constructor(
         private val DATE = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
         private val DIGITS = Regex("[1-9][0-9]{0,9}")
 
+        /** Reads the trusted manifest without hashing the pack files. Cheap enough
+         * for a status line; the full check stays for install and for opening
+         * the pack for routing. */
+        fun describe(directory: File, expectedDigest: String): TransitPackManifest? {
+            if (!DIGEST.matches(expectedDigest)) return null
+            val file = File(directory, MANIFEST)
+            if (Files.isSymbolicLink(file.toPath()) || !file.isFile) return null
+            if (file.length() !in 1L..MAX_MANIFEST.toLong()) return null
+            return try {
+                val bytes = file.inputStream().use { it.readBounded() }
+                val hash = MessageDigest.getInstance("SHA-256").digest(bytes)
+                if (!MessageDigest.isEqual(hash, expectedDigest.decodeHex())) return null
+                parse(bytes)
+            } catch (_: Exception) {
+                null
+            }
+        }
+
         fun verify(directory: File, expectedDigest: String, checkActive: () -> Unit = {}): Verified {
             require(DIGEST.matches(expectedDigest)) { "Expected a trusted transit manifest digest" }
             children(directory)

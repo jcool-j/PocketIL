@@ -43,6 +43,14 @@ internal class TransitGenerationStore(private val root: File) {
         return target
     }
 
+    /** The active generation's manifest, without hashing its files. */
+    @Synchronized
+    fun describeActivePack(expectedDigest: String): TransitPackManifest? {
+        val target = activeDirectory() ?: return null
+        if (target.name != generation(expectedDigest).name) return null
+        return TransitPackManifest.describe(target, expectedDigest)
+    }
+
     @Synchronized
     fun verifiedActivePack(expectedDigest: String, checkActive: () -> Unit = {}): TransitPackManifest.Verified? {
         val target = activeDirectory() ?: return null
