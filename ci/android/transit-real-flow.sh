@@ -46,8 +46,33 @@ run() {
         return 1
     fi
 }
+# Seed the ministry feed into the app's cache when this emulator cannot reach
+# the ministry host itself: the runner's network does reach it, and the build,
+# seal, install and routing this run is about must not depend on that host
+# answering a cloud IP. The download path still runs first, for real.
+seed_feed() {
+    local cache=files/transit-store/cache
+    echo 'the emulator could not reach the ministry host; seeding the feed from the runner'
+    curl --fail --silent --show-error --location --retry 4 --retry-delay 5 --max-time 600 \
+        -o "$out/feed.zip" 'https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip'
+    ls -l "$out/feed.zip"
+    adb shell run-as "$pkg" mkdir -p "$cache"
+    # The app's directory is private: stream the file in through run-as.
+    adb exec-in run-as "$pkg" sh -c "'cat > $cache/feed.zip'" < "$out/feed.zip"
+    adb shell run-as "$pkg" ls -l "$cache"
+    rm -f "$out/feed.zip"
+}
 # Tap the real row first, so the run costs one real download and one build.
-run TransitDownloadButtonTest download-button
+if ! run TransitDownloadButtonTest download-button; then
+    if grep -q 'מוריד את נתוני משרד התחבורה' "$out/download-button.txt" &&
+        grep -q 'failed to connect\|the download failed 3 times' "$out/download-button.txt"; then
+        seed_feed
+        adb shell am force-stop "$pkg"
+        run TransitDownloadButtonTest download-button
+    else
+        exit 1
+    fi
+fi
 run TransitRealFlowTest real-flow
 adb pull "/sdcard/Android/data/$pkg/files" "$out/device-files" || true
 find "$out" -name '*.zip' -delete || true
