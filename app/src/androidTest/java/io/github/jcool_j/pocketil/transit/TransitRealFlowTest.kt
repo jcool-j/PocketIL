@@ -26,13 +26,6 @@ import java.util.zip.ZipFile
  */
 class TransitRealFlowTest {
 
-    private val log = StringBuilder()
-
-    private fun note(line: String) {
-        log.append(line).append('\n')
-        println("TRANSIT-FLOW " + line)
-    }
-
     private fun packToImport(): File {
         val arguments = InstrumentationRegistry.getArguments()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -76,90 +69,65 @@ class TransitRealFlowTest {
     fun importsPlansExportsAndImportsTheRealPack() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val files = context.filesDir
-        val output = File(context.getExternalFilesDir(null) ?: files, "transit-real-flow.log")
-        try {
-            val pack = packToImport()
-            note("pack: " + pack.path + ", " + pack.length() + " bytes")
-            val links = checkTransfers(pack, context)
-            note("pack: " + links + " transfer links")
-            assertTrue("the tool's pack carries no transfer links, so no journey can change line",
-                links > 0)
-
-            val installer = TransitPackInstaller(files)
-            File(files, "transit-export.zip").delete()
-            val started = System.currentTimeMillis()
-            pack.inputStream().use { input ->
-                installer.importPack(input,
-                    { progress -> note("  " + progress.phase + " " + progress.label + " " + progress.percent + "%") },
-                    { true })
-            }
-            note("import: finished in " + (System.currentTimeMillis() - started) / 1000 + "s")
-
-            val status = installer.status()
-            assertTrue("the pack was not reported as installed", status.installed)
-            note("status: installed, coverage " + status.first + ".." + status.last + ", " +
-                status.bytes + " bytes, stops " + status.stops)
-
-            val engine = OfflineTransitRoute.forInstalled(files)
-            assertTrue("routing did not open the installed pack", engine != null)
-            note("routing: pack opened")
-
-            val planned = engine!!.transferJourney(status).result
-            note("route: " + planned.panel.header)
-            assertTrue("the route header is empty", planned.panel.header.isNotBlank())
-            note("route: " + planned.panel.lines.size + " lines, warning=" + planned.panel.warning)
-            planned.panel.lines.forEach { note("  | " + it.replace('\n', ' ')) }
-            assertTrue("the route has no lines", planned.panel.lines.isNotEmpty())
-            note("route: " + planned.map.rides.size + " rides, " + planned.map.walks.size + " walks")
-            assertTrue("the route has no ride at all, only walking: " + planned.panel.header,
-                planned.map.rides.isNotEmpty())
-            assertTrue("the route does not change line mid-trip, so the transfer links were not used: "
-                    + planned.panel.header, planned.map.rides.size >= 2)
-            val trip = planned.trip
-            assertTrue("the route came back without a trip", trip != null)
-            val rides = trip!!.legs.filterIsInstance<TransitTripLeg.Ride>()
-            assertTrue("the trip has " + rides.size + " rides", rides.size >= 2)
-            note("trip: " + rides.size + " rides, change at " + rides[0].alight.name +
-                " to line " + rides[1].line)
-            // A rider has to be told which line to board, on the ride itself.
-            for (ride in rides) {
-                assertTrue("a ride names no line: " + ride.line, ride.line.isNotBlank() &&
-                    ride.line != "לא ידוע")
-                note("line: " + ride.line + " " + ride.board.name + " -> " + ride.alight.name)
-            }
-            val rideRows = planned.panel.lines.filter { it.contains("←") }
-            assertTrue("no ride row on the panel", rideRows.isNotEmpty())
-            for (row in rideRows) {
-                assertTrue("a ride row names no line: " + row.replace('\n', ' '),
-                    row.startsWith("קו "))
-                assertTrue("a ride row names no direction: " + row.replace('\n', ' '),
-                    row.contains("לכיוון "))
-            }
-            for (ride in rides) {
-                assertTrue("a ride carries no direction: " + ride.line + " / " + ride.towards,
-                    !ride.towards.isNullOrBlank())
-            }
-
-            val exported = File(files, "transit-export.zip")
-            exported.outputStream().use { installer.exportPack(it) }
-            assertTrue("the export is empty", exported.length() > 0)
-            note("export: " + exported.length() + " bytes")
-
-            installer.delete()
-            assertTrue("the pack still reports as installed after delete", !installer.status().installed)
-            note("delete: done")
-
-            exported.inputStream().use { installer.importPack(it, { }, { true }) }
-            val after = installer.status()
-            assertTrue("the exported pack did not import back", after.installed)
-            note("import: installed again, coverage " + after.first + ".." + after.last)
-            exported.delete()
-            note("PASSED")
-        } catch (error: Throwable) {
-            note("FAILED: " + (error.message ?: error.javaClass.name))
-            throw error
-        } finally {
-            output.writeText(log.toString())
+        val pack = packToImport()
+        val links = checkTransfers(pack, context)
+        assertTrue("the tool's pack carries no transfer links, so no journey can change line",
+            links > 0)
+        val installer = TransitPackInstaller(files)
+        File(files, "transit-export.zip").delete()
+        val previous = installer.pin()
+        pack.inputStream().use { installer.importPack(it, {}, {}) }
+        val selected = checkNotNull(installer.pin())
+        // The desktop import replaces the Android export on this same device.
+        if (InstrumentationRegistry.getArguments().getString("replacement") == "yes") {
+            check(previous != null && previous != selected) { "Expected a different installed generation" }
+            check(installer.canRollback())
+            installer.rollback()
+            check(TransitPackInstaller(files).pin() == previous && installer.status().installed)
+            installer.rollback()
+            check(TransitPackInstaller(files).pin() == selected && installer.status().installed)
         }
+        val truncated = ByteArray(128)
+        pack.inputStream().use { check(it.read(truncated) == truncated.size) }
+        try {
+            installer.importPack(truncated.inputStream(), {}, {})
+            error("Truncated import was accepted")
+        } catch (_: java.io.IOException) {
+            check(installer.pin() == selected)
+        }
+
+        val status = installer.status()
+        assertTrue("the pack was not reported as installed", status.installed)
+        val engine = OfflineTransitRoute.forInstalled(files)
+        assertTrue("routing did not open the installed pack", engine != null)
+        val planned = engine!!.transferJourney(status).result
+        assertTrue("the route header is empty", planned.panel.header.isNotBlank())
+        assertTrue("the route has no lines", planned.panel.lines.isNotEmpty())
+        assertTrue("the route has no ride at all, only walking: " + planned.panel.header,
+            planned.map.rides.isNotEmpty())
+        assertTrue("the route does not change line mid-trip, so the transfer links were not used: "
+                + planned.panel.header, planned.map.rides.size >= 2)
+        val trip = planned.trip
+        assertTrue("the route came back without a trip", trip != null)
+        val rides = trip!!.legs.filterIsInstance<TransitTripLeg.Ride>()
+        assertTrue("the trip has " + rides.size + " rides", rides.size >= 2)
+        val rideRows = planned.panel.lines.filter { it.contains("←") }
+        assertTrue("one panel row per ride", rideRows.size == rides.size)
+        for ((index, ride) in rides.withIndex()) {
+            assertTrue("missing line number", ride.line.isNotBlank() && ride.line != "לא ידוע")
+            assertTrue("missing direction", !ride.towards.isNullOrBlank())
+            assertTrue("wrong line or direction on a ride row",
+                rideRows[index].startsWith("קו ${ride.line} · לכיוון ${ride.towards} · "))
+        }
+
+        val exported = File(files, "transit-export.zip")
+        exported.outputStream().use { installer.exportPack(it) }
+        assertTrue("the export is empty", exported.length() > 0)
+        installer.delete()
+        assertTrue("the pack still reports as installed after delete", !installer.status().installed)
+        exported.inputStream().use { installer.importPack(it, { }, { true }) }
+        val after = installer.status()
+        assertTrue("the exported pack did not import back", after.installed)
+        exported.delete()
     }
 }

@@ -107,7 +107,9 @@ install_pack() {
     local from=$1 label=$2
     seed "$pkg" pack.zip "$from"
     adb shell am force-stop "$pkg"
-    run "$pkg.transit.TransitRealFlowTest" "real-flow-$label"
+    local extra=""
+    if [[ "$label" == desktop ]]; then extra="-e replacement yes"; fi
+    run "$pkg.transit.TransitRealFlowTest" "real-flow-$label" "$extra"
 }
 install_pack "$scratch/pack-android.zip" android
 run "$pkg.transit.TransitLiveGuidanceTest" live-guidance
