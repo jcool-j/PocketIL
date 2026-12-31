@@ -59,39 +59,73 @@ internal class TransitPackInstaller(filesDir: File) {
             sizeOf(directory), manifest.stopCount)
     }
 
-    /** One action: the walking graph, the ministry feed, the build and the switch. */
+    /** One action: the walking graph, the ministry feed, the build and the switch.
+     *
+     * Downloads survive a failed attempt so a retry does not spend his data
+     * again: the walking graph stays in the store's cache, and once the pack has
+     * been built the staging directory is kept so a retry only repeats the step
+     * that failed. The ministry feed itself is deleted as soon as it is parsed. */
     fun install(onProgress: (Progress) -> Unit, checkActive: () -> Unit) {
         if (!root.isDirectory && !root.mkdirs()) throw IOException("cannot create the transit store")
-        val staging = File(root, "stage-" + System.currentTimeMillis())
-        if (!staging.mkdir()) throw IOException("cannot create a staging directory")
-        val graphZip = File(staging, GRAPH_TEMP)
-        val feedZip = File(staging, FEED_TEMP)
+        val cache = File(root, CACHE).apply { if (!isDirectory && !mkdirs()) throw IOException("cannot create the download cache") }
+        val staging = File(root, STAGING).apply { if (!isDirectory && !mkdir()) throw IOException("cannot create a staging directory") }
+        val graphZip = File(cache, GRAPH_TEMP)
+        val feedZip = File(cache, FEED_TEMP)
+        val info = File(cache, BUILD_INFO)
+        var built = false
         var installed = false
         try {
-            onProgress(Progress(Phase.GRAPH, "מוריד את נתוני הניווט", 0))
-            download(GRAPH_URL, graphZip) { pct -> onProgress(Progress(Phase.GRAPH, "מוריד את נתוני הניווט", pct)) }
+            if (!File(staging, TIMETABLE).isFile) {
+                if (!graphZip.isFile) {
+                    onProgress(Progress(Phase.GRAPH, "מוריד את נתוני הניווט", 0))
+                    download(GRAPH_URL, graphZip) { pct -> onProgress(Progress(Phase.GRAPH, "מוריד את נתוני הניווט", pct)) }
+                }
+                checkActive()
+                val foot = File(staging, FOOT)
+                if (!foot.isDirectory) {
+                    if (!foot.mkdir()) throw IOException("cannot create the graph directory")
+                    extractGraph(graphZip, foot)
+                }
+                if (!feedZip.isFile) {
+                    onProgress(Progress(Phase.FEED, "מוריד את נתוני משרד התחבורה", 0))
+                    download(FEED_URL, feedZip) { pct -> onProgress(Progress(Phase.FEED, "מוריד את נתוני משרד התחבורה", pct)) }
+                }
+                checkActive()
+                onProgress(Progress(Phase.BUILD, "בונה את לוחות הזמנים", 0))
+                val pack = build(feedZip, staging, onProgress)
+                feedZip.delete()
+                info.writeText("${pack.firstDay} ${pack.lastDay} ${pack.stops}")
+            }
+            built = true
             checkActive()
-            onProgress(Progress(Phase.FEED, "מוריד את נתוני משרד התחבורה", 0))
-            download(FEED_URL, feedZip) { pct -> onProgress(Progress(Phase.FEED, "מוריד את נתוני משרד התחבורה", pct)) }
-            checkActive()
-            val foot = File(staging, FOOT).apply { if (!mkdir()) throw IOException("cannot create the graph directory") }
-            extractGraph(graphZip, foot)
-            graphZip.delete()
-            onProgress(Progress(Phase.BUILD, "בונה את לוחות הזמנים", 0))
-            val pack = build(feedZip, staging, onProgress)
-            feedZip.delete()
-            checkActive()
+            val parts = info.readText().split(' ')
+            if (parts.size != 3) throw IOException("the build record is missing")
             onProgress(Progress(Phase.SEAL, "בודק את החבילה", 100))
-            val digest = TransitPackBuilder.seal(staging, pack.firstDay, pack.lastDay, pack.stops)
+            removeSidecars(staging)
+            val digest = TransitPackBuilder.seal(staging, parts[0], parts[1], parts[2].toLong())
             store.installPack(digest, staging, checkActive)
             installed = true
             writePin(digest)
+            info.delete()
             onProgress(Progress(Phase.DONE, "מוכן", 100))
+        } catch (error: Exception) {
+            if (!built) {
+                // A build that never finished cannot be resumed: start clean next time.
+                staging.deleteRecursively()
+                feedZip.delete()
+                info.delete()
+            }
+            throw error
         } finally {
-            if (!installed) staging.deleteRecursively()
-            graphZip.delete()
             feedZip.delete()
+            if (installed) staging.deleteRecursively()
         }
+    }
+
+    /** Android leaves journal sidecars next to the database; the pack format has
+     * no place for them and would reject the directory. */
+    private fun removeSidecars(directory: File) {
+        for (name in SIDECARS) File(directory, TIMETABLE + name).delete()
     }
 
     /** Installs a pack produced by the standalone app or the computer tool. */
@@ -257,6 +291,10 @@ internal class TransitPackInstaller(filesDir: File) {
         private const val TIMETABLE = "timetable.sqlite"
         private const val GRAPH_TEMP = "graph.zip"
         private const val FEED_TEMP = "feed.zip"
+        private const val CACHE = "cache"
+        private const val STAGING = "stage-resume"
+        private const val BUILD_INFO = "build.txt"
+        private val SIDECARS = listOf("-journal", "-wal", "-shm")
         private const val IMPORT_TEMP = "pack.zip"
         private val DIGEST = Regex("[0-9a-f]{64}")
         private val ROOT_FILES = listOf(TIMETABLE, "fares.pifr", "geometry.bin")
