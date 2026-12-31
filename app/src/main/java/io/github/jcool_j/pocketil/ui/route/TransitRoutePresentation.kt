@@ -13,6 +13,7 @@ internal data class TransitRoutePresentation(val header: String, val warning: St
         private fun minute(seconds: Int): String = ((seconds + 59) / 60).toString()
 
         fun from(result: TransitPlanResult, stopLabel: (Int) -> String,
+                 routeLabel: (Int) -> String? = { null },
                  fare: (TransitPlanResult.Found) -> List<TransitFareLookup.PricedRide>): TransitRoutePresentation {
             val (epoch, path, stale) = when (result) {
                 is TransitPlanResult.Found -> Triple(result.epoch, result.itinerary, false)
@@ -39,7 +40,13 @@ internal data class TransitRoutePresentation(val header: String, val warning: St
                             "ILS" -> "תעריף רגיל שפורסם: ₪${price.minorUnits / 100}.${(price.minorUnits % 100).toString().padStart(2, '0')}"
                             else -> "אין תעריף מאומת"
                         }
-                        "${stopLabel(leg.from)} ← ${stopLabel(leg.to)}\n$times\n$cost"
+                        // Which line to take belongs on the ride itself: without it the
+                        // row says where to get on and off but not what to board.
+                        val line = routeLabel(leg.trip)?.trim().orEmpty()
+                        val towards = if (leg.towards >= 0) stopLabel(leg.towards) else null
+                        val direction = if (towards.isNullOrBlank()) "" else " · לכיוון $towards"
+                        val route = if (line.isEmpty()) "" else "קו $line$direction · "
+                        "$route${stopLabel(leg.from)} ← ${stopLabel(leg.to)}\n$times\n$cost"
                     }
                     is TransitLeg.Access -> if (leg.seconds == 0) null else "הליכה לתחנת ${stopLabel(leg.stop)}, ${minute(leg.seconds)} דקות"
                     is TransitLeg.Egress -> if (leg.seconds == 0) null else "הליכה מהתחנה ליעד, ${minute(leg.seconds)} דקות"
