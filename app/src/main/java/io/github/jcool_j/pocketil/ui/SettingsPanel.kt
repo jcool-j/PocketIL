@@ -42,6 +42,7 @@ class SettingsPanel(
     private val onShortcut: ((io.github.jcool_j.pocketil.data.SavedStore.Shortcut) -> Unit)? = null,
     private val onBackup: (() -> Unit)? = null,
     private val onRestore: (() -> Unit)? = null,
+    private val onDiagnosticsExport: (() -> Unit)? = null,
     private val onShareCrashLog: (() -> Unit)? = null,
     private val onClearSearchHistory: (() -> Unit)? = null,
     private val hasCrashLog: () -> Boolean = { false },
@@ -297,6 +298,10 @@ class SettingsPanel(
             "פרטי גרסה, רישיונות וקרדיטים", subpage = true) { show(Page.ABOUT) })
         support.addView(settingsRow(R.drawable.ic_settings_24, "אבחון מסד הנתונים",
             "פרטים טכניים ובדיקת חיפוש", subpage = true) { show(Page.DIAGNOSTICS) })
+        onDiagnosticsExport?.let { export ->
+            support.addView(settingsRow(R.drawable.ic_share_24, "שמירת דוח אבחון מקומי",
+                "גרסאות ומצב החבילות בלבד, ללא מיקום או היסטוריה", onTap = export))
+        }
         if (hasCrashLog() && onShareCrashLog != null) {
             support.addView(settingsRow(R.drawable.ic_share_24, "שמירת דוח קריסה מסונן",
                 "שמירה מקומית של שמות פונקציות ומספרי שורות בלבד", onTap = onShareCrashLog))

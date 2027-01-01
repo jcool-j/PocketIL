@@ -64,6 +64,30 @@ class LocalDataTest {
         assertNull(store.shortcut(home))
     }
 
+    @Test fun newlyRecordedCrashContainsOnlyApplicationFrames() {
+        val report = CrashReporter(context)
+        val error = IllegalStateException("private GPS 12.345,67.890").apply {
+            stackTrace = arrayOf(
+                StackTraceElement("io.github.jcool_j.pocketil.demo.Screen", "open", "Screen.kt", 19),
+                StackTraceElement("external.X", "private", "Library.kt", 100))
+        }
+        report.record(error)
+        assertEquals("at io.github.jcool_j.pocketil.demo.Screen.open(Screen.kt:19)",
+            File(context.filesDir, "last_crash.txt").readText())
+        assertEquals("PocketIL app frames\ndemo.Screen.open line 19", String(report.sanitized()))
+    }
+
+    @Test fun diagnosticsHaveOnlyApprovedFields() {
+        val snapshot = LocalDiagnostics(21, 33, true, false, true, true, false, true, true, false)
+        assertEquals("""PocketIL diagnostics 1
+appCode=21
+androidApi=33
+lowRam=true
+map=false directory=true routing=true transit=false
+sqliteOpen=true fts5=true rtree=false
+""", String(snapshot.encode()))
+    }
+
     @Test fun exportedTraceDiscardsMessagesLocationsAndPaths() {
         File(context.filesDir, "last_crash.txt").writeText("""
             --- FATAL (private-thread) ---

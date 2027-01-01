@@ -61,6 +61,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
             field = value
             if (::transitButton.isInitialized) transitButton.visibility = if (value == null) View.GONE else View.VISIBLE
         }
+    var onReport: ((Place) -> Unit)? = null
     var isSaved: ((Place) -> Boolean)? = null
     var onSaveToggle: ((Place) -> Boolean)? = null
 
@@ -250,12 +251,13 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         }
         val info = PlaceDetails(p, meters)
         shownBusiness = p
-        hasDetails = info.address != null || info.hours != null || info.phone != null
+        val report = onReport?.takeIf { p.id > 0 }
+        hasDetails = info.address != null || info.hours != null || info.phone != null || report != null
         pointCoordsText = null
         title.text = info.name
         subtitle.textDirection = View.TEXT_DIRECTION_FIRST_STRONG
-        subtitle.text = info.subtitle
-        subtitle.visibility = if (info.subtitle == info.name) View.GONE else View.VISIBLE
+        subtitle.text = if (p.id > 0 && !hasDetails) "שעות הפתיחה אינן ידועות" else info.subtitle
+        subtitle.visibility = if (subtitle.text == info.name) View.GONE else View.VISIBLE
         actions.visibility = View.VISIBLE
         updateActionButtons(route = onRouteTo != null, call = info.phone != null, save = onSaveToggle != null)
         websiteButton.visibility = if (p.id > 0 && PlaceWebsite.parse(p.website) != null) View.VISIBLE else View.GONE
@@ -267,9 +269,18 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         info.address?.let { address ->
             detail("כתובת", address, R.drawable.ic_location_on_24) { copyAddress(address) }
         }
-        info.hours?.let { detail("שעות פתיחה במאגר", it, R.drawable.ic_schedule_24) }
+        if (info.hours != null) {
+            detail("שעות פתיחה במאגר", info.hours, R.drawable.ic_schedule_24)
+        } else if (p.id > 0 && hasDetails) {
+            val number = info.phone
+            if (number == null) detail("שעות פתיחה", "שעות הפתיחה אינן ידועות", R.drawable.ic_schedule_24)
+            else detail("שעות הפתיחה אינן ידועות", "חיוג לבירור", R.drawable.ic_schedule_24) { dial(number) }
+        }
         info.phone?.let { phone ->
             detail("טלפון", phone, R.drawable.ic_call_24, ltr = true) { dial(phone) }
+        }
+        report?.let { callback ->
+            detail("תיקון פרטי המקום", "הכנת דיווח מקומי", R.drawable.ic_info_24) { callback(p) }
         }
         open()
         if (focus) onFocusPlace?.invoke(p)
