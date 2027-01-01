@@ -229,7 +229,7 @@ if [[ -f "$in/map-test.apk" ]]; then
     done
 
     # Android's launcher timing is independent of the instrumentation runner.
-    # Run last to avoid changing any of the UI smoke test's initial state.
+    # Run before adding the optional address index to keep timings comparable.
     adb shell am force-stop "$pkg"
     adb shell cmd uimode night no
     write_file app/src/test/resources/district.pmtiles files/israel_map.pmtiles
@@ -241,4 +241,18 @@ if [[ -f "$in/map-test.apk" ]]; then
         sleep 1
     done
     python3 ci/android/performance.py "$out/timings.tsv"
+
+    # Exercise Android's bundled SQLite and both address selection screens.
+    adb shell am force-stop "$pkg"
+    python3 - "$in/addresses.db" <<'PYTHON'
+import pathlib, shutil, sqlite3, sys
+shutil.copyfile("app/src/test/resources/israel_directory_fixture.db", sys.argv[1])
+with sqlite3.connect(sys.argv[1]) as db:
+    for part in ("schema", "fixture"):
+        db.executescript(pathlib.Path(f"pipeline/address_{part}.sql").read_text(encoding="utf8"))
+PYTHON
+    write_file "$in/addresses.db" files/israel_directory.db
+    timeout 90 adb shell am instrument -w -e class "$pkg.AddressFlowTest" \
+        "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/address-flow.txt"
+    grep -F 'OK (1 test)' "$out/address-flow.txt"
 fi
