@@ -41,6 +41,7 @@ import io.github.jcool_j.pocketil.ui.pillButton
 import io.github.jcool_j.pocketil.ui.route.RoutePanel
 import io.github.jcool_j.pocketil.ui.route.RouteUiState
 import io.github.jcool_j.pocketil.places.PlaceBottomSheet
+import io.github.jcool_j.pocketil.places.PlaceCorrection
 import io.github.jcool_j.pocketil.search.SearchController
 import io.github.jcool_j.pocketil.ui.buildDownloadPrompt
 import io.github.jcool_j.pocketil.ui.CategoryChipsView
@@ -209,6 +210,34 @@ class MainActivity : ComponentActivity() {
                 Toast.makeText(this, "הקובץ נשמר", Toast.LENGTH_SHORT).show()
             }
         }
+
+    // Keep the preview in RAM only. If Android reclaims this activity while
+    // the picker is open, never write stale data from another place.
+    private var correctionDraft: String? = null
+    private val correctionFile = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val text = correctionDraft
+        correctionDraft = null
+        val uri = result.data?.data?.takeIf { result.resultCode == RESULT_OK && it.scheme == "content" }
+            ?: return@registerForActivityResult
+        if (text == null) {
+            Toast.makeText(this, "הטיוטה כבר אינה זמינה. הכינו אותה שוב.", Toast.LENGTH_LONG).show()
+        } else privateDataAction {
+            withContext(Dispatchers.IO) {
+                checkNotNull(contentResolver.openOutputStream(uri, "wt")).use { it.write(text.toByteArray()) }
+            }
+            Toast.makeText(this, "הטיוטה נשמרה במכשיר בלבד", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private val diagnosticsFile = saveLocal {
+        val parts = dataManager.installedFiles()
+        @Suppress("DEPRECATION")
+        val code = packageManager.getPackageInfo(packageName, 0).versionCode.toLong()
+        LocalDiagnostics(code, android.os.Build.VERSION.SDK_INT,
+            getSystemService(android.app.ActivityManager::class.java).isLowRamDevice,
+            parts.mapBytes != null, parts.directoryBytes != null, parts.routingPresent,
+            transitInstaller.status().installed, directory.isOpen, directory.hasFts5, directory.hasRtree).encode()
+    }
 
     private val backupFile = saveLocal { savedStore.backup() }
     private val reportFile = saveLocal { crashReporter.sanitized() }
@@ -479,6 +508,14 @@ class MainActivity : ComponentActivity() {
                     }.show()
             },
             onRestore = { restoreFile.launch(localFile(null, "*/*")) },
+            onDiagnosticsExport = {
+                AlertDialog.Builder(this).setTitle("שמירת דוח אבחון?")
+                    .setMessage("הדוח כולל את גרסאות האפליקציה ואנדרואיד, סיווג זיכרון, מצב החבילות ואינדקסי החיפוש. אין בו מיקום או היסטוריה. הדוח לא יישלח.")
+                    .setNegativeButton("ביטול", null)
+                    .setPositiveButton("בחירת קובץ") { _, _ ->
+                        diagnosticsFile.launch(localFile("pocketil-diagnostics.txt", "text/plain"))
+                    }.show()
+            },
             onShareCrashLog = { reportFile.launch(localFile("pocketil-crash.txt", "text/plain")) },
             hasCrashLog = { crashReporter.hasLog },
             diagnosticsText = { directory.diagnostics() })
@@ -756,7 +793,17 @@ class MainActivity : ComponentActivity() {
                 placeCard.onTransitRouteTo = { place -> onTransitRouteToPlace(place, engine) }
             }
         }
-        // Save pill on the place sheet toggles the שמורים store.
+        placeCard.onReport = { place ->
+            PlaceCorrection.show(this, place) { preview ->
+                correctionDraft = preview
+                try {
+                    correctionFile.launch(localFile("pocketil-correction.txt", "text/plain"))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    correctionDraft = null
+                    Toast.makeText(this, "אין בורר קבצים זמין במכשיר", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
         placeCard.isSaved = { p -> savedStore.contains(p.id) }
         placeCard.onSaveToggle = { p ->
             val nowSaved = savedStore.toggle(p)
