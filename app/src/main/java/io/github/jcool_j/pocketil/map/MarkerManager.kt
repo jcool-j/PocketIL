@@ -1,6 +1,10 @@
 package io.github.jcool_j.pocketil.map
 
 import io.github.jcool_j.pocketil.data.Place
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.android.awaitFrame
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.Style
@@ -45,7 +49,23 @@ import org.maplibre.geojson.Point
 class MarkerManager(private val night: Boolean = false) {
 
     /** Optional category artwork, layered above the geographic point. */
-    var categoryIcons: CategoryIcons.CategoryIconSet? = null
+    private var categoryIcons: CategoryIcons.CategoryIconSet? = null
+
+    internal fun installArtwork(map: MapLibreMap?, icons: CategoryIcons.CategoryIconSet) = guard {
+        categoryIcons = icons
+        map?.style?.let(::applyArtwork)
+    }
+
+    private fun applyArtwork(style: Style) {
+        val icons = categoryIcons ?: return
+        if (style.getLayer(LAYER_POINT_LABEL) == null || style.getLayer(LAYER_POINT_ICONS) != null) return
+        for ((name, bmp) in icons.images) {
+            if (style.getImage(name) == null) style.addImage(name, bmp)
+        }
+        style.addLayerBelow(SymbolLayer(LAYER_POINT_ICONS, SRC_BUSINESSES)
+            .withProperties(iconImage(Expression.get(PROP_ICON)), iconSize(1f))
+            .withFilter(Expression.not(Expression.has("point_count"))), LAYER_POINT_LABEL)
+    }
 
     /** Last places shown, kept so a style reload can restore them. */
     private var lastFeatures: FeatureCollection = FeatureCollection.fromFeatures(emptyArray())
@@ -104,20 +124,42 @@ class MarkerManager(private val night: Boolean = false) {
         (map?.style?.getSourceAs<GeoJsonSource>(SRC_RESULTS))?.setGeoJson(lastResultFeatures)
     }
 
-    /** Replaces the current markers with the given places. */
-    fun show(map: MapLibreMap, places: List<Place>) = guard {
-        val features = places.map { p ->
-            Feature.fromGeometry(Point.fromLngLat(p.lon, p.lat)).apply {
-                addNumberProperty(PROP_ID, p.id)
-                addStringProperty(PROP_NAME, p.name)
-                addStringProperty(PROP_COLOR, colorFor(p.category))
-                addStringProperty(PROP_ICON, iconFor(p.category))
+    /** Database results are nearest first. Present a small, immutable center
+     * preview while the worker prepares the rest. The same clustered source
+     * receives one complete snapshot next, with no duplicates or extra query. */
+    internal suspend fun prepare(
+        places: List<Place>,
+        nextFrame: suspend () -> Unit = { awaitFrame() },
+        display: (FeatureCollection) -> Unit,
+    ) {
+        val features = ArrayList<Feature>(places.size)
+        val families = HashMap<String?, Family>()
+        suspend fun through(limit: Int) = withContext(Dispatchers.Default) {
+            for (i in features.size until limit) {
+                ensureActive()
+                val p = places[i]
+                val family = families.getOrPut(p.category) { familyFor(p.category) }
+                features.add(Feature.fromGeometry(Point.fromLngLat(p.lon, p.lat)).apply {
+                    addNumberProperty(PROP_ID, p.id)
+                    addStringProperty(PROP_NAME, p.name)
+                    addStringProperty(PROP_COLOR, colorFor(family))
+                    addStringProperty(PROP_ICON, iconFor(family))
+                })
             }
+            FeatureCollection.fromFeatures(features.toList())
         }
-        lastFeatures = FeatureCollection.fromFeatures(features)
+        if (places.size >= 2 * PREVIEW) {
+            display(through(PREVIEW))
+            nextFrame()
+        }
+        display(through(places.size))
+    }
+
+    internal fun show(map: MapLibreMap, features: FeatureCollection) = guard {
+        lastFeatures = features
         val style = map.style ?: return
         ensureLayers(style)
-        (style.getSourceAs<GeoJsonSource>(SRC_BUSINESSES))?.setGeoJson(lastFeatures)
+        style.getSourceAs<GeoJsonSource>(SRC_BUSINESSES)?.setGeoJson(lastFeatures)
     }
 
     fun clear(map: MapLibreMap?) = guard {
@@ -230,13 +272,6 @@ class MarkerManager(private val night: Boolean = false) {
                     textHaloWidth(0f))
                 .withFilter(Expression.has("point_count")))
 
-            // Category marker images (re-added on every style reload).
-            categoryIcons?.let { icons ->
-                for ((name, bmp) in icons.images) {
-                    if (style.getImage(name) == null) style.addImage(name, bmp)
-                }
-            }
-
             // Icon collision and text placement are independent of whether a
             // shop exists. Keep a small center below the 26 dp Maki artwork,
             // sharing the same clustered source and visibility switch. An
@@ -251,14 +286,6 @@ class MarkerManager(private val night: Boolean = false) {
                         Expression.stop(12, 3f), Expression.stop(15, 4.5f), Expression.stop(18, 7f))))
                 .withFilter(unclustered))
 
-            if (categoryIcons != null) {
-                style.addLayer(SymbolLayer(LAYER_POINT_ICONS, SRC_BUSINESSES)
-                    .withProperties(
-                        iconImage(Expression.get(PROP_ICON)),
-                        iconSize(1f))
-                    .withFilter(unclustered))
-            }
-
             style.addLayer(SymbolLayer(LAYER_POINT_LABEL, SRC_BUSINESSES)
                 .withProperties(
                     textField("{$PROP_NAME}"),
@@ -270,6 +297,7 @@ class MarkerManager(private val night: Boolean = false) {
                     textHaloWidth(1.2f),
                     textOffset(arrayOf(0f, 1.3f)))
                 .withFilter(unclustered))
+            applyArtwork(style)
         }
         if (style.getSource(SRC_SELECTED) == null) {
             style.addSource(GeoJsonSource(SRC_SELECTED,
@@ -286,6 +314,7 @@ class MarkerManager(private val night: Boolean = false) {
     }
 
     companion object {
+        private const val PREVIEW = 32
         private const val SRC_BUSINESSES = "businesses"
         private const val SRC_SELECTED = "business-selected"
         private const val SRC_RESULTS = "search-results"
@@ -380,7 +409,7 @@ class MarkerManager(private val night: Boolean = false) {
         }
 
         /** Google-Maps-style category family color. */
-        internal fun colorFor(category: String?): String = when (familyFor(category)) {
+        private fun colorFor(family: Family): String = when (family) {
             Family.FOOD -> COLOR_FOOD
             Family.HEALTH -> COLOR_HEALTH
             Family.MONEY -> COLOR_MONEY
@@ -394,7 +423,9 @@ class MarkerManager(private val night: Boolean = false) {
         }
 
         /** Style-image key of the family's marker bitmap (see CategoryIcons). */
-        internal fun iconFor(category: String?): String = when (familyFor(category)) {
+        internal fun iconFor(category: String?): String = iconFor(familyFor(category))
+
+        private fun iconFor(family: Family): String = when (family) {
             Family.FOOD -> CategoryIcons.FOOD
             Family.HEALTH -> CategoryIcons.HEALTH
             Family.MONEY -> CategoryIcons.MONEY
