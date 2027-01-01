@@ -106,8 +106,8 @@ class AddressPointsTest(unittest.TestCase):
                             "sample.csv", "--out", "directory.db"], cwd=work, check=True)
             db = sqlite3.connect(directory / "directory.db")
             self.assertEqual(db.execute("SELECT count(*) FROM places").fetchone(), (2,))
-            self.assertEqual(db.execute("SELECT opening_hours FROM places WHERE source='osm'").fetchone(),
-                             ("Mo-Fr 08:00-12:00",))
+            self.assertEqual(db.execute("SELECT opening_hours,opening_hours_source FROM places WHERE source='osm'").fetchone(),
+                             ("Mo-Fr 08:00-12:00", "osm"))
             rows = db.execute("""SELECT house_number,estimated,lat,lon FROM addresses_fts
                 JOIN addresses a ON a.id=addresses_fts.rowid WHERE addresses_fts MATCH ?
                 ORDER BY house_number""", ('"המבחן"* "דוגמה"*',)).fetchall()
