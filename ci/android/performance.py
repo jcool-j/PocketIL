@@ -10,7 +10,7 @@ BUDGET_MS = dict(cold_launch=3000, activity_style=3000, district=1500,
                  district_markers=2000, suggestions=700, ime_results=850)
 
 
-def summary(path):
+def samples_by_operation(path):
     samples = defaultdict(list)
     with open(path, newline="", encoding="utf8") as f:
         for row in csv.DictReader(f, delimiter="\t"):
@@ -26,12 +26,17 @@ def summary(path):
     for operation in ("activity_style", "district", "district_markers"):
         if not samples["compact", operation]:
             raise ValueError(f"Missing compact {operation} timings")
-    return {key: statistics.median(values) for key, values in samples.items()}
+    return samples
+
+
+def summary(path):
+    return {key: statistics.median(values) for key, values in samples_by_operation(path).items()}
 
 
 def main(current, baseline=None):
     reference = summary(baseline) if baseline else {}
-    for key, ms in sorted(summary(current).items()):
+    for key, values in sorted(samples_by_operation(current).items()):
+        ms = statistics.median(values)
         profile, operation = key
         change = ""
         if key in reference:
@@ -40,7 +45,16 @@ def main(current, baseline=None):
             if ms > old * 1.25 and ms - old >= 200:
                 change += " investigate"
         target = BUDGET_MS[operation]
-        print(f"PERF {profile} {operation} median={ms:g}ms target={target}ms{change}")
+        # Report a nearest-rank p90 only with the documented sample size.
+        # Single emulator observations must not be mistaken for p90 results.
+        count = len(values)
+        detail = f" n={count}"
+        if count >= 20:
+            p90 = sorted(values)[(9 * count - 1) // 10]
+            detail += f" p90={p90}ms"
+            if p90 > target:
+                detail += " over-budget"
+        print(f"PERF {profile} {operation} median={ms:g}ms target={target}ms{change}{detail}")
 
 
 if __name__ == "__main__":

@@ -28,6 +28,16 @@ class PerformanceSummaryTest(unittest.TestCase):
         self.assertIn("delta=+600ms investigate", output.getvalue())
         self.assertEqual(1, output.getvalue().count("investigate"))
 
+    def test_short_runs_do_not_claim_p90_and_twenty_samples_use_nearest_rank(self):
+        with self.path.open("a") as f:
+            for i in reversed(range(1, 20)):
+                f.write(f"default\tsuggestions\t{i * 50}\n")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            performance.main(self.path)
+        self.assertEqual(1, output.getvalue().count("p90="))
+        self.assertIn("n=20 p90=900ms over-budget", output.getvalue())
+
     def test_incomplete_or_unknown_rows_cannot_be_published(self):
         self.path.write_text(self.path.read_text().replace("default\tcold_launch\t2400\n", ""))
         with self.assertRaises(ValueError):
