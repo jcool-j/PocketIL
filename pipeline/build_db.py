@@ -12,12 +12,17 @@ import argparse
 import csv
 import ipaddress
 import math
+import os
+from pathlib import Path
+import tempfile
 import re
 import sqlite3
 from difflib import SequenceMatcher
 from urllib.parse import urlsplit, urlunsplit
 
 import duckdb
+
+from address_points import index_addresses
 
 SCHEMA = """
 CREATE TABLE places (
@@ -131,15 +136,16 @@ def similar(a: str, b: str) -> bool:
 def load_rows(overture: str, osm_csv: str) -> list[dict]:
     rows: list[dict] = []
     con = duckdb.connect()
-    for r in con.execute(f"""
+    for r in con.execute("""
         SELECT name, category, phone, website, city,
                addr_freeform AS street, '' AS house_number,
-               '' AS opening_hours, source, lat, lon
-        FROM '{overture}' WHERE name IS NOT NULL AND name <> ''
-    """).fetchall():
+               '' AS opening_hours, source, CAST(lat AS DOUBLE), CAST(lon AS DOUBLE)
+        FROM read_parquet(?) WHERE name IS NOT NULL AND name <> ''
+    """, [overture]).fetchall():
         rows.append(dict(zip(["name", "category", "phone", "website", "city",
                               "street", "house_number", "opening_hours",
                               "source", "lat", "lon"], r)))
+    con.close()
     with open(osm_csv, encoding="utf-8") as f:
         for r in csv.DictReader(f):
             if not r["name"]:
@@ -199,11 +205,25 @@ def main() -> None:
     rows = dedup(rows)
     print(f"after dedup: {len(rows)}")
 
-    import os
-    os.makedirs(os.path.dirname(args.out), exist_ok=True)
-    if os.path.exists(args.out):
-        os.remove(args.out)
-    db = sqlite3.connect(args.out)
+    # A failed extraction or full disk must not discard a previous usable DB.
+    output = Path(args.out)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as work:
+        staged = Path(work) / "directory.db"
+        db = sqlite3.connect(staged)
+        try:
+            total, estimated = build_directory(db, rows, args.osm)
+        finally:
+            db.close()
+        os.replace(staged, output)
+    print(f"addresses: {total - estimated} mapped, {estimated} estimated")
+    with_phone = sum(1 for r in rows if r.get("phone"))
+    with_website = sum(1 for r in rows if r.get("website"))
+    print(f"wrote {args.out}: {len(rows)} places, {with_website} with website, {with_phone} with phone "
+          f"({100.0*with_phone/max(len(rows),1):.1f}%)")
+
+
+def build_directory(db, rows, osm_csv):
     # Speed & size: larger pages, no journal during the bulk load.
     db.execute("PRAGMA page_size = 8192")
     db.execute("PRAGMA journal_mode = OFF")
@@ -224,13 +244,11 @@ def main() -> None:
                        " VALUES (?,?,?,?,?,?)",
                        (pid, r["name"], r.get("category"), r.get("city"),
                         r.get("street"), r.get("phone")))
+    with db, open(osm_csv, encoding="utf-8", newline="") as source:
+        total, estimated = index_addresses(db, csv.DictReader(source))
     db.execute("ANALYZE")
     db.execute("VACUUM")
-    db.close()
-    with_phone = sum(1 for r in rows if r.get("phone"))
-    with_website = sum(1 for r in rows if r.get("website"))
-    print(f"wrote {args.out}: {len(rows)} places, {with_website} with website, {with_phone} with phone "
-          f"({100.0*with_phone/max(len(rows),1):.1f}%)")
+    return total, estimated
 
 
 if __name__ == "__main__":
