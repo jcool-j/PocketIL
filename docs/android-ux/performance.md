@@ -28,3 +28,37 @@ The report contains timing labels and durations only. It flags a median increase
 ## Rendering and ranking checks
 
 A dense viewport shows the nearest 32 businesses before completing the clustered source on a later frame. A small viewport needs one update. Artwork decoding and feature preparation run off the UI thread. Panning, disabling business markers or replacing offline data cancels the previous work. The full result, selection and address overlays remain separate. `ProgressiveMarkersTest` checks the preview and complete lists with 400 synthetic rows, empty and small viewports, and cancellation between frames. `SearchRankerTest` covers stable ordering and deduplication in the 100-candidate ranking pool. Check the map on the target handset with a dense local directory, including rapid pans, layer toggling and style reloads.
+
+## Measurements from this branch
+
+The timing script reports the number of samples per operation. With at least 20 it also prints nearest-rank p90 and flags a budget miss. Use one TSV header and combine only matching builds, profiles and conditions. A timeout is a failed run even if the remaining samples are fast.
+
+Default profile, milliseconds. Only cold launch has three observations per run. The other cells are single observations.
+
+| Revision and CI run | Cold launch | Style | District | With markers | Suggestions | IME |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [f95c144 baseline](https://github.com/jcool-j/PocketIL/actions/runs/53079974814) | 1692 | 1827 | 847 | 848 | 350 | 315 |
+| [c3a4893 progressive markers](https://github.com/jcool-j/PocketIL/actions/runs/53080226797) | 2375 | 3092 | 1062 | 1088 | 470 | 439 |
+| [cb14730 address search](https://github.com/jcool-j/PocketIL/actions/runs/53080357183) | 2432 | 3083 | 1469 | 1470 | 554 | 360 |
+| [08a82e4 repeat](https://github.com/jcool-j/PocketIL/actions/runs/53111479557) | 1596 | 2018 | 605 | 761 | 442 | 337 |
+| [5201eb8 reports](https://github.com/jcool-j/PocketIL/actions/runs/53111668684) | 1410 | 1487 | 619 | 656 | 457 | 351 |
+
+Two style observations exceeded 3 seconds. Another run with the same rendering code was much faster. Monitor startup and dense pan latency on hardware before accepting the budget. Starting with ae5376a, the app waits for a nonempty business batch before requesting category artwork.
+
+### Isolate ranking cost on the host
+
+Use Java 17. Compile each revision in a separate checkout, keeping the same benchmark source, Kotlin runtime and heap. Alternate runs between revisions. Compare the identifier checksum as well as timings.
+
+```sh
+gradle :app:compileDebugKotlin
+stdlib=$(find "${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib/2.1.20" -name 'kotlin-stdlib-2.1.20.jar' -print -quit)
+java -Xmx320m -cp "app/build/tmp/kotlin-classes/debug:$stdlib" ci/android/RankBench.java
+```
+
+The median of three JVM medians fell from 1,006 to 287 microseconds for ranking 100 candidates and returning 20. The ordered ID checksum matched in all six runs. Each process warmed up 240 times and recorded 501 iterations. This excludes SQLite, keyboard debounce, Android and rendering. It cannot establish end-to-end search speed.
+
+## Location and power checks
+
+Compare the same phone and OS with identical permissions, display conditions and battery settings. Repeat comparable trips with the previous fixed guidance rate and the adaptive version. Use separate screen-on and screen-off runs of at least 30 minutes, unplugged. Record duration, aggregate battery change, app power estimate if available, missed alerts, stale fixes and deviation detection delays. Keep system traces, coordinates and trip details off shared systems. Repeat with battery saver enabled. See the [navigation checklist](../transit-validation.md).
+
+Away from transitions the requested intervals are 8 seconds waiting, 4 riding and 3 walking. They shorten to 1 second near boarding or alighting and off course. Verify stationary boarding, time changes, a transfer, one vibration per alighting, reroutes and return to normal location use on stop. Provider behavior and battery savings require physical measurement.
