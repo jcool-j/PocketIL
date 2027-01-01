@@ -72,7 +72,7 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.13")
     testImplementation("androidx.test:core:1.6.1")
     // Host-side real sqlite with FTS5+R-Tree for DbValidationTest fixtures
-    testImplementation("org.xerial:sqlite-jdbc:3.46.1.3")
+    testImplementation("org.xerial:sqlite-jdbc:3.54.1.0")
 
     // MapLibre GL Native - renders the offline israel_map.pmtiles vector map
     implementation("org.maplibre.gl:android-sdk:11.13.5")
@@ -92,8 +92,6 @@ dependencies {
     }
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 
-    // Unit tests (app/src/test): SearchRanker ranking strategy.
-    testImplementation("junit:junit:4.13.2")
 }
 
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {

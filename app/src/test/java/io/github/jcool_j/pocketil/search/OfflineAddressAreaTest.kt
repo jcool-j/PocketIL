@@ -44,6 +44,29 @@ class OfflineAddressAreaTest {
         assertNull(AddressSearch.parse("03-555-1234"))
     }
 
+    @Test fun indexedAddressesUseExactTagsAndKeepInterpolatedLocationsExplicit() {
+        val file = fixtureFile()
+        DriverManager.getConnection("jdbc:sqlite:${file.path}").use { c ->
+            c.createStatement().use { st ->
+                for (sql in listOf("address_schema.sql", "address_fixture.sql")) {
+                    val script = File("../pipeline", sql).readLines().filterNot { it.startsWith("--") }
+                        .joinToString("\n")
+                    script.split(';').filter { it.isNotBlank() }.forEach { st.execute(it) }
+                }
+            }
+        }
+        open(file).use { db ->
+            fun point(query: String) = db.addresses(query, 32.08, 34.78)
+            assertEquals(AddressSource.TAG, point("רחוב המבחן 10 עיר דוגמה").single().source)
+            assertEquals(AddressSource.ESTIMATE, point("המבחן 12").single().source)
+            assertEquals(AddressSource.STREET, point("המבחן").single().source)
+            assertTrue(point("המבחן 11").isEmpty())
+            assertTrue(point("המבחן 12 ירושלים").isEmpty())
+            assertEquals(AddressSource.BUSINESS, point("דיזנגוף 100").single().source)
+            assertTrue(db.search("המבחן 12", 32.08, 34.78).isEmpty())
+        }
+    }
+
     @Test fun scopeBeforeLimitForTextCategoryAndUnfilteredQueries() {
         fixture().use { db ->
             assertTrue(db.hasRtree)

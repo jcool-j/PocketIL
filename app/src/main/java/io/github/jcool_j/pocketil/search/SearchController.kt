@@ -263,11 +263,7 @@ class SearchController internal constructor(
             ensureActive()
             if (id != requestId) return@launch
             when (request) {
-                is Request.Address -> {
-                    val label = request.value.label + " (מיקום משוער)"
-                    if (places.isEmpty()) resultsView.showMessage(label, "לא נמצאו עסקים ליד הכתובת.")
-                    else resultsView.showOnMap("עסקים ליד $label", places)
-                }
+                is Request.Address -> resultsView.showAddressArea(request.value, places)
                 is Request.Area -> {
                     val text = (request.filter as? Request.Text)?.query.orEmpty()
                     if (places.isEmpty()) resultsView.showEmptyArea(categoryLabel)

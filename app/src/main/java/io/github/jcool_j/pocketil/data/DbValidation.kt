@@ -46,6 +46,19 @@ object DbValidation {
         h.scalar("PRAGMA quick_check") == "ok" && h.scalar(REQUIRED_OBJECTS) == "3"
     } catch (_: Exception) { false }
 
+    private fun validOptionalAddresses(h: DbHandle): Boolean {
+        val count = h.scalar("SELECT count(*) FROM sqlite_master WHERE name IN ('addresses','addresses_fts')")
+        if (count == "0") return true
+        if (count != "2") return false
+        val invalid = h.scalar("""SELECT count(*) FROM addresses
+            WHERE trim(coalesce(street,'')) = '' OR trim(coalesce(house_number,'')) = ''
+            OR lat IS NULL OR lon IS NULL OR lat NOT BETWEEN -90 AND 90 OR lon NOT BETWEEN -180 AND 180
+            OR estimated IS NULL OR estimated NOT IN (0,1)""")
+        if (invalid != "0") return false
+        h.scalar("SELECT rowid FROM addresses_fts WHERE addresses_fts MATCH 'probe' LIMIT 1")
+        return true
+    }
+
     /** Full check for freshly downloaded/imported data: everything [quick]
      * covers, plus a real integrity pass and one probe per virtual table so a
      * corrupt FTS/R-Tree shadow table is caught before replacing good data. */
@@ -54,6 +67,6 @@ object DbValidation {
             h.scalar("PRAGMA integrity_check") == "ok" &&
             (h.scalar("SELECT count(*) FROM places")?.toLongOrNull() ?: 0L) > 0L &&
             h.scalar("SELECT rowid FROM places_fts LIMIT 1") != null &&
-            h.scalar("SELECT id FROM places_rtree LIMIT 1") != null
+            h.scalar("SELECT id FROM places_rtree LIMIT 1") != null && validOptionalAddresses(h)
     } catch (_: Exception) { false }
 }

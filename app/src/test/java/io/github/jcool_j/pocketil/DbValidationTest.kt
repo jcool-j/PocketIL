@@ -76,6 +76,17 @@ class DbValidationTest {
         }
     }
 
+    @Test fun partialAddressIndexDoesNotReplaceAnExistingDirectory() {
+        val f = tmp.newFile("partial.db")
+        buildFixture(f)
+        DriverManager.getConnection("jdbc:sqlite:${f.absolutePath}").use { c ->
+            c.createStatement().use { st ->
+                st.execute("CREATE TABLE addresses(id INTEGER PRIMARY KEY, street TEXT)")
+            }
+        }
+        handle(f).use { h -> assertFalse(DbValidation.full(h)) }
+    }
+
     @Test fun `garbage file fails validation instead of throwing`() {
         val f = tmp.newFile("garbage.db"); f.writeBytes("not a sqlite file".toByteArray())
         handle(f).use { h ->

@@ -266,6 +266,24 @@ class SearchUiTest {
         assertFalse(input.hasFocus())
     }
 
+    @Test fun addressCanOpenItsOwnDestinationWithoutANearbyBusiness() {
+        for (kind in listOf(AddressSource.TAG, AddressSource.ESTIMATE)) {
+            val address = AddressCandidate("המבחן", "12", "עיר דוגמה", 32.0, 34.0, kind)
+            var selected: AddressCandidate? = null
+            result.onAddressCard = { selected = it }
+            result.showAddressChoices(listOf(address), emptyList(), "המבחן 12",
+                { result.showAddressArea(it, emptyList()) }, {})
+            val choice = list.getChildAt(1) as LinearLayout
+            assertEquals(kind.detail, (choice.getChildAt(1) as TextView).text.toString())
+            assertTrue(choice.performClick())
+            assertTrue(result.keepCamera)
+            val open = list.getChildAt(0) as TextView
+            assertTrue(open.text.contains(kind.short))
+            assertTrue(open.performClick())
+            assertEquals(address, selected)
+        }
+    }
+
     @Test fun areaActionRetainsCategoryAndCancelsLateViewportResults() {
         val bounds = VisibleMapArea(listOf(Point(31.81, 35.19), Point(31.81, 35.21), Point(31.79, 35.21), Point(31.79, 35.19)))
         val center = LatLng(31.80, 35.20)

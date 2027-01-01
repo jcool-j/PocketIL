@@ -2,9 +2,17 @@ package io.github.jcool_j.pocketil.search
 
 import kotlin.math.abs
 
-/** Coordinates come from business records, never a verified building entrance. */
+/** A tagged house number can be attached to a building centroid. */
+internal enum class AddressSource(val detail: String, val short: String) {
+    TAG("מספר בית מדויק לפי תג במפה · הכניסה לא אומתה", "מספר בית ממופה"),
+    BUSINESS("מיקום משוער לפי מאגר העסקים", "מיקום משוער"),
+    ESTIMATE("מיקום משוער בין מספרי בתים ממופים", "מספר בית משוער"),
+    STREET("מיקום משוער לאורך הרחוב", "מיקום משוער")
+}
+
 internal data class AddressCandidate(
     val street: String, val number: String?, val city: String?, val lat: Double, val lon: Double,
+    val source: AddressSource = AddressSource.BUSINESS,
 ) {
     val label: String get() = listOfNotNull(listOfNotNull(street, number).joinToString(" "), city).joinToString(", ")
 }
@@ -19,7 +27,8 @@ internal object AddressSearch {
     private val prefix = Regex("^(?:רחוב\\s+|רח['׳.]?\\s+|street\\s+|st\\.\\s+)", RegexOption.IGNORE_CASE)
 
     internal data class Query(val terms: List<String>, val number: String?)
-    internal data class Row(val street: String, val number: String?, val city: String?, val lat: Double, val lon: Double)
+    internal data class Row(val street: String, val number: String?, val city: String?, val lat: Double, val lon: Double,
+                            val source: AddressSource = AddressSource.BUSINESS)
 
     fun parse(raw: String): Query? {
         if (raw.length > 160) return null
@@ -60,12 +69,13 @@ internal object AddressSearch {
             val addressWords = streetWords + cityWords
             if (streetWords.isEmpty() || query.terms.none { t -> streetWords.any { it.startsWith(t) } } ||
                 query.terms.any { t -> addressWords.none { it.startsWith(t) } }) return@mapNotNull null
-            val approximateNumber = house.takeIf { query.number != null }
-            val item = AddressCandidate(street, approximateNumber, city, row.lat, row.lon)
+            val source = if (query.number == null) AddressSource.STREET else row.source
+            val item = AddressCandidate(street, house.takeIf { query.number != null }, city, row.lat, row.lon, source)
             val exact = query.terms.count { it in streetWords || it in cityWords }
             val dist = abs(row.lat - lat) * 1.2 + abs(row.lon - lon)
             Match(item, exact, dist)
-        }.sortedWith(compareByDescending<Match> { it.quality }.thenBy { it.distance }.thenBy { it.item.label })
+        }.sortedWith(compareByDescending<Match> { it.quality }.thenBy { it.item.source }.thenBy { it.distance }
+            .thenBy { it.item.label })
             .distinctBy { tokens(it.item.street) to (it.item.number?.lowercase() to tokens(it.item.city.orEmpty())) }
             .take(limit).map { it.item }.toList()
     }
