@@ -29,6 +29,7 @@ import io.github.jcool_j.pocketil.data.DataManager
 import io.github.jcool_j.pocketil.data.DirectoryDb
 import io.github.jcool_j.pocketil.data.SavedStore
 import io.github.jcool_j.pocketil.location.LocationController
+import io.github.jcool_j.pocketil.location.TransitCadence
 import io.github.jcool_j.pocketil.map.MapController
 import io.github.jcool_j.pocketil.map.OfflineMapView
 import io.github.jcool_j.pocketil.map.MapStyleManager
@@ -1514,6 +1515,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun renderTransitStep(state: TransitGuidance.State) {
+        transitPlan?.let { plan ->
+            locationController.requestRate(TransitCadence.intervalMs(plan, state, transitPoint(), transitNow()))
+        }
         transitCard.show(state)
         TransitGuidanceService.update(state)
         if (transitEvents.shouldVibrate(state)) buzzForGetOff()

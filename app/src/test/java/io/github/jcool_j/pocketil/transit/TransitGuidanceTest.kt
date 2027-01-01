@@ -25,6 +25,24 @@ class TransitGuidanceTest {
         ),
     )
 
+    @Test fun adaptiveRateTracksBoardingAndAlightingEvenWhenWaitingOnAWalkLeg() {
+        val journey = plan()
+        val guidance = TransitGuidance(journey)
+        fun interval(at: Int, point: TransitTripPoint) =
+            io.github.jcool_j.pocketil.location.TransitCadence.intervalMs(
+                journey, guidance.update(point, at), point, at)
+        assertEquals(3000L, interval(5, origin))
+        assertEquals(8000L, interval(60, board.point))
+        assertEquals(1000L, interval(212, board.point))
+        assertEquals(1000L, interval(250, board.point))
+        assertEquals(4000L, interval(350, board.point))
+        assertEquals(1000L, interval(390, TransitTripPoint(32.0810, 34.7870)))
+        assertEquals(1000L, interval(400, TransitTripPoint(32.15, 34.96)))
+        assertEquals(1000L, interval(765, board.point))
+        assertEquals(1000L, interval(870, alight.point))
+        assertEquals(15000L, interval(1080, destination))
+    }
+
     @Test fun walkingToTheFirstStopNamesItAndCountsDown() {
         val state = TransitGuidance(plan()).update(origin, 60)
         assertEquals(TransitGuidance.Phase.WALK, state.phase)
