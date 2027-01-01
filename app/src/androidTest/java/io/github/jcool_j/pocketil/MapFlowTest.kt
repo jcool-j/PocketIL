@@ -42,6 +42,13 @@ class MapFlowTest {
         error("Timed out waiting for $label")
     }
 
+    // Only synthetic fixtures. Keep all identifiers, coordinates and text out of timings.
+    private fun timing(operation: String, start: Long) {
+        val elapsed = SystemClock.elapsedRealtime() - start
+        val profile = if (compact) "compact" else "default"
+        File(driver.targetContext.filesDir, "timings.tsv").appendText("$profile\t$operation\t$elapsed\n")
+    }
+
     private lateinit var content: android.view.ViewGroup
     private lateinit var map: MapLibreMap
     private val measurements by lazy { File(driver.targetContext.filesDir, "layout.tsv") }
@@ -275,10 +282,12 @@ class MapFlowTest {
             it.isShown && it.text.toString() == "סופר"
         } }
         capture("history")
+        val imeStart = SystemClock.elapsedRealtime()
         driver.runOnMainSync {
             check(input.onCreateInputConnection(EditorInfo())?.commitText(query, 1) == true)
         }
         await("eight Hebrew matches") { businesses().size == 8 && !sheet.docked && keyboard() }
+        timing("ime_results", imeStart)
         capture("hebrew")
         back()
         await("IME dismissed and same query docked") {
@@ -417,6 +426,8 @@ class MapFlowTest {
     }
 
     @Test fun searchDrawerBusinessAndDirectTap() {
+        if (!compact) File(driver.targetContext.filesDir, "timings.tsv").writeText("profile\toperation\tms\n")
+        val launchStart = SystemClock.elapsedRealtime()
         val activity = driver.startActivitySync(Intent(driver.targetContext, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
         val root = checkNotNull(activity.findViewById<android.view.ViewGroup>(android.R.id.content))
@@ -457,6 +468,7 @@ class MapFlowTest {
         }
 
         await("style and active activity") { map.style != null && root.hasWindowFocus() }
+        timing("activity_style", launchStart)
         await("GPS fix") { map.locationComponent.isLocationComponentActivated &&
             map.locationComponent.lastKnownLocation?.let { abs(it.latitude - 32.0856) < .0005 } == true }
         check(!input.hasFocus() && input.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == false)
@@ -471,6 +483,7 @@ class MapFlowTest {
                 bounds.height() == attribution.height
         }
         await("visible controls and credits") { visibleControls() && creditsVisible() }
+        val mapStart = SystemClock.elapsedRealtime()
         driver.runOnMainSync {
             map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(32.081, 34.781), 15.8))
         }
@@ -479,6 +492,7 @@ class MapFlowTest {
             abs(map.cameraPosition.zoom - 15.8) < .01 &&
                 map.queryRenderedFeatures(frame, "building").isNotEmpty()
         }
+        timing("district", mapStart)
         fun nearbyIds(): Set<Long> {
             val frame = android.graphics.RectF(0f, 0f, mapView.width.toFloat(), mapView.height.toFloat())
             return map.queryRenderedFeatures(frame, "biz-points").map {
@@ -487,6 +501,7 @@ class MapFlowTest {
             }.toSet()
         }
         await("local business at the district center") { 1L in nearbyIds() }
+        timing("district_markers", mapStart)
         capture(if (compact) "compact" else "home")
         captureMapFrame(if (compact) "native_compact" else "native_home")
         touch(layers)
@@ -554,8 +569,10 @@ class MapFlowTest {
             check(LatLng(32.081, 34.781).distanceTo(checkNotNull(map.cameraPosition.target)) < 2.0)
         }
         touch(input)
+        val searchStart = SystemClock.elapsedRealtime()
         driver.runOnMainSync { input.setText("סופר") }
         await("suggestions") { sheet.descendants.filterIsInstance<TextView>().any { it.text.contains("סופר דוד") } }
+        timing("suggestions", searchStart)
         capture("search")
         driver.runOnMainSync { input.onEditorAction(EditorInfo.IME_ACTION_SEARCH) }
         val handle = sheet.getChildAt(0)
