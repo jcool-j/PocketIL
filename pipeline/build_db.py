@@ -23,6 +23,7 @@ from urllib.parse import urlsplit, urlunsplit
 import duckdb
 
 from address_points import index_addresses
+from opening_hours import hours_text
 
 SCHEMA = """
 CREATE TABLE places (
@@ -38,7 +39,8 @@ CREATE TABLE places (
     source TEXT,
     lat REAL NOT NULL,
     lon REAL NOT NULL,
-    website TEXT
+    website TEXT,
+    opening_hours_source TEXT
 );
 CREATE VIRTUAL TABLE places_rtree USING rtree(id, min_lat, max_lat, min_lon, max_lon);
 CREATE VIRTUAL TABLE places_fts USING fts5(
@@ -174,10 +176,15 @@ def dedup(rows: list[dict]) -> list[dict]:
         for prev in reversed(out[-500:]):
             if abs(prev["lat"] - r["lat"]) > 0.0006 or abs(prev["lon"] - r["lon"]) > 0.0006:
                 break
+            # Different branches in one block may share a brand but disagree
+            # about phones, house numbers and hours. Never move hours between them.
+            if any(prev.get(k) and r.get(k) and prev[k] != r[k]
+                   for k in ("house_number", "phone", "opening_hours")):
+                continue
             if hav_m(prev["lat"], prev["lon"], r["lat"], r["lon"]) <= 30 and \
                similar(prev["name_key"], r["name_key"]):
                 for k in ("phone", "website", "city", "street", "house_number",
-                          "opening_hours", "category"):
+                          "opening_hours", "opening_hours_source", "category"):
                     if not prev.get(k) and r.get(k):
                         prev[k] = r[k]
                 prev["source"] = "+".join(sorted(set(prev["source"].split("+") +
@@ -202,6 +209,8 @@ def main() -> None:
         p1 = normalize_phone(r.get("phone"))
         r["phone"], r["phone_secondary"] = p1, None
         r["website"] = normalize_website(r.get("website"))
+        r["opening_hours"] = hours_text(r.get("opening_hours"))
+        r["opening_hours_source"] = "osm" if r["opening_hours"] and r["source"] == "osm" else None
     rows = dedup(rows)
     print(f"after dedup: {len(rows)}")
 
@@ -233,10 +242,12 @@ def build_directory(db, rows, osm_csv):
         for r in rows:
             cur = db.execute(
                 "INSERT INTO places(name,category,city,street,house_number,phone,"
-                "phone_secondary,opening_hours,source,lat,lon,website) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                "phone_secondary,opening_hours,source,lat,lon,website,opening_hours_source) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (r["name"], r.get("category"), r.get("city"), r.get("street"),
                  r.get("house_number"), r.get("phone"), r.get("phone_secondary"),
-                 r.get("opening_hours"), r["source"], r["lat"], r["lon"], r.get("website")))
+                 r.get("opening_hours"), r["source"], r["lat"], r["lon"], r.get("website"),
+                 r.get("opening_hours_source")))
             pid = cur.lastrowid
             db.execute("INSERT INTO places_rtree VALUES (?,?,?,?,?)",
                        (pid, r["lat"], r["lat"], r["lon"], r["lon"]))
