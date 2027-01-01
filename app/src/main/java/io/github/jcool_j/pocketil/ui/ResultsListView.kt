@@ -57,6 +57,7 @@ class ResultsListView(
     var categoryLabel: String? = null
         private set
 
+    internal var onAddressCard: ((AddressCandidate) -> Unit)? = null
     var onPlaceSelected: ((Place) -> Unit)? = null
     internal var onOptionsApplied: ((List<Place>) -> Unit)? = null
     private val expandedInfo = mutableListOf<TextView>()
@@ -96,7 +97,7 @@ class ResultsListView(
                                     onAddress: (AddressCandidate) -> Unit, onPlace: (Place) -> Unit) {
         begin(Content.SEARCH)
         keepCamera = true
-        list.addView(headerView("כתובות במאגר העסקים"))
+        list.addView(headerView("כתובות במאגר המקומי"))
         addresses.forEach { address ->
             list.addView(LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
@@ -108,7 +109,7 @@ class ResultsListView(
                 if (Build.VERSION.SDK_INT >= 28) isScreenReaderFocusable = true
                 setOnClickListener { onAddress(address) }
                 addView(label(bidi.unicodeWrap(address.label), 16f, prominent = true, maxLines = 2))
-                addView(label("מיקום משוער לפי מאגר העסקים", 13f))
+                addView(label(address.source.detail, 13f, maxLines = 2))
             })
             list.addView(rowDivider())
         }
@@ -121,6 +122,11 @@ class ResultsListView(
             }
         }
         finish()
+    }
+
+    internal fun showAddressArea(address: AddressCandidate, places: List<Place>) {
+        val title = address.label + " (" + address.source.short + ")"
+        showPlaces(title, places, Content.ON_MAP, address = address)
     }
 
     internal fun showOnMap(header: String, places: List<Place>, categoryLabel: String? = null,
@@ -216,8 +222,9 @@ class ResultsListView(
     private fun showPlaces(
         header: String?, places: List<Place>, tag: Content, categoryLabel: String? = null,
         query: String = "", onSelected: ((Place) -> Unit)? = null, fromAreaCenter: Boolean = false,
+        address: AddressCandidate? = null,
     ) {
-        if (places.isEmpty()) { hide(); return }
+        if (places.isEmpty() && address == null) { hide(); return }
         begin(tag, categoryLabel)
         keepCamera = tag == Content.ON_MAP
         val emphasize = matchHighlighter(query)
@@ -226,6 +233,7 @@ class ResultsListView(
             list.removeAllViews()
             val count = if (matches.size == 1) "תוצאה אחת" else "${matches.size} תוצאות"
             title = when {
+                address != null -> header.orEmpty()
                 fromAreaCenter && categoryLabel == null -> "$count באזור המוצג"
                 header == null -> count
                 else -> "$header · $count"
@@ -233,7 +241,20 @@ class ResultsListView(
             if (header != null && tag == Content.GENERIC) list.addView(headerView(header))
             scroll.heading.text = title
             scroll.syncHeading()
-            if (matches.isEmpty()) list.addView(headerView("אין תוצאות עם הסינון שנבחר. אפשר להסיר מסנן."))
+            if (address != null) {
+                list.addView(label("מסלול ושמירה · ${address.source.short}", 15f, prominent = true, maxLines = 2).apply {
+                    minHeight = ctx.dp(48)
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPaddingRelative(ctx.dp(16), ctx.dp(8), ctx.dp(16), ctx.dp(8))
+                    setTextColor(ctx.palette.accent)
+                    background = ctx.ripple()
+                    isFocusable = true
+                    setOnClickListener { onAddressCard?.invoke(address) }
+                })
+                if (matches.isNotEmpty()) list.addView(headerView("עסקים ליד הכתובת"))
+            }
+            if (matches.isEmpty()) list.addView(headerView(if (places.isEmpty()) "לא נמצאו עסקים ליד הכתובת."
+                else "אין תוצאות עם הסינון שנבחר. אפשר להסיר מסנן."))
             matches.forEachIndexed { i, place ->
                 if (i > 0) list.addView(rowDivider())
                 list.addView(placeRow(place, emphasize, fromAreaCenter) { (onSelected ?: onPlaceSelected)?.invoke(place) })

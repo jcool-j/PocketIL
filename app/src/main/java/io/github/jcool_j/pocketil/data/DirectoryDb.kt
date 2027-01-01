@@ -9,6 +9,7 @@ import androidx.sqlite.driver.bundled.SQLITE_OPEN_READONLY
 import java.io.File
 import java.util.PriorityQueue
 import io.github.jcool_j.pocketil.search.AddressSearch
+import io.github.jcool_j.pocketil.search.AddressSource
 import io.github.jcool_j.pocketil.search.AddressCandidate
 import kotlin.math.*
 
@@ -45,6 +46,7 @@ class DirectoryDb internal constructor(
     private var db: SQLiteConnection? = null
     private var houseNumberAvailable = false
     private var websiteAvailable = false
+    private var addressIndex = false
     // Older packs remain readable. Keep the same column offsets for all place queries.
     private val placeColumns: String get() =
         "p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon, " +
@@ -86,6 +88,11 @@ class DirectoryDb internal constructor(
                 } catch (_: Exception) { false }
                 websiteAvailable = try {
                     d.prepare("SELECT website FROM places LIMIT 0").use { it.getColumnCount() == 1 }
+                } catch (_: Exception) { false }
+                addressIndex = try {
+                    d.prepare("SELECT street,house_number,city,lat,lon,estimated FROM addresses LIMIT 0")
+                        .use { it.getColumnCount() == 6 } &&
+                        d.prepare("SELECT rowid FROM addresses_fts LIMIT 0").use { it.getColumnCount() == 1 }
                 } catch (_: Exception) { false }
                 openError = null
                 db = d
@@ -223,6 +230,35 @@ class DirectoryDb internal constructor(
             val pointLon = it.getDouble(4)
             if (pointLat in -90.0..90.0 && pointLon in -180.0..180.0) {
                 out += AddressSearch.Row(it.getText(0), text(1), text(2), pointLat, pointLon)
+            }
+        }
+        if (addressIndex) {
+            // Older directories have business rows only. A failed optional
+            // index must never hide those results or suggest a different house.
+            val match = terms.joinToString(" ") { "\"$it\"*" }
+            val bindings = mutableListOf(match)
+            val condition = if (parsed.number != null) {
+                bindings += parsed.number
+                "lower(trim(a.house_number)) = ?"
+            } else "a.estimated = 0"
+            bindings += lat.toString()
+            bindings += lon.toString()
+            try {
+                query(d, """SELECT a.street, a.house_number, a.city, a.lat, a.lon, a.estimated
+                    FROM addresses_fts JOIN addresses a ON a.id = addresses_fts.rowid
+                    WHERE addresses_fts MATCH ? AND $condition AND a.estimated IN (0,1)
+                    ORDER BY a.estimated, abs(a.lat - CAST(? AS REAL)) + abs(a.lon - CAST(? AS REAL)),
+                    a.id LIMIT 256""", bindings) { st ->
+                    if ((0..5).any { col -> col != 2 && st.isNull(col) }) return@query
+                    val y = st.getDouble(3)
+                    val x = st.getDouble(4)
+                    if (y in -90.0..90.0 && x in -180.0..180.0)
+                        out += AddressSearch.Row(st.getText(0), st.getText(1),
+                            if (st.isNull(2)) null else st.getText(2), y, x,
+                            if (st.getLong(5) == 0L) AddressSource.TAG else AddressSource.ESTIMATE)
+                }
+            } catch (error: Exception) {
+                io.github.jcool_j.pocketil.CrashReporter.logNonFatal("DirectoryDb.addresses", error)
             }
         }
         return AddressSearch.rank(parsed, out, lat, lon, limit = 4)

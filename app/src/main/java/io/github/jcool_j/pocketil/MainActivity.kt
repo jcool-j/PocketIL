@@ -616,6 +616,11 @@ class MainActivity : ComponentActivity() {
             searchController.onMapMoved(searchAreaAvailable())
         }
         searchController.onAreaActionVisibility = ::updateSearchAreaButton
+        resultsView.onAddressCard = { address ->
+            val destination = placeCard.pointPlace(LatLng(address.lat, address.lon))
+                .copy(name = "${address.label} · ${address.source.short}")
+            openSearchResult(destination, focus = false)
+        }
         searchController.onAddressSelected = { address ->
             placeCard.hide()
             val point = LatLng(address.lat, address.lon)
