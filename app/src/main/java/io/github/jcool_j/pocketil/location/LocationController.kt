@@ -15,7 +15,7 @@ import org.maplibre.android.geometry.LatLng
 
 /** Owns GPS: permission flow, provider updates, and lifecycle stop/resume.
  * The Activity forwards onRequestPermissionsResult and calls start/stop from
- * its lifecycle; updates never leak past onPause. */
+ * its lifecycle. Active transit guidance continues while in the background. */
 class LocationController(private val activity: ComponentActivity) : LocationListener {
 
     private var latestFix: Location? = null
@@ -36,15 +36,19 @@ class LocationController(private val activity: ComponentActivity) : LocationList
 
     private var locationManager: LocationManager? = null
     private var intervalMs = 10_000L
-    private var minDistanceM = 10f
+    // A distance threshold can expire a stationary user's "current" fix after
+    // 60s, leaving Start and nearby departures unavailable until they move.
+    private val minDistanceM = 0f
 
-    /** Fast updates while guidance runs; back to battery-friendly otherwise. */
+    fun setGuidanceRate(on: Boolean) = requestRate(if (on) 1000L else 10000L)
+
     @SuppressLint("MissingPermission")
-    fun setGuidanceRate(on: Boolean) {
-        intervalMs = if (on) 1_000L else 10_000L
-        minDistanceM = if (on) 0f else 10f
+    internal fun requestRate(interval: Long) {
+        if (interval == intervalMs) return
+        intervalMs = interval
         val lm = locationManager ?: return
-        try { lm.removeUpdates(this) } catch (_: Exception) {}
+        // A repeated request for this provider and listener replaces its
+        // previous interval. Avoid dropping both registrations on a failed change.
         for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
             try { lm.requestLocationUpdates(provider, intervalMs, minDistanceM, this) } catch (_: Exception) {}
         }
