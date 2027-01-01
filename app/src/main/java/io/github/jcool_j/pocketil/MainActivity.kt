@@ -231,12 +231,13 @@ class MainActivity : ComponentActivity() {
 
     private val diagnosticsFile = saveLocal {
         val parts = dataManager.installedFiles()
+        val indexes = directory.indexStatus()
         @Suppress("DEPRECATION")
         val code = packageManager.getPackageInfo(packageName, 0).versionCode.toLong()
         LocalDiagnostics(code, android.os.Build.VERSION.SDK_INT,
             getSystemService(android.app.ActivityManager::class.java).isLowRamDevice,
             parts.mapBytes != null, parts.directoryBytes != null, parts.routingPresent,
-            transitInstaller.status().installed, directory.isOpen, directory.hasFts5, directory.hasRtree).encode()
+            transitInstaller.status().installed, indexes.open, indexes.fts, indexes.spatial).encode()
     }
 
     private val backupFile = saveLocal { savedStore.backup() }
