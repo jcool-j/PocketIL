@@ -66,8 +66,15 @@ class DirectoryDb internal constructor(
 
     val isReady: Boolean get() = dbFile.exists()
     val isOpen: Boolean get() = db != null
-    val hasFts5: Boolean get() = fts5Available
-    val hasRtree: Boolean get() = rtreeAvailable
+    val hasFts5: Boolean get() = isOpen && fts5Available
+    val hasRtree: Boolean get() = isOpen && rtreeAvailable
+
+    internal data class IndexStatus(val open: Boolean, val fts: Boolean, val spatial: Boolean)
+
+    // A package replacement can close the directory during an export. Read
+    // all three flags under the same lock as open/close and ignore old probes.
+    @Synchronized
+    internal fun indexStatus() = IndexStatus(isOpen, hasFts5, hasRtree)
 
     @Synchronized
     fun open() {

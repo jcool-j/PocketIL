@@ -20,6 +20,15 @@ import java.sql.ResultSet
 class OfflineAddressAreaTest {
     @get:Rule val tmp = TemporaryFolder()
 
+    @Test fun exportedIndexFlagsDoNotSurviveClosingADirectory() {
+        val db = fixture()
+        assertEquals(DirectoryDb.IndexStatus(true, true, true), db.indexStatus())
+        db.close()
+        assertEquals(DirectoryDb.IndexStatus(false, false, false), db.indexStatus())
+        db.open()
+        db.use { assertEquals(DirectoryDb.IndexStatus(true, true, true), it.indexStatus()) }
+    }
+
     @Test fun sameStreetInDifferentCitiesAndExplicitHouseNumbers() {
         fixture().use { db ->
             assertTrue(db.hasFts5)
