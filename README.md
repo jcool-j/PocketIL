@@ -64,12 +64,20 @@ Version 0.6.0 adds Hebrew category labels, nearby search, in-app offline driving
 
 | Source | Use | License |
 | --- | --- | --- |
-| [OpenStreetMap](https://www.openstreetmap.org) (Geofabrik `israel-and-palestine`) | Map, roads, POIs | ODbL — `© OpenStreetMap contributors` |
-| [Overture Maps Foundation](https://overturemaps.org) (places theme) | Businesses, phones, websites | CDLA-Permissive 2.0 |
-| [data.gov.il](https://data.gov.il) | Official registries, city/street tables, opening hours of public services | Israeli open government license |
+| [OpenStreetMap](https://www.openstreetmap.org) (Geofabrik `israel-and-palestine`) | Map, road and pedestrian graphs, addresses, POIs and hours | ODbL — `© OpenStreetMap contributors` |
+| [Overture Maps Foundation](https://overturemaps.org) (places theme) | Businesses, phones, websites | [Provider-specific notices](https://docs.overturemaps.org/attribution/#places) including CDLA-Permissive 2.0, Apache 2.0 and CC0 |
+| [data.gov.il](https://data.gov.il) | Optional public-service hours, disabled by default | Review each resource and its publisher terms before opting in |
 | [AllThePlaces](https://alltheplaces.xyz) | Opening hours of chain locations (Israel only) | CC0 |
 
-See Settings → About for data-source credits and licenses.
+See Settings → About and the [offline data and distribution checklist](docs/offline-sources.md). These credits do not grant permission to redistribute Ministry data.
+
+### בדיקה בענף הפיתוח
+
+- מספר בית ממופה מבוסס על תג במפה. מספר משוער מסומן בנפרד. הכיסוי חלקי והכניסה לבניין לא אומתה.
+- כששעות הפתיחה אינן ידועות ויש מספר טלפון, אפשר לפתוח את החייגן. בכרטיס עסק אפשר להכין טיוטת תיקון, לבדוק את התוכן ולשמור אותו לקובץ מקומי. הוספת כתובת היא לבחירתכם.
+- בהגדרות אפשר לשמור דוח אבחון מקומי ללא היסטוריית חיפושים או מיקום. האפליקציה אינה שולחת את הדוחות.
+
+[Android performance checks](docs/android-ux/performance.md) · [Physical navigation checklist](docs/transit-validation.md)
 
 ## Repository layout
 
@@ -79,7 +87,7 @@ pipeline/                 Data pipeline (ETL) - runs monthly in GitHub Actions
   extract_overture.py     Pulls Israel places (name/category/phone/site/address) from Overture via DuckDB
   extract_osm_pois.py     Streams the OSM PBF and extracts POIs (pyosmium)
   build_db.py             Normalizes Israeli phone numbers, merges + dedups sources, builds israel_directory.db
-  enrich_hours.py         Fills missing opening hours from AllThePlaces (CC0) and data.gov.il datasets
+  enrich_hours.py         Fills missing hours from AllThePlaces (CC0), with optional reviewed resources
   analyze_coverage.py     Feasibility report: how many places have phones/websites, per category
   requirements.txt
   routing/                Maven project (temurin 17, graphhopper-core 9.1) - builds israel_routing.zip from the Geofabrik PBF

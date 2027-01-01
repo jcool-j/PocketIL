@@ -43,7 +43,7 @@ jobs:
       - name: Build israel_directory.db
         run: python3 pipeline/build_db.py
 
-      - name: Enrich opening hours (AllThePlaces + data.gov.il)
+      - name: Enrich missing opening hours from AllThePlaces
         run: python3 pipeline/enrich_hours.py
 
       - name: Download Planetiler

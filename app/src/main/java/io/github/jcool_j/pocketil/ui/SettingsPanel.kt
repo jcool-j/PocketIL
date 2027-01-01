@@ -756,11 +756,13 @@ class SettingsPanel(
 
         content.addView(context.sectionHeader(fonts, "רישיונות ותודות"))
         listOf(
-            "נתוני המפה: © OpenStreetMap contributors, רישיון ODbL",
+            "מפה, כתובות וגרפי ניווט · © OpenStreetMap contributors, רישיון ODbL",
             "אריחי המפה: © OpenMapTiles, רישיון CC-BY 4.0",
-            "מאגר העסקים: Overture Maps Foundation, רישיון CDLA-Permissive 2.0",
-            "נתוני data.gov.il: רישיון הנתונים הפתוחים של ממשלת ישראל",
-            "שעות פתיחה של רשתות: AllThePlaces, רישיון CC0",
+            "מאגר העסקים · Overture Maps Foundation וספקי המידע, לפי המקור (CDLA-Permissive 2.0, Apache 2.0 או CC0)",
+            "נתוני data.gov.il כשהם נכללים במאגר · לפי תנאי המקור",
+            "שעות פתיחה של רשתות · AllThePlaces, רישיון CC0",
+            "לוחות זמנים לתחבורה ציבורית · משרד התחבורה, מייבוא מקומי בלבד",
+            "סמלי מפה · Maki מאת Mapbox, רישיון CC0",
             "גופני Heebo ו-Noto Sans: SIL Open Font License 1.1",
             "אייקונים: Material Icons, רישיון Apache 2.0",
             "מנוע מפה: MapLibre GL Native, רישיון BSD",
