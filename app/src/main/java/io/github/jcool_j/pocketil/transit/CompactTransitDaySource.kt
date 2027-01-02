@@ -98,12 +98,14 @@ internal class CompactTransitDaySource(
     /** Proximity only shortlists stops. Confirm each candidate on the foot graph. */
     fun nearbyStops(point: TransitCoordinate): List<TransitStopPoint> = open(file).use { db ->
         require(point.lat in -60.0..60.0 && point.lon in -179.9..179.9)
-        val latSpan = 0.0091
+        // About 2.5 km: the first and last mile may be a real walk, not just the
+        // nearest corner. Ordered by distance below, so density costs nothing.
+        val latSpan = 0.0225
         val lonSpan = latSpan / kotlin.math.cos(Math.toRadians(point.lat))
         val result = mutableListOf<TransitStopPoint>()
         db.prepare("""SELECT id,lat,lon FROM stops
             WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?
-            ORDER BY (lat-?)*(lat-?) + ?*(lon-?)*(lon-?), id LIMIT 24""").use { q ->
+            ORDER BY (lat-?)*(lat-?)+ ?*(lon-?)*(lon-?), id LIMIT 32""").use { q ->
             val c = kotlin.math.cos(Math.toRadians(point.lat))
             listOf(point.lat-latSpan,point.lat+latSpan,point.lon-lonSpan,point.lon+lonSpan,
                 point.lat,point.lat,c*c,point.lon,point.lon).forEachIndexed { n, value -> q.bindDouble(n+1,value) }

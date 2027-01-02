@@ -20,17 +20,18 @@ internal data class TransitStopPoint(val stop: Int, val coordinate: TransitCoord
 /** Uses a separate pedestrian CH graph. No car or straight-line fallback. */
 internal class TransitFootAccess private constructor(private val graph: GraphHopper) : Closeable {
     fun access(origin: TransitCoordinate, nearby: List<TransitStopPoint>, checkActive: () -> Unit = {}) =
-        nearby.mapNotNull { (id, stop) -> checkActive(); seconds(origin, stop)?.let { TransitAccess(id, it) } }
+        nearby.mapNotNull { (id, stop) -> checkActive(); seconds(origin, stop, ACCESS)?.let { TransitAccess(id, it) } }
 
     fun egress(destination: TransitCoordinate, nearby: List<TransitStopPoint>, checkActive: () -> Unit = {}) =
-        nearby.mapNotNull { (id, stop) -> checkActive(); seconds(stop, destination)?.let { TransitAccess(id, it) } }
+        nearby.mapNotNull { (id, stop) -> checkActive(); seconds(stop, destination, ACCESS)?.let { TransitAccess(id, it) } }
 
-    private fun seconds(from: TransitCoordinate, to: TransitCoordinate): Int? = verified(from,to)?.second
+    private fun seconds(from: TransitCoordinate, to: TransitCoordinate, limits: Limits): Int? =
+        verified(from,to,limits)?.second
 
     /** Nearby stops may snap to one point across a divider. Do not invent
      * a crossing out of snap connectors alone for separated platforms. */
     fun transferSeconds(from: TransitCoordinate, to: TransitCoordinate): Int? {
-        val (path, seconds) = verified(from, to) ?: return null
+        val (path, seconds) = verified(from, to, TRANSFER) ?: return null
         val direct = DistanceCalcEarth.DIST_EARTH.calcDist(from.lat, from.lon, to.lat, to.lon)
         if (direct > 12 && path.distance < 1) return null
         return seconds
@@ -38,11 +39,15 @@ internal class TransitFootAccess private constructor(private val graph: GraphHop
 
     /** Show only graph-produced points; never draw a snap connector across a barrier. */
     fun path(from: TransitCoordinate, to: TransitCoordinate): List<TransitCoordinate>? =
-        verified(from,to)?.first?.points?.let { points ->
+        verified(from,to,ACCESS)?.first?.points?.let { points ->
             List(points.size()) { TransitCoordinate(points.getLat(it),points.getLon(it)) }
         }?.takeIf { it.size >= 2 }
 
-    private fun verified(from: TransitCoordinate, to: TransitCoordinate): Pair<com.graphhopper.ResponsePath,Int>? {
+    /** One walking leg as the graph routed it, with the snap distances added at
+     * both ends. A leg is rejected only when it is outside the limits for its
+     * purpose; the rider may walk the first and last mile, not across a city. */
+    private fun verified(from: TransitCoordinate, to: TransitCoordinate,
+                         limits: Limits): Pair<com.graphhopper.ResponsePath,Int>? {
         val response = graph.route(GHRequest(from.lat, from.lon, to.lat, to.lon).setProfile("foot"))
         if (response.hasErrors()) return null
         val route = response.best
@@ -50,9 +55,13 @@ internal class TransitFootAccess private constructor(private val graph: GraphHop
         if (points.size() != 2) return null
         val start = DistanceCalcEarth.DIST_EARTH.calcDist(from.lat, from.lon, points.getLat(0), points.getLon(0))
         val end = DistanceCalcEarth.DIST_EARTH.calcDist(to.lat, to.lon, points.getLat(1), points.getLon(1))
-        if (start > 35 || end > 35 || route.distance + start + end > 1000) return null
-        return ceil(route.time / 1000.0 + start + end).toInt().takeIf { it in 0..7200 }?.let { route to it }
+        if (start > limits.snap || end > limits.snap) return null
+        if (route.distance + start + end > limits.walk) return null
+        return ceil(route.time / 1000.0 + start + end).toInt().takeIf { it in 0..limits.seconds }
+            ?.let { route to it }
     }
+
+    private data class Limits(val snap: Double, val walk: Double, val seconds: Int)
 
     override fun close() = graph.close()
 
@@ -60,6 +69,17 @@ internal class TransitFootAccess private constructor(private val graph: GraphHop
         /** Identical JSON to BuildFootGraph. CH loads the prepared weights; this
          * manual weighting removes the Janino dependency from the app. */
         private const val MODEL = """{"priority":[{"if":"!foot_access || hike_rating >= 2","multiply_by":"0"}],"speed":[{"if":"true","limit_to":"foot_average_speed"}]}"""
+
+        /** First and last mile: a rider may walk a couple of kilometres to a
+         * stop, and a fix or a place marker can sit well off a mapped path, so
+         * the leg is accepted whenever the graph produced a real route. The
+         * snap tolerance covers a fix inside a building or a courtyard; a
+         * larger one would start the walk somewhere the rider is not. */
+        private val ACCESS = Limits(snap = 100.0, walk = 2500.0, seconds = 7200)
+
+        /** Between platforms the walk stays short; a long one would invent a
+         * trip across town that no timetable supports. */
+        private val TRANSFER = Limits(snap = 35.0, walk = 1000.0, seconds = 7200)
         fun open(directory: File): TransitFootAccess? {
             if (!File(directory, "properties").isFile) return null
             val graph = DeviceFootGraph().apply {
