@@ -176,4 +176,64 @@ class TransitEntryPointTest {
             driver.runOnMainSync { activity.finish() }
         }
     }
+
+    /** Walk-only live navigation: start it, move along the walking path with
+     * simulated fixes, and finish at the destination with the service running. */
+    @Test fun walkOnlyGuidanceFollowsTheRouteAndArrives() {
+        val context = driver.targetContext
+        val journey = checkNotNull(OfflineTransitRoute.forInstalled(context.filesDir))
+            .transferJourney(TransitPackInstaller(context.filesDir).status())
+        val activity = driver.startActivitySync(Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+        val manager = checkNotNull(context.getSystemService(NotificationManager::class.java))
+        val root = checkNotNull(activity.findViewById<ViewGroup>(android.R.id.content))
+        fun button(label: String) = root.descendants.filterIsInstance<TextView>()
+            .firstOrNull { it.isShown && it.isClickable && it.text.toString() == label }
+        fun texts() = root.descendants.filterIsInstance<TextView>()
+            .filter { it.isShown }.map { it.text.toString() }
+        fun fix(point: TransitTripPoint) {
+            activity.field<LocationController>("locationController").onLocationChanged(Location("simulated").apply {
+                latitude = point.lat
+                longitude = point.lon
+                accuracy = 5f
+                elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+                time = System.currentTimeMillis()
+            })
+        }
+        try {
+            await("foreground") { activity.lifecycle.currentState == Lifecycle.State.RESUMED }
+            driver.runOnMainSync {
+                activity.transitClock = Clock.systemUTC()
+                fix(TransitTripPoint(journey.origin.lat, journey.origin.lon))
+                activity.field<PlaceBottomSheet>("placeCard").showPlace(Place(
+                    -100, "יעד הליכה", null, null, "רחוב בדיקה", null, null,
+                    journey.destination.lat, journey.destination.lon, 0.0), focus = false)
+            }
+            await("walk action") { button("הליכה ברגל") != null }
+            driver.runOnMainSync {
+                fix(TransitTripPoint(journey.origin.lat, journey.origin.lon))
+                check(button("הליכה ברגל")!!.performClick()) { "WalkClickException" }
+            }
+            await("walking panel with start") { button("התחלת ניווט") != null && "מסלול הליכה" in texts() }
+            driver.runOnMainSync {
+                check(button("התחלת ניווט")!!.performClick()) { "WalkStartException" }
+            }
+            await("walking instruction") { texts().any { it.startsWith("הליכה ליעד") } }
+            val plan = driver.runOnMainSync { activity.field<TransitTripPlan>("transitPlan") }
+            val walk = plan.legs.filterIsInstance<TransitTripLeg.Walk>().single()
+            val line = walk.path.ifEmpty { listOf(walk.from, walk.to) }
+            // Walk the route: a third of the way, two thirds, then the destination.
+            for (fraction in listOf(0.33, 0.66, 1.0)) {
+                val point = line[(fraction * (line.size - 1)).toInt().coerceAtMost(line.size - 1)]
+                driver.runOnMainSync { fix(point) }
+                SystemClock.sleep(400)
+            }
+            await("arrived") { texts().any { it.startsWith("הגעת ליעד") } }
+            await("guidance notification") {
+                manager.activeNotifications.any { it.notification.channelId == "transit-guidance" }
+            }
+        } finally {
+            driver.runOnMainSync { activity.finish() }
+        }
+    }
 }
