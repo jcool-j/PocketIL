@@ -216,7 +216,8 @@ class TransitEntryPointTest {
                 check(button("התחלת ניווט")!!.performClick()) { "WalkStartException" }
             }
             await("walking instruction") { texts().any { it.startsWith("הליכה ליעד") } }
-            val plan = driver.runOnMainSync { activity.field<TransitTripPlan>("transitPlan") }
+            lateinit var plan: TransitTripPlan
+            driver.runOnMainSync { plan = activity.field("transitPlan") }
             val walk = plan.legs.filterIsInstance<TransitTripLeg.Walk>().single()
             val line = walk.path.ifEmpty { listOf(walk.from, walk.to) }
             // Walk the route: a third of the way, two thirds, then the destination.
