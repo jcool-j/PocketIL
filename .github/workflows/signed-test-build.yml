@@ -6,6 +6,9 @@ name: PocketIL signed test build
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - test/0.9.0-merged
 
 permissions:
   contents: read
