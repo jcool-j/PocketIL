@@ -31,6 +31,11 @@ internal fun OfflineTransitRoute.transferJourney(status: TransitPackInstaller.St
         val result = checkNotNull(plan(origin, destination, departure, {}, "יעד לבדיקה"))
         val rides = result.trip?.legs?.filterIsInstance<TransitTripLeg.Ride>() ?: continue
         if (rides.size < 2 || rides[0].line == rides[1].line) continue
+        // The live test asserts the walk phase, so the journey has to start with
+        // a walk that is long enough for the origin to still be on it.
+        val firstWalk = result.trip!!.legs.firstOrNull() as? TransitTripLeg.Walk ?: continue
+        if (firstWalk.endEpoch <= firstWalk.startEpoch) continue
+        if (origin.metresTo(firstWalk.to) <= 45) continue
         // The live test needs room for distinct boarding, cruising and alighting fixes.
         val ride = rides.first()
         if (ride.endEpoch - ride.startEpoch <= 90 || ride.from.metresTo(ride.to) <= 360) continue
