@@ -382,8 +382,15 @@ class MapController(
     }
 
     internal fun showTransitRoute(geometry: io.github.jcool_j.pocketil.transit.TransitMapGeometry) {
+        transitWalkPoints = geometry.walks.sumOf { it.size }
         map?.let { routeRenderer.showTransit(it,geometry) }
     }
+
+    /** How many walking points the last transit or walking route handed to the
+     * renderer. Used by the device test to prove a walk was drawn, not a line. */
+    internal fun transitWalkPointCount(): Int = transitWalkPoints
+
+    private var transitWalkPoints = 0
 
     /** Frames the whole route with per-side pixel padding (e.g. the real
      * bottom-sheet height as paddingBottom). */

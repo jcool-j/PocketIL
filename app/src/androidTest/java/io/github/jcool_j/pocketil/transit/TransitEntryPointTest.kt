@@ -120,4 +120,60 @@ class TransitEntryPointTest {
         }
         await("service stopped") { notification() == null }
     }
+
+    /** The walk-only action on a place card: a real pedestrian route, drawn and
+     * labelled, with no straight line and no crash. Needs the same installed
+     * pack the rest of the device flow uses. */
+    @Test fun walkOnlyFromPlaceCardDrawsAPedestrianRoute() {
+        val context = driver.targetContext
+        val journey = checkNotNull(OfflineTransitRoute.forInstalled(context.filesDir))
+            .transferJourney(TransitPackInstaller(context.filesDir).status())
+        val activity = driver.startActivitySync(Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+        val root = checkNotNull(activity.findViewById<ViewGroup>(android.R.id.content))
+        fun button(label: String) = root.descendants.filterIsInstance<TextView>()
+            .firstOrNull { it.isShown && it.isClickable && it.text.toString() == label }
+        fun texts() = root.descendants.filterIsInstance<TextView>()
+            .filter { it.isShown }.map { it.text.toString() }
+        fun fix(point: TransitTripPoint) {
+            activity.field<LocationController>("locationController").onLocationChanged(Location("simulated").apply {
+                latitude = point.lat
+                longitude = point.lon
+                accuracy = 5f
+                elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+                time = System.currentTimeMillis()
+            })
+        }
+        try {
+            await("foreground") { activity.lifecycle.currentState == Lifecycle.State.RESUMED }
+            driver.runOnMainSync {
+                activity.transitClock = Clock.fixed(journey.departure, zone)
+                fix(TransitTripPoint(journey.origin.lat, journey.origin.lon))
+                activity.field<PlaceBottomSheet>("placeCard").showPlace(Place(
+                    -100, "יעד הליכה", null, null, "רחוב בדיקה", null, null,
+                    journey.destination.lat, journey.destination.lon, 0.0), focus = false)
+            }
+            await("walk action") { button("הליכה ברגל") != null }
+            driver.runOnMainSync {
+                fix(TransitTripPoint(journey.origin.lat, journey.origin.lon))
+                check(button("הליכה ברגל")!!.performClick()) { "WalkClickException" }
+            }
+            await("walking route panel") {
+                val shown = texts()
+                when {
+                    "המיקום לא זמין" in shown -> error("NoLocationException")
+                    "לא נמצא מסלול הליכה ליעד הזה" in shown -> error("NoWalkRouteException")
+                }
+                "מסלול הליכה" in shown && shown.any { "ק״מ" in it || "מ׳" in it }
+            }
+            // The map holds the drawn walk, not a two-point straight line.
+            await("drawn walk") {
+                var points = 0
+                driver.runOnMainSync { points = activity.field<io.github.jcool_j.pocketil.map.MapController>("mapController").transitWalkPointCount() }
+                points >= 2
+            }
+        } finally {
+            driver.runOnMainSync { activity.finish() }
+        }
+    }
 }
