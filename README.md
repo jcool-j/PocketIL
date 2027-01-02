@@ -21,44 +21,17 @@ The links below always point to the latest release (`app-latest`).
 
 ## תחבורה ציבורית (אופציונלי) | Public transit (optional)
 
-ניווט בתחבורה ציבורית בתוך האפליקציה דורש חבילת נתונים נפרדת שנבנית מקובץ הפתוח של משרד התחבורה. התכונה בתוך האפליקציה עוד לא שוחררה בגרסה ציבורית. את החבילה בונים פעם אחת, בכל אחד משני הכלים שב-[pocketil-transit](https://github.com/jcool-j/pocketil-transit). הקבצים בקישורים למטה נבנים מהמקור הזה, חתומים במפתח היעודי של כלי העזר (SHA-256: `42f26bf6d4567ecb9b264ce34e1017d9a06cb7701775ef27190e82b312a7f883`), וגרסתם 1.2.0:
+מגרסה 0.9.0 אפשר להוסיף ניווט בתחבורה ציבורית, כולל החלפות, הנחיות בזמן נסיעה, לוח יציאות מתחנות קרובות, ומסלול הליכה בלבד עם ניווט חי.
 
-- **תוכנה למחשב** (Windows, macOS, לינוקס; דורשת Java 17): [הורדה ישירה של pocketil-transit-tool.jar](https://github.com/jcool-j/pocketil-transit/releases/download/tool-latest/pocketil-transit-tool.jar) · [עמוד ההורדות](https://github.com/jcool-j/pocketil-transit/releases/tag/tool-latest). מורידה את הנתונים, בונה את החבילה ופותחת תיקייה לייבוא.
-- **אפליקציית אנדרואיד נפרדת**: בונה את החבילה על הטלפון ושומרת קובץ ZIP. [הורדה ישירה של pocketil-transit-tool.apk](https://github.com/jcool-j/pocketil-transit/releases/download/tool-latest/pocketil-transit-tool.apk).
+התכונה אופציונלית ודורשת חבילת נתונים נפרדת, שנבנית פעם אחת מקובץ הפתוח של משרד התחבורה בכל אחד מהכלים שב-[pocketil-transit](https://github.com/jcool-j/pocketil-transit), ומיובאת לאפליקציה מתוך ההגדרות. אין הורדה של החבילה מתוך PocketIL עצמה. החבילה מכסה כחודש אחד של לוחות זמנים; אחרי שהיא פגה האפליקציה מסמנת שהזמנים משוערים לפי ימי חול רגילים היסטוריים.
 
-אחרי שיש קובץ: שומרים אותו בטלפון. ייבוא החבילה בתוך PocketIL (הגדרות ← ניווט ותחבורה ציבורית ← ייבוא חבילת תחבורה מקובץ) עוד לא יצא בגרסה ציבורית.
+1. בונים את החבילה בכלי: **תוכנה למחשב** (Windows, macOS, לינוקס; דורשת Java 17) או **אפליקציית אנדרואיד נפרדת** שבונה על הטלפון ושומרת קובץ ZIP. שתי הגרסאות נחתמות במפתח היעודי של כלי העזר (SHA-256: `42f26bf6d4567ecb9b264ce34e1017d9a06cb7701775ef27190e82b312a7f883`), וגרסתן 1.2.0.
+2. מייבאים את ה-ZIP בתוך PocketIL: הגדרות ← ניווט ותחבורה ציבורית ← ייבוא חבילת תחבורה מקובץ.
+3. בכרטיס מקום בוחרים **תחבורה ציבורית** למסלול עם החלפות, או **הליכה ברגל** למסלול הליכה בלבד עם ניווט חי.
 
-Public transit routing needs one extra pack, built locally from the Ministry of Transport's open feed. Build it with either tool in [pocketil-transit](https://github.com/jcool-j/pocketil-transit): the desktop tool ([jar](https://github.com/jcool-j/pocketil-transit/releases/download/tool-latest/pocketil-transit-tool.jar), Java 17) or the standalone Android app. Importing the pack inside PocketIL is not part of a public release yet.
+אם מותקנת אצלכם גרסת כלי ישנה שנחתמה במפתח פיתוח, צריך להסיר אותה פעם אחת אחרי שמירת ה-ZIP ולהתקין את 1.2.0, כי החתימה השתנתה.
 
-| File | Format | Purpose |
-| --- | --- | --- |
-| `israel_map.pmtiles` | PMTiles (vector tiles) | Map rendering: roads, buildings, street names, parks |
-| `israel_directory.db` | SQLite (FTS5 + R-Tree) | Businesses, addresses, phones. Instant text search + nearby search |
-| `israel_routing.zip` | GraphHopper 9.1 graph (car, CH + turn costs) | Offline in-app turn-by-turn routing with Hebrew instructions |
-
-## תחבורה ציבורית (אופציונלי) | Optional public transit
-
-**גרסת בדיקה בלבד. ההורדות הישנות אינן מתאימות לענף הזה.** גרסת PocketIL הציבורית 0.8.0 אינה כוללת את הניווט הזה. לבדיקת הענף יש לבנות את הכלים [מקוד המקור המתאים](https://github.com/jcool-j/pocketil-transit/tree/feature/transit-guidance-validation).
-
-| כלי | קישורים לגרסאות ישנות עד לאישור עדכון |
-| --- | --- |
-| אנדרואיד | [אפליקציה נפרדת להכנת החבילה](https://github.com/jcool-j/pocketil-transit/releases/download/tool-latest/pocketil-transit-tool.apk) |
-| Windows, macOS, Linux עם Java 17 ומעלה | [קובץ JAR למחשב](https://github.com/jcool-j/pocketil-transit/releases/download/tool-latest/pocketil-transit-tool.jar) |
-
-1. מורידים את הנתונים ובונים את החבילה באחד הכלים. שומרים את `pocketil-transit-pack.zip` בלי לחלץ אותו.
-2. ב־PocketIL בוחרים **הגדרות ← ניווט ותחבורה ציבורית ← ייבוא חבילת תחבורה מקובץ**. לאחר החלפה אפשר לחזור לחבילה הקודמת.
-3. פותחים כרטיס עסק או כתובת, בוחרים **תחבורה ציבורית** ואז **התחלת ניווט**. נדרשת הרשאת מיקום. להצגת ההוראות ברקע יש לאפשר התראות.
-4. אחרי שפג תוקף הנתונים, השעות משוערות והתעריף אינו מאומת. יש לבדוק את הנסיעה מול המפעיל. במעברים בין תחנות ייתכנו מכשולים שאינם נכללים בחישוב.
-
-### עדכונים, אחסון ופרטיות בענף הבדיקה
-
-- שומרים עותק של החבילה המלאה. כשהגרף אינו משתנה, אפשר להכין בכלי העזר עדכון לוחות זמנים בלבד ולייבא את `pocketil-transit-schedule.zip` באותו מסך. אם הגרף אינו מתאים, יש לייבא חבילה מלאה.
-- בוחרים **ניהול שטח אחסון** כדי לראות את הנפח של כל רכיב. **ניקוי גרסאות ישנות** דורש אישור ומשאיר את החבילה הפעילה ואת הקודמת לשחזור. **מחיקת נתוני התחבורה** מסירה את כולן.
-- **יציאות מתחנות קרובות** מציגה את לוח הזמנים השמור ל־90 הדקות הקרובות. אין מידע בזמן אמת. שמירת **נסיעות אחרונות** כבויה כברירת מחדל. לאחר הפעלה נשמרים במכשיר עד עשרה יעדים והקווים אליהם. כיבוי מוחק את הרשימה.
-- בהגדרות **מקומות שמורים** אפשר להגדיר בית ועבודה, לגבות לקובץ מקומי ולשחזר אחרי אישור. הגיבוי כולל כתובות ופרטי קשר ואינו מוצפן. שמרו אותו בתיקייה פרטית. שחזור מוסיף רק מקומות חסרים.
-- בעדכון נתוני האופליין נבדקים בנפרד המפה, מאגר העסקים ונתוני הניווט ברכב. רכיבים תואמים נשארים במכשיר. בהתקנה ישנה ייתכן שתידרש הורדה חד־פעמית נוספת של נתוני הניווט.
-
-The helpers fetch the Ministry feed and OpenStreetMap walking graph locally. PocketIL only imports the resulting ZIP. The optional package does not replace the map, directory or driving files. Import only a package you built or trust. Checksums detect corruption and do not authenticate a sender. Do not redistribute Ministry data or derived packs. See the [candidate notes and device checks](docs/transit-validation.md).
+הורדות הכלים: [עמוד ההורדות של pocketil-transit](https://github.com/jcool-j/pocketil-transit/releases/tag/tool-latest).
 
 ## ממשק וניווט | Interface and navigation
 
