@@ -103,6 +103,7 @@ class RoutingManager(
         }
         scope.launch {
             val result = withContext(Dispatchers.IO) {
+                synchronized(this@RoutingManager) {
                 try {
                     val h = hopper ?: synchronized(this@RoutingManager) {
                         hopper ?: buildHopper().also { h2 ->
@@ -133,6 +134,7 @@ class RoutingManager(
                 } catch (_: Exception) {
                     null
                 }
+                }
             }
             if (result == null) {
                 onResult(null, "לא נמצא מסלול. בדקו שהיעד קרוב לכביש.")
@@ -142,6 +144,7 @@ class RoutingManager(
         }
     }
 
+    @Synchronized
     fun close() {
         hopper?.close()
         hopper = null

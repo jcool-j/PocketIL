@@ -135,6 +135,18 @@ else
   bad "directory website import, dedup and indexes"
 fi
 
+if python3 -m unittest discover -s "$HERE" -p 'test_address_points.py'; then
+  ok "mapped addresses, bounded interpolation, FTS and interrupted builds"
+else
+  bad "mapped addresses, bounded interpolation, FTS and interrupted builds"
+fi
+
+if python3 -m unittest discover -s "$HERE" -p 'test_opening_hours.py'; then
+  ok "opening hours source gates, branch matching and provenance"
+else
+  bad "opening hours source gates, branch matching and provenance"
+fi
+
 echo
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" = "0" ]

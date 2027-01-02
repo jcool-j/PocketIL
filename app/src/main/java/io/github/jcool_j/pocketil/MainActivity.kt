@@ -231,12 +231,13 @@ class MainActivity : ComponentActivity() {
 
     private val diagnosticsFile = saveLocal {
         val parts = dataManager.installedFiles()
+        val indexes = directory.indexStatus()
         @Suppress("DEPRECATION")
         val code = packageManager.getPackageInfo(packageName, 0).versionCode.toLong()
         LocalDiagnostics(code, android.os.Build.VERSION.SDK_INT,
             getSystemService(android.app.ActivityManager::class.java).isLowRamDevice,
             parts.mapBytes != null, parts.directoryBytes != null, parts.routingPresent,
-            transitInstaller.status().installed, directory.isOpen, directory.hasFts5, directory.hasRtree).encode()
+            transitInstaller.status().installed, indexes.open, indexes.fts, indexes.spatial).encode()
     }
 
     private val backupFile = saveLocal { savedStore.backup() }
@@ -653,6 +654,11 @@ class MainActivity : ComponentActivity() {
             searchController.onMapMoved(searchAreaAvailable())
         }
         searchController.onAreaActionVisibility = ::updateSearchAreaButton
+        resultsView.onAddressCard = { address ->
+            val destination = placeCard.pointPlace(LatLng(address.lat, address.lon))
+                .copy(name = "${address.label} · ${address.source.short}")
+            openSearchResult(destination, focus = false)
+        }
         searchController.onAddressSelected = { address ->
             placeCard.hide()
             val point = LatLng(address.lat, address.lon)
@@ -725,6 +731,12 @@ class MainActivity : ComponentActivity() {
         chips.onSelectionChanged = searchController::selectCategory
         transitInstaller = TransitPackInstaller(filesDir)
         dataManager = DataManager(this, lifecycleScope, directory)
+        dataManager.withClosedRouting = { change ->
+            synchronized(routingManager) {
+                routingManager.close()
+                change()
+            }
+        }
         dataManager.onMissingData = { missing ->
             offlineDataMissing = missing
             updateChrome()

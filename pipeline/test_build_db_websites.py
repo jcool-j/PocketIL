@@ -33,7 +33,9 @@ class PlaceWebsiteTest(unittest.TestCase):
         ]
         with tempfile.TemporaryDirectory() as temp:
             db_file = Path(temp) / "business.db"
-            with patch("sys.argv", [sys.argv[0], "--out", str(db_file)]), patch("build_db.load_rows", return_value=rows):
+            osm = Path(temp) / "empty.csv"
+            osm.touch()
+            with patch("sys.argv", [sys.argv[0], "--out", str(db_file), "--osm", str(osm)]), patch("build_db.load_rows", return_value=rows):
                 main()
             with sqlite3.connect(db_file) as db:
                 values = db.execute("SELECT name, website, source FROM places ORDER BY id").fetchall()

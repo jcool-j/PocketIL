@@ -111,18 +111,20 @@ class MapController(
     /** Master switch for the business-marker layer (layers FAB, stage 3). */
     private var markersEnabled = true
 
-    fun setup(restoreCamera: Boolean = false) {
-        // Let the base map and circles render while category artwork decodes.
-        scope.launch {
-            try {
-                val artwork = withContext(Dispatchers.Default) { CategoryIcons.load(context) }
-                markerManager.installArtwork(map, artwork)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (e: Exception) {
-                io.github.jcool_j.pocketil.CrashReporter.logNonFatal("MapController.icons", e)
-            }
+    // Wide views and empty districts do not use category artwork. Decode it
+    // once after the first marker batch, outside the base style load.
+    private val artworkJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+        try {
+            val artwork = withContext(Dispatchers.Default) { CategoryIcons.load(context) }
+            markerManager.installArtwork(map, artwork)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            io.github.jcool_j.pocketil.CrashReporter.logNonFatal("MapController.icons", e)
         }
+    }
+
+    fun setup(restoreCamera: Boolean = false) {
         locationPuck.hasPermission = { location.hasPermission }
         location.onLocationFixRaw = { locationPuck.onNewLocation(it) }
         mapView.getMapAsync { m ->
@@ -439,7 +441,10 @@ class MapController(
                         directory.nearby(lat, lon, radiusMeters = radius, limit = limit)
                     }
                     markerManager.prepare(places) { snapshot ->
-                        if (isActive && markersEnabled) markerManager.show(m, snapshot)
+                        if (isActive && markersEnabled) {
+                            markerManager.show(m, snapshot)
+                            if (places.isNotEmpty()) artworkJob.start()
+                        }
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled

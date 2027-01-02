@@ -12,12 +12,13 @@ internal object PackSwapper {
     const val DB = "israel_directory.db"
     const val MAP = "israel_map.pmtiles"
     const val ROUTING = "israel_routing"
+    const val COMPONENTS = "data_components.txt"
     const val VERSION = "data_version.txt"
     const val STAGING = "data_pack_tmp"
     const val BACKUP = "data_pack_backup"
     const val MARKER = "data_pack_swap.inprogress"
     private val required = listOf(DB, MAP, ROUTING)
-    private val members = required + VERSION
+    private val members = required + listOf(VERSION, COMPONENTS)
 
     private fun complete(root: File) = File(root, DB).isFile && File(root, MAP).isFile &&
         File(root, "$ROUTING/properties").isFile
@@ -59,6 +60,7 @@ internal object PackSwapper {
             }
             for (name in members) {
                 if (name == VERSION && version == null) continue
+                if (name == COMPONENTS && !File(staging, name).isFile) continue
                 rename(File(staging, name), File(root, name))
             }
             if (!complete(root) || !marker.delete()) throw IOException("Cannot commit offline pack")
@@ -74,6 +76,24 @@ internal object PackSwapper {
         }
     }
 
+    /** A confirmed removal has the same rollback boundary as an install. */
+    @Synchronized
+    fun remove(root: File, rename: (File, File) -> Unit = ::move): Boolean {
+        val backup = File(root, BACKUP)
+        return try {
+            if (!repair(root) || !backup.mkdir()) return false
+            val originals = members.filter { File(root, it).exists() }
+            record(root, originals)
+            for (name in originals) rename(File(root, name), File(backup, name))
+            if (!File(root, MARKER).delete()) throw IOException("Cannot commit removal")
+            backup.deleteRecursively()
+            true
+        } catch (_: Exception) {
+            runCatching { repair(root) }
+            false
+        }
+    }
+
     @Synchronized
     fun recover(filesDir: File): Boolean = try {
         File(filesDir, STAGING).deleteRecursively()
@@ -83,9 +103,12 @@ internal object PackSwapper {
     private fun repair(root: File, rename: (File, File) -> Unit = ::move): Boolean {
         val marker = File(root, MARKER)
         val backup = File(root, BACKUP)
+        if (Files.isSymbolicLink(marker.toPath()) || Files.isSymbolicLink(backup.toPath())) return false
         if (!marker.exists()) return backup.deleteRecursively()
+        if (!marker.isFile || marker.length() !in 1L..1024L) return false
         val phase = marker.readText().trim()
         if (!phase.startsWith("originals:")) {
+            if (phase != "backup" && phase != "backup_done") return false
             // Legacy cleanup removed the backup before removing its marker.
             // A complete live set plus partially deleted backup must survive.
             if (!backup.exists() || (phase == "backup_done" && complete(root) && !complete(backup))) {
@@ -98,7 +121,14 @@ internal object PackSwapper {
                     ((phase != "backup_done" || name == VERSION) && File(root, name).exists())
             })
         }
-        val original = marker.readText().removePrefix("originals:").split(",")
+        val names = marker.readText().trim().removePrefix("originals:")
+        val original = if (names.isEmpty()) emptyList() else names.split(",")
+        // A damaged record cannot safely authorize removal of a live member.
+        if (original.any { it !in members } || original.distinct().size != original.size) return false
+        if (!backup.isDirectory || backup.listFiles()?.all {
+                it.name in original && !Files.isSymbolicLink(it.toPath())
+            } != true) return false
+        if (original.any { !File(root, it).exists() && !File(backup, it).exists() }) return false
         for (name in members) {
             val saved = File(backup, name)
             val live = File(root, name)

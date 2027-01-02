@@ -9,6 +9,7 @@ import androidx.sqlite.driver.bundled.SQLITE_OPEN_READONLY
 import java.io.File
 import java.util.PriorityQueue
 import io.github.jcool_j.pocketil.search.AddressSearch
+import io.github.jcool_j.pocketil.search.AddressSource
 import io.github.jcool_j.pocketil.search.AddressCandidate
 import kotlin.math.*
 
@@ -45,6 +46,7 @@ class DirectoryDb internal constructor(
     private var db: SQLiteConnection? = null
     private var houseNumberAvailable = false
     private var websiteAvailable = false
+    private var addressIndex = false
     // Older packs remain readable. Keep the same column offsets for all place queries.
     private val placeColumns: String get() =
         "p.id, p.name, p.category, p.city, p.street, p.phone, p.opening_hours, p.lat, p.lon, " +
@@ -64,9 +66,17 @@ class DirectoryDb internal constructor(
 
     val isReady: Boolean get() = dbFile.exists()
     val isOpen: Boolean get() = db != null
-    val hasFts5: Boolean get() = fts5Available
-    val hasRtree: Boolean get() = rtreeAvailable
+    val hasFts5: Boolean get() = isOpen && fts5Available
+    val hasRtree: Boolean get() = isOpen && rtreeAvailable
 
+    internal data class IndexStatus(val open: Boolean, val fts: Boolean, val spatial: Boolean)
+
+    // A package replacement can close the directory during an export. Read
+    // all three flags under the same lock as open/close and ignore old probes.
+    @Synchronized
+    internal fun indexStatus() = IndexStatus(isOpen, hasFts5, hasRtree)
+
+    @Synchronized
     fun open() {
         if (db == null && dbFile.exists()) {
             try {
@@ -85,6 +95,11 @@ class DirectoryDb internal constructor(
                 } catch (_: Exception) { false }
                 websiteAvailable = try {
                     d.prepare("SELECT website FROM places LIMIT 0").use { it.getColumnCount() == 1 }
+                } catch (_: Exception) { false }
+                addressIndex = try {
+                    d.prepare("SELECT street,house_number,city,lat,lon,estimated FROM addresses LIMIT 0")
+                        .use { it.getColumnCount() == 6 } &&
+                        d.prepare("SELECT rowid FROM addresses_fts LIMIT 0").use { it.getColumnCount() == 1 }
                 } catch (_: Exception) { false }
                 openError = null
                 db = d
@@ -110,6 +125,7 @@ class DirectoryDb internal constructor(
 
     /** Human-readable diagnostic snapshot for the settings diagnostics row:
      * SQLite build, search-index availability, row counts, a live test query. */
+    @Synchronized
     fun diagnostics(): String {
         val sb = StringBuilder()
         val d = db
@@ -132,10 +148,12 @@ class DirectoryDb internal constructor(
         return sb.toString()
     }
 
+    @Synchronized
     fun close() { db?.close(); db = null }
 
     /** FTS5 prefix search: best text matches (bm25 pool of 1000), ranked by
      * name-match quality and then by distance from (lat, lon). */
+    @Synchronized
     fun search(query: String, lat: Double, lon: Double, limit: Int = 30): List<Place> {
         val d = db ?: return emptyList()
         val out = mutableListOf<Place>()
@@ -182,6 +200,7 @@ class DirectoryDb internal constructor(
     }
 
     /** Uses address fields only, never names or phone numbers as coordinates. */
+    @Synchronized
     internal fun addresses(raw: String, lat: Double, lon: Double): List<AddressCandidate> {
         val d = db ?: return emptyList()
         val parsed = AddressSearch.parse(raw) ?: return emptyList()
@@ -220,11 +239,41 @@ class DirectoryDb internal constructor(
                 out += AddressSearch.Row(it.getText(0), text(1), text(2), pointLat, pointLon)
             }
         }
+        if (addressIndex) {
+            // Older directories have business rows only. A failed optional
+            // index must never hide those results or suggest a different house.
+            val match = terms.joinToString(" ") { "\"$it\"*" }
+            val bindings = mutableListOf(match)
+            val condition = if (parsed.number != null) {
+                bindings += parsed.number
+                "lower(trim(a.house_number)) = ?"
+            } else "a.estimated = 0"
+            bindings += lat.toString()
+            bindings += lon.toString()
+            try {
+                query(d, """SELECT a.street, a.house_number, a.city, a.lat, a.lon, a.estimated
+                    FROM addresses_fts JOIN addresses a ON a.id = addresses_fts.rowid
+                    WHERE addresses_fts MATCH ? AND $condition AND a.estimated IN (0,1)
+                    ORDER BY a.estimated, abs(a.lat - CAST(? AS REAL)) + abs(a.lon - CAST(? AS REAL)),
+                    a.id LIMIT 256""", bindings) { st ->
+                    if ((0..5).any { col -> col != 2 && st.isNull(col) }) return@query
+                    val y = st.getDouble(3)
+                    val x = st.getDouble(4)
+                    if (y in -90.0..90.0 && x in -180.0..180.0)
+                        out += AddressSearch.Row(st.getText(0), st.getText(1),
+                            if (st.isNull(2)) null else st.getText(2), y, x,
+                            if (st.getLong(5) == 0L) AddressSource.TAG else AddressSource.ESTIMATE)
+                }
+            } catch (error: Exception) {
+                io.github.jcool_j.pocketil.CrashReporter.logNonFatal("DirectoryDb.addresses", error)
+            }
+        }
         return AddressSearch.rank(parsed, out, lat, lon, limit = 4)
     }
 
     /** Filter at the data layer before ranking or capping. R-Tree gives a
      * coarse box; map rotation/tilt is enforced by the footprint test. */
+    @Synchronized
     internal fun searchVisible(area: VisibleMapArea, lat: Double, lon: Double, text: String?,
                                categories: Set<String>, limit: Int, checkActive: () -> Unit = {}): List<Place> {
         val d = db ?: return emptyList()
@@ -280,6 +329,7 @@ class DirectoryDb internal constructor(
     /** Places within radiusMeters of (lat, lon), nearest first, via the R-Tree index.
      * Starts from a small box and grows: once a box yields `limit` in-range places it
      * provably holds the true nearest `limit`, so dense areas stay fast and correct. */
+    @Synchronized
     fun nearby(lat: Double, lon: Double, radiusMeters: Double = 2000.0, limit: Int = 50): List<Place> {
         if (db == null) return emptyList()
         var radius = minOf(radiusMeters, 400.0)
@@ -334,6 +384,7 @@ class DirectoryDb internal constructor(
     /** Nearest places whose stored category id is one of [categories], for the
      * main-screen category chips (report stage 3). Same growing-box strategy
      * as [nearby]: dense city centers stay fast. */
+    @Synchronized
     fun nearbyCategories(categories: Set<String>, lat: Double, lon: Double,
                          radiusMeters: Double = 8000.0, limit: Int = 30): List<Place> {
         if (db == null || categories.isEmpty()) return emptyList()
