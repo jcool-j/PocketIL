@@ -17,7 +17,16 @@ internal fun OfflineTransitRoute.transferJourney(status: TransitPackInstaller.St
     val zone = ZoneId.of("Asia/Jerusalem")
     val first = LocalDate.parse(status.first!!)
     val last = LocalDate.parse(status.last!!)
-    val origin = TransitCoordinate(32.0735, 34.7795)
+    // The planner prefers the nearest stop, so a central address can sit metres
+    // from one and never produce the walk the live test needs. Try a few
+    // origins, including ones set back from a main road, and take the first
+    // that yields a real interchange.
+    val origins = listOf(
+        TransitCoordinate(32.0735, 34.7795),
+        TransitCoordinate(32.0791, 34.7661),
+        TransitCoordinate(32.1005, 34.8103),
+        TransitCoordinate(32.0629, 34.7719),
+    )
     val destinations = listOf(
         TransitCoordinate(32.1120, 34.8000),
         TransitCoordinate(32.0933, 34.8683),
@@ -26,9 +35,9 @@ internal fun OfflineTransitRoute.transferJourney(status: TransitPackInstaller.St
     )
     val days = generateSequence(first) { it.plusDays(1) }.takeWhile { it <= last }
         .filter { it.dayOfWeek.value !in 5..6 }.take(2)
-    for (day in days) for (minute in listOf(0, 20, 40)) for (destination in destinations) {
+    for (origin in origins) for (day in days) for (minute in listOf(0, 20, 40)) for (destination in destinations) {
         val departure = day.atTime(8, minute).atZone(zone).toInstant()
-        val result = checkNotNull(plan(origin, destination, departure, {}, "יעד לבדיקה"))
+        val result = plan(origin, destination, departure, {}, "יעד לבדיקה") ?: continue
         val rides = result.trip?.legs?.filterIsInstance<TransitTripLeg.Ride>() ?: continue
         if (rides.size < 2 || rides[0].line == rides[1].line) continue
         // The live test asserts the walk phase, so the journey has to start with
