@@ -21,14 +21,14 @@ The links below always point to the latest release (`app-latest`).
 
 ## תחבורה ציבורית (אופציונלי) | Public transit (optional)
 
-ניווט בתחבורה ציבורית בתוך האפליקציה דורש חבילת נתונים נפרדת שנבנית מקובץ הפתוח של משרד התחבורה. בונים אותה פעם אחת, בכל אחד משני הכלים שב-[pocketil-transit](https://github.com/jcool-j/pocketil-transit):
+ניווט בתחבורה ציבורית בתוך האפליקציה דורש חבילת נתונים נפרדת שנבנית מקובץ הפתוח של משרד התחבורה. התכונה בתוך האפליקציה עוד לא שוחררה בגרסה ציבורית. את החבילה בונים פעם אחת, בכל אחד משני הכלים שב-[pocketil-transit](https://github.com/jcool-j/pocketil-transit). הקבצים בקישורים למטה נבנים מהמקור הזה, חתומים במפתח היעודי של כלי העזר (SHA-256: `42f26bf6d4567ecb9b264ce34e1017d9a06cb7701775ef27190e82b312a7f883`), וגרסתם 1.2.0:
 
 - **תוכנה למחשב** (Windows, macOS, לינוקס; דורשת Java 17): [הורדה ישירה של pocketil-transit-tool.jar](https://github.com/jcool-j/pocketil-transit/releases/download/tool-latest/pocketil-transit-tool.jar) · [עמוד ההורדות](https://github.com/jcool-j/pocketil-transit/releases/tag/tool-latest). מורידה את הנתונים, בונה את החבילה ופותחת תיקייה לייבוא.
 - **אפליקציית אנדרואיד נפרדת**: בונה את החבילה על הטלפון ושומרת קובץ ZIP. [הורדה ישירה של pocketil-transit-tool.apk](https://github.com/jcool-j/pocketil-transit/releases/download/tool-latest/pocketil-transit-tool.apk).
 
-אחרי שיש קובץ: PocketIL ← הגדרות ← ניווט ותחבורה ציבורית ← ייבוא חבילת תחבורה מקובץ. אפשר גם להוריד ולעבד ישירות מתוך PocketIL באותו מסך.
+אחרי שיש קובץ: שומרים אותו בטלפון. ייבוא החבילה בתוך PocketIL (הגדרות ← ניווט ותחבורה ציבורית ← ייבוא חבילת תחבורה מקובץ) עוד לא יצא בגרסה ציבורית.
 
-Public transit routing needs one extra pack, built locally from the Ministry of Transport's open feed. Build it with either tool in [pocketil-transit](https://github.com/jcool-j/pocketil-transit): the desktop tool ([jar](https://github.com/jcool-j/pocketil-transit/releases/download/tool-latest/pocketil-transit-tool.jar), Java 17) or the standalone Android app. Then import the result in PocketIL under Settings, public transit.
+Public transit routing needs one extra pack, built locally from the Ministry of Transport's open feed. Build it with either tool in [pocketil-transit](https://github.com/jcool-j/pocketil-transit): the desktop tool ([jar](https://github.com/jcool-j/pocketil-transit/releases/download/tool-latest/pocketil-transit-tool.jar), Java 17) or the standalone Android app. Importing the pack inside PocketIL is not part of a public release yet.
 
 | File | Format | Purpose |
 | --- | --- | --- |
