@@ -36,6 +36,30 @@ Public transit routing needs one extra pack, built locally from the Ministry of 
 | `israel_directory.db` | SQLite (FTS5 + R-Tree) | Businesses, addresses, phones. Instant text search + nearby search |
 | `israel_routing.zip` | GraphHopper 9.1 graph (car, CH + turn costs) | Offline in-app turn-by-turn routing with Hebrew instructions |
 
+## תחבורה ציבורית (אופציונלי) | Optional public transit
+
+**גרסת בדיקה בלבד. ההורדות הישנות אינן מתאימות לענף הזה.** גרסת PocketIL הציבורית 0.8.0 אינה כוללת את הניווט הזה. לבדיקת הענף יש לבנות את הכלים [מקוד המקור המתאים](https://github.com/jcool-j/pocketil-transit/tree/feature/transit-guidance-validation).
+
+| כלי | קישורים לגרסאות ישנות עד לאישור עדכון |
+| --- | --- |
+| אנדרואיד | [אפליקציה נפרדת להכנת החבילה](https://github.com/jcool-j/pocketil-transit/releases/download/tool-latest/pocketil-transit-tool.apk) |
+| Windows, macOS, Linux עם Java 17 ומעלה | [קובץ JAR למחשב](https://github.com/jcool-j/pocketil-transit/releases/download/tool-latest/pocketil-transit-tool.jar) |
+
+1. מורידים את הנתונים ובונים את החבילה באחד הכלים. שומרים את `pocketil-transit-pack.zip` בלי לחלץ אותו.
+2. ב־PocketIL בוחרים **הגדרות ← ניווט ותחבורה ציבורית ← ייבוא חבילת תחבורה מקובץ**. לאחר החלפה אפשר לחזור לחבילה הקודמת.
+3. פותחים כרטיס עסק או כתובת, בוחרים **תחבורה ציבורית** ואז **התחלת ניווט**. נדרשת הרשאת מיקום. להצגת ההוראות ברקע יש לאפשר התראות.
+4. אחרי שפג תוקף הנתונים, השעות משוערות והתעריף אינו מאומת. יש לבדוק את הנסיעה מול המפעיל. במעברים בין תחנות ייתכנו מכשולים שאינם נכללים בחישוב.
+
+### עדכונים, אחסון ופרטיות בענף הבדיקה
+
+- שומרים עותק של החבילה המלאה. כשהגרף אינו משתנה, אפשר להכין בכלי העזר עדכון לוחות זמנים בלבד ולייבא את `pocketil-transit-schedule.zip` באותו מסך. אם הגרף אינו מתאים, יש לייבא חבילה מלאה.
+- בוחרים **ניהול שטח אחסון** כדי לראות את הנפח של כל רכיב. **ניקוי גרסאות ישנות** דורש אישור ומשאיר את החבילה הפעילה ואת הקודמת לשחזור. **מחיקת נתוני התחבורה** מסירה את כולן.
+- **יציאות מתחנות קרובות** מציגה את לוח הזמנים השמור ל־90 הדקות הקרובות. אין מידע בזמן אמת. שמירת **נסיעות אחרונות** כבויה כברירת מחדל. לאחר הפעלה נשמרים במכשיר עד עשרה יעדים והקווים אליהם. כיבוי מוחק את הרשימה.
+- בהגדרות **מקומות שמורים** אפשר להגדיר בית ועבודה, לגבות לקובץ מקומי ולשחזר אחרי אישור. הגיבוי כולל כתובות ופרטי קשר ואינו מוצפן. שמרו אותו בתיקייה פרטית. שחזור מוסיף רק מקומות חסרים.
+- בעדכון נתוני האופליין נבדקים בנפרד המפה, מאגר העסקים ונתוני הניווט ברכב. רכיבים תואמים נשארים במכשיר. בהתקנה ישנה ייתכן שתידרש הורדה חד־פעמית נוספת של נתוני הניווט.
+
+The helpers fetch the Ministry feed and OpenStreetMap walking graph locally. PocketIL only imports the resulting ZIP. The optional package does not replace the map, directory or driving files. Import only a package you built or trust. Checksums detect corruption and do not authenticate a sender. Do not redistribute Ministry data or derived packs. See the [candidate notes and device checks](docs/transit-validation.md).
+
 ## ממשק וניווט | Interface and navigation
 
 שיפורי הממשק והניווט בגרסה 0.6.0:
@@ -51,12 +75,20 @@ Version 0.6.0 adds Hebrew category labels, nearby search, in-app offline driving
 
 | Source | Use | License |
 | --- | --- | --- |
-| [OpenStreetMap](https://www.openstreetmap.org) (Geofabrik `israel-and-palestine`) | Map, roads, POIs | ODbL — `© OpenStreetMap contributors` |
-| [Overture Maps Foundation](https://overturemaps.org) (places theme) | Businesses, phones, websites | CDLA-Permissive 2.0 |
-| [data.gov.il](https://data.gov.il) | Official registries, city/street tables, opening hours of public services | Israeli open government license |
+| [OpenStreetMap](https://www.openstreetmap.org) (Geofabrik `israel-and-palestine`) | Map, road and pedestrian graphs, addresses, POIs and hours | ODbL — `© OpenStreetMap contributors` |
+| [Overture Maps Foundation](https://overturemaps.org) (places theme) | Businesses, phones, websites | [Provider-specific notices](https://docs.overturemaps.org/attribution/#places) including CDLA-Permissive 2.0, Apache 2.0 and CC0 |
+| [data.gov.il](https://data.gov.il) | Optional public-service hours, disabled by default | Review each resource and its publisher terms before opting in |
 | [AllThePlaces](https://alltheplaces.xyz) | Opening hours of chain locations (Israel only) | CC0 |
 
-See Settings → About for data-source credits and licenses.
+See Settings → About and the [offline data and distribution checklist](docs/offline-sources.md). These credits do not grant permission to redistribute Ministry data.
+
+### בדיקה בענף הפיתוח
+
+- מספר בית ממופה מבוסס על תג במפה. מספר משוער מסומן בנפרד. הכיסוי חלקי והכניסה לבניין לא אומתה.
+- כששעות הפתיחה אינן ידועות ויש מספר טלפון, אפשר לפתוח את החייגן. בכרטיס עסק אפשר להכין טיוטת תיקון, לבדוק את התוכן ולשמור אותו לקובץ מקומי. הוספת כתובת היא לבחירתכם.
+- בהגדרות אפשר לשמור דוח אבחון מקומי ללא היסטוריית חיפושים או מיקום. האפליקציה אינה שולחת את הדוחות.
+
+[Android performance checks](docs/android-ux/performance.md) · [Physical navigation checklist](docs/transit-validation.md)
 
 ## Repository layout
 
@@ -66,7 +98,7 @@ pipeline/                 Data pipeline (ETL) - runs monthly in GitHub Actions
   extract_overture.py     Pulls Israel places (name/category/phone/site/address) from Overture via DuckDB
   extract_osm_pois.py     Streams the OSM PBF and extracts POIs (pyosmium)
   build_db.py             Normalizes Israeli phone numbers, merges + dedups sources, builds israel_directory.db
-  enrich_hours.py         Fills missing opening hours from AllThePlaces (CC0) and data.gov.il datasets
+  enrich_hours.py         Fills missing hours from AllThePlaces (CC0), with optional reviewed resources
   analyze_coverage.py     Feasibility report: how many places have phones/websites, per category
   requirements.txt
   routing/                Maven project (temurin 17, graphhopper-core 9.1) - builds israel_routing.zip from the Geofabrik PBF

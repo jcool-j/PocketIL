@@ -5,3 +5,6 @@ Bundled fonts (both under the SIL Open Font License 1.1):
   punctuation) - from the openmaptiles/fonts project (github.com/openmaptiles/fonts),
   generated from Noto Sans (Google Fonts, OFL 1.1). Only the Unicode ranges needed
   for Israeli map labels are bundled to keep the APK small.
+
+The upstream Noto notice is bundled as OFL-Noto.txt from
+https://github.com/openmaptiles/fonts/blob/master/noto-sans/LICENSE

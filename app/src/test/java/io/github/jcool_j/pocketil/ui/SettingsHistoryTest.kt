@@ -24,6 +24,34 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [33], qualifiers = "iw-rIL-ldrtl-w360dp-h640dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SettingsHistoryTest {
+    @Test fun localDataAndTransitActionsAreReachableFromHebrewSettings() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val context = controller.get()
+            val events = mutableListOf<String>()
+            val panel = SettingsPanel(context, Fonts(context.assets), ScreenState(), { OfflineFiles() },
+                {}, {}, {}, onShortcut = { events.add(it.name) }, onBackup = { events.add("backup") },
+                onRestore = { events.add("restore") }, onTransitHistory = { events.add("history") },
+                onDepartures = { events.add("departures") }, onStorageDetails = { events.add("storage") },
+                onTransitRollback = { events.add("rollback") }, onDiagnosticsExport = { events.add("diagnostics") },
+                transitStatus = { TransitPanelStatus(true, "2027-01-01", "2027-01-31", 5000, true) })
+            val view = panel.buildView()
+            context.setContentView(view)
+            panel.open()
+            fun children(v: View): List<View> = listOf(v) + if (v is ViewGroup)
+                (0 until v.childCount).flatMap { children(v.getChildAt(it)) } else emptyList()
+            fun tap(label: String) {
+                val text = children(view).filterIsInstance<TextView>().single { it.text.toString() == label }
+                val row = generateSequence(text as View) { it.parent as? View }.first { it.isClickable }
+                assertTrue(label, row.isEnabled && row.visibility == View.VISIBLE && row.performClick())
+            }
+            for (label in listOf("בית", "עבודה", "גיבוי שמורים לקובץ", "שחזור שמורים מקובץ", "שמירת דוח אבחון מקומי",
+                "ניווט ותחבורה ציבורית", "יציאות מתחנות קרובות", "נסיעות אחרונות",
+                "ניהול שטח אחסון", "חזרה לחבילה הקודמת")) tap(label)
+            assertEquals(listOf("HOME", "WORK", "backup", "restore", "diagnostics", "departures", "history",
+                "storage", "rollback"), events)
+        }
+    }
+
     @Test fun clearSearchHistoryRowInvokesCallback() {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val context = controller.get()

@@ -56,6 +56,12 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
     var onDismissed: (() -> Unit)? = null
     var onStateChanged: ((State) -> Unit)? = null
     var onRouteTo: ((Place) -> Unit)? = null
+    var onTransitRouteTo: ((Place) -> Unit)? = null
+        set(value) {
+            field = value
+            if (::transitButton.isInitialized) transitButton.visibility = if (value == null) View.GONE else View.VISIBLE
+        }
+    var onReport: ((Place) -> Unit)? = null
     var isSaved: ((Place) -> Boolean)? = null
     var onSaveToggle: ((Place) -> Boolean)? = null
 
@@ -71,6 +77,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
     private lateinit var subtitle: TextView
     private lateinit var actions: LinearLayout
     private lateinit var routeButton: TextView
+    private lateinit var transitButton: TextView
     private lateinit var saveButton: TextView
     private lateinit var shareButton: TextView
     private lateinit var callButton: TextView
@@ -79,6 +86,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
     private lateinit var routeActions: LinearLayout
     private lateinit var savedActions: LinearLayout
     private lateinit var secondaryActions: LinearLayout
+    private lateinit var transitRow: LinearLayout
     private lateinit var quickSave: ImageButton
     private lateinit var quickShare: ImageButton
     private lateinit var headerText: LinearLayout
@@ -149,6 +157,9 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         routeButton = action("מסלול", R.drawable.ic_route_24, true, "חישוב מסלול אופליין") {
             onRouteTo?.invoke(it)
         }
+        transitButton = action("תחבורה ציבורית", R.drawable.ic_route_24, false, "חישוב מסלול תחבורה ציבורית אופליין") {
+            onTransitRouteTo?.invoke(it)
+        }.apply { visibility = if (onTransitRouteTo != null) View.VISIBLE else View.GONE }
         externalButton = action("ניווט חיצוני", R.drawable.ic_navigation_24, false, "פתיחת היעד באפליקציית ניווט חיצונית") {
             val p = it
             openIntent(Intent(Intent.ACTION_VIEW,
@@ -172,6 +183,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         routeActions = LinearLayout(context).apply { isBaselineAligned = false }
         savedActions = LinearLayout(context).apply { isBaselineAligned = false }
         secondaryActions = LinearLayout(context).apply { isBaselineAligned = false }
+        transitRow = LinearLayout(context).apply { isBaselineAligned = false }
         railButtons = LinearLayout(context).apply { isBaselineAligned = false }
         rail = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
@@ -184,6 +196,21 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
             visibility = View.GONE
         }
         body.addView(details)
+        // Attach the action rows once up front so every action exists in the
+        // tree before the first layout pass. layoutActionRows() re-parents
+        // them on the first measure; transit visibility still follows
+        // onTransitRouteTo.
+        routeActions.addView(routeButton)
+        routeActions.addView(callButton)
+        savedActions.addView(saveButton)
+        savedActions.addView(shareButton)
+        secondaryActions.addView(websiteButton)
+        secondaryActions.addView(externalButton)
+        transitRow.addView(transitButton, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        actions.addView(routeActions, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        actions.addView(savedActions, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        actions.addView(secondaryActions, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        actions.addView(transitRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         sheet.visibility = View.GONE
         return card
     }
@@ -224,12 +251,13 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         }
         val info = PlaceDetails(p, meters)
         shownBusiness = p
-        hasDetails = info.address != null || info.hours != null || info.phone != null
+        val report = onReport?.takeIf { p.id > 0 }
+        hasDetails = info.address != null || info.hours != null || info.phone != null || report != null
         pointCoordsText = null
         title.text = info.name
         subtitle.textDirection = View.TEXT_DIRECTION_FIRST_STRONG
-        subtitle.text = info.subtitle
-        subtitle.visibility = if (info.subtitle == info.name) View.GONE else View.VISIBLE
+        subtitle.text = if (p.id > 0 && !hasDetails) "שעות הפתיחה אינן ידועות" else info.subtitle
+        subtitle.visibility = if (subtitle.text == info.name) View.GONE else View.VISIBLE
         actions.visibility = View.VISIBLE
         updateActionButtons(route = onRouteTo != null, call = info.phone != null, save = onSaveToggle != null)
         websiteButton.visibility = if (p.id > 0 && PlaceWebsite.parse(p.website) != null) View.VISIBLE else View.GONE
@@ -241,9 +269,18 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         info.address?.let { address ->
             detail("כתובת", address, R.drawable.ic_location_on_24) { copyAddress(address) }
         }
-        info.hours?.let { detail("שעות פתיחה במאגר", it, R.drawable.ic_schedule_24) }
+        if (info.hours != null) {
+            detail("שעות פתיחה במאגר", info.hours, R.drawable.ic_schedule_24)
+        } else if (p.id > 0 && hasDetails) {
+            val number = info.phone
+            if (number == null) detail("שעות פתיחה", "שעות הפתיחה אינן ידועות", R.drawable.ic_schedule_24)
+            else detail("שעות הפתיחה אינן ידועות", "חיוג לבירור", R.drawable.ic_schedule_24) { dial(number) }
+        }
         info.phone?.let { phone ->
             detail("טלפון", phone, R.drawable.ic_call_24, ltr = true) { dial(phone) }
+        }
+        report?.let { callback ->
+            detail("תיקון פרטי המקום", "הכנת דיווח מקומי", R.drawable.ic_info_24) { callback(p) }
         }
         open()
         if (focus) onFocusPlace?.invoke(p)
@@ -420,9 +457,9 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         if (useRail != inline) {
             useRail = inline
             actions.removeAllViews()
-            for (row in listOf(routeActions, savedActions, secondaryActions, railButtons)) row.removeAllViews()
+            for (row in listOf(routeActions, savedActions, secondaryActions, transitRow, railButtons)) row.removeAllViews()
             if (inline) {
-                for (button in listOf(routeButton, callButton, externalButton, websiteButton)) {
+                for (button in listOf(routeButton, callButton, externalButton, websiteButton, transitButton)) {
                     railButtons.addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
                         marginEnd = gap
                     })
@@ -440,6 +477,10 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
                 pair(routeActions, routeButton, callButton)
                 pair(savedActions, saveButton, shareButton)
                 pair(secondaryActions, websiteButton, externalButton)
+                transitRow.addView(transitButton, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                actions.addView(transitRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                    topMargin = gap
+                })
             }
         }
         if (inline) return

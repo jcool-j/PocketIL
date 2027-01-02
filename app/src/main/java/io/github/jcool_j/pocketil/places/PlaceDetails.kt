@@ -3,13 +3,18 @@ package io.github.jcool_j.pocketil.places
 import io.github.jcool_j.pocketil.data.Geo
 import io.github.jcool_j.pocketil.data.Place
 
+// Older directories and saved places may contain source placeholders.
+private val missingHours = setOf("", "?", "-", "—", "n/a", "na", "none", "null", "unknown", "no data",
+    "לא ידוע", "לא ידועות", "לא זמין", "אין מידע", "אין נתונים")
+internal fun Place.listedHours() = openingHours?.trim()?.takeUnless { it.lowercase() in missingHours }
+
 internal class PlaceDetails(place: Place, distanceMeters: Double? = null) {
     val name = place.name.trim().ifEmpty { "מקום ללא שם" }
     val address = listOfNotNull(place.street.present(), place.city.present()).distinct()
         .joinToString(", ").ifEmpty { null }
     val category = CategoryLabels.label(place.category.present())
     val phone = place.phone.present()
-    val hours = place.openingHours.present()?.let(::formatHours)
+    val hours = place.listedHours()?.let(::formatHours)
     // Google-style peek line: "קטגוריה · מרחק" when a reference point is
     // known (the address keeps its own detail row below); otherwise fall
     // back to "קטגוריה · כתובת".

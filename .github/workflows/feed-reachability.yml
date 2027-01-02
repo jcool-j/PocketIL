@@ -1,0 +1,28 @@
+name: Ministry feed reachability
+
+# One question: can this runner reach the ministry's GTFS host at all? The
+# transit device run needs the feed, and it failed there with a TCP timeout
+# while other networks reach the host fine.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Probe the ministry host
+        run: |
+          set -uo pipefail
+          for i in 1 2 3; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 60 --head \
+              'https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip' || echo "curl-$?")
+            echo "attempt $i: $code"
+            [[ "$code" == "200" || "$code" == "206" ]] && exit 0
+            sleep 10
+          done
+          echo "the ministry host was not reachable from this runner"
+          exit 1

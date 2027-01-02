@@ -109,4 +109,10 @@ class SearchRankerTest {
     fun `blank query returns nothing`() {
         assertEquals(emptyList<Place>(), SearchRanker.rank(listOf(place(1, "קפה", 1.0)), "  ", 10))
     }
+
+    @Test fun denseResultsPreserveTiesAndIgnoreLaterDuplicateRows() {
+        val pool = List(100) { place(it.toLong(), if (it % 2 == 0) "בית קפה" else "קָפֶה", 50.0) } +
+            listOf(place(0, "קפה", 0.0), place(3, "קפה", 0.0))
+        assertEquals((1L..39L step 2).toList(), SearchRanker.rank(pool, "קפה", 20).map { it.id })
+    }
 }

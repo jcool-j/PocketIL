@@ -1,6 +1,7 @@
 # Build output
 target/
 .gradle/
+.kotlin/
 local.properties
 app/build/
 

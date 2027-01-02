@@ -81,6 +81,51 @@ class PlaceDisclosureTest {
         assertTrue(panel.card.top >= 260)
     }
 
+    @Test fun unknownHoursDialAndCorrectionRequiresPreviewAndApproval() = verify {
+        var saved: String? = null
+        panel.onReport = { place -> PlaceCorrection.show(host.context, place) { saved = it } }
+        panel.showPlace(shop.copy(openingHours = " UNKNOWN "))
+        layout()
+        panel.setState(PlaceBottomSheet.State.FULL, false)
+        layout()
+        action("שעות הפתיחה אינן ידועות: חיוג לבירור").performClick()
+        val dial = shadowOf(host.context as Activity).nextStartedActivity
+        assertEquals(android.content.Intent.ACTION_DIAL, dial.action)
+        assertEquals(shop.phone, dial.data?.schemeSpecificPart)
+        fun latest(): android.app.AlertDialog {
+            shadowOf(Looper.getMainLooper()).idle()
+            return org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
+        }
+        fun preview(): android.app.AlertDialog {
+            action("תיקון פרטי המקום: הכנת דיווח מקומי").performClick()
+            shadowOf(latest()).clickOnItem(1)
+            val form = latest()
+            val views = (form.window!!.decorView as android.view.ViewGroup).descendants
+            assertFalse(views.filterIsInstance<android.widget.CheckBox>().single().isChecked)
+            views.filterIsInstance<android.widget.EditText>().single().setText("שינוי\nבשעות")
+            form.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            return latest()
+        }
+        preview().getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull(saved)
+        val dialog = preview()
+        val shown = dialog.findViewById<TextView>(android.R.id.message).text.toString()
+        assertTrue(shown.contains("שעות פתיחה") && shown.contains("שינוי בשעות"))
+        for (privateValue in listOf(shop.street!!, shop.phone!!, shop.city!!, shop.website!!, "31.8", "35.2"))
+            assertFalse(shown.contains(privateValue))
+        assertNull(saved)
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(shown, saved)
+    }
+
+    @Test fun correctionAddressIsExplicitAndControlCharactersAreStripped() {
+        val text = PlaceCorrection.draft(shop, PlaceCorrection.Issue.ADDRESS, "\u202eabc\u0000def", true)
+        assertTrue(text.contains(shop.street!!) && text.contains("abc def"))
+        assertFalse(text.contains('\u202e'))
+    }
+
     @Test fun accessibilityClickExpandsNameAndShowsOnlyRecordedDetails() = verify {
         val name = "מאפיית השכונה • Bread & Coffee סניף מרכז העיר ירושלים"
         panel.showPlace(shop.copy(name = name))
