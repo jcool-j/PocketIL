@@ -29,6 +29,9 @@ internal sealed interface TransitTripLeg {
         override val to: TransitTripPoint,
         /** The stop being walked to, or null when this walk ends at the destination. */
         val stop: TransitTripStop?,
+        /** The pedestrian path when the graph produced one, so a curving walk
+         * is followed along its own line rather than the chord between its ends. */
+        val path: List<TransitTripPoint> = emptyList(),
     ) : TransitTripLeg
 
     data class Ride(
@@ -192,6 +195,13 @@ internal class TransitGuidance(val plan: TransitTripPlan) {
     /** Follow the same clipped vehicle path as the map. On a long curving
      * ride a passenger can be kilometres from the chord between its stops. */
     private fun isOffCourse(leg: TransitTripLeg, position: TransitTripPoint): Boolean {
+        val walkPath = (leg as? TransitTripLeg.Walk)?.path
+        if (walkPath != null && walkPath.size >= 2) {
+            for (i in 1 until walkPath.size) {
+                if (distance(walkPath[i - 1], walkPath[i], position) <= offCourseMetres) return false
+            }
+            return true
+        }
         if (leg is TransitTripLeg.Ride && leg.path.size >= 2) {
             for (i in 1 until leg.path.size) {
                 if (distance(leg.path[i - 1], leg.path[i], position) <= offCourseMetres) return false

@@ -76,6 +76,8 @@ import io.github.jcool_j.pocketil.transit.TransitGuidance
 import io.github.jcool_j.pocketil.transit.TransitGuidanceEvents
 import io.github.jcool_j.pocketil.transit.TransitGuidanceService
 import io.github.jcool_j.pocketil.transit.TransitPackInstaller
+import io.github.jcool_j.pocketil.transit.TransitFootAccess
+import io.github.jcool_j.pocketil.transit.TransitTripLeg
 import io.github.jcool_j.pocketil.transit.TransitTripPlan
 import io.github.jcool_j.pocketil.transit.TransitTripPoint
 import io.github.jcool_j.pocketil.transit.TransitCoordinate
@@ -139,6 +141,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var routingManager: RoutingManager
     private var transitJob: Job? = null
     private var transitRouteShowing = false
+    /** True while the plan being followed is a walk-only trip. */
+    private var walkOnlyGuidance = false
     private var routeRequestId = 0
     private var routeDestination: Place? = null
     private var displayedRoute: RoutingManager.Route? = null
@@ -1479,15 +1483,40 @@ class MainActivity : ComponentActivity() {
                 emptyList(), listOf(walk.points))
             mapController.showTransitRoute(geometry)
             val minutes = ((walk.seconds + 59) / 60).coerceAtLeast(1)
+            val plan = walkPlan(walk, TransitTripPoint(from.latitude, from.longitude), place.name)
+            transitPlan = plan
+            transitGuidance = TransitGuidance(plan)
+            transitDestination = TransitCoordinate(place.lat, place.lon)
+            transitDestinationName = place.name
+            walkOnlyGuidance = true
             routePanel.showTransit(place.name,
                 TransitRoutePresentation("מסלול הליכה", null,
                     listOf("הליכה של ${Geo.distanceText(walk.meters)} · כ־$minutes דקות")),
-                geometry.legend())
+                geometry.legend(), onStart = { startWalkGuidance() })
             frameRouteOnMap(walk.points.map { LatLng(it.lat,it.lon) })
         }
     }
 
+    /** The whole walking trip as a plan the existing guidance can follow. Times
+     * are anchored to the real clock now, so remaining minutes move with it. */
+    private fun walkPlan(walk: TransitFootAccess.WalkRoute, origin: TransitTripPoint,
+                         name: String): TransitTripPlan {
+        val start = transitNow()
+        val end = start + walk.seconds
+        val destination = walk.points.lastOrNull()?.let { TransitTripPoint(it.lat, it.lon) }
+            ?: TransitTripPoint(origin.lat, origin.lon)
+        return TransitTripPlan(origin, destination, name, end,
+            listOf(TransitTripLeg.Walk(start, end, origin, destination, null,
+                walk.points.map { TransitTripPoint(it.lat, it.lon) })))
+    }
+
+    private fun startWalkGuidance() {
+        walkOnlyGuidance = true
+        startTransitGuidance()
+    }
+
     private fun onTransitRouteToPlace(place: Place, engine: OfflineTransitRoute) {
+        walkOnlyGuidance = false
         transitJob?.cancel()
         if (transitGuidance != null) stopTransitGuidance()
         transitEngine = engine
@@ -1691,6 +1720,28 @@ class MainActivity : ComponentActivity() {
         val engine = transitEngine ?: return
         val name = transitDestinationName
         transitRerouteJob = lifecycleScope.launch {
+            if (walkOnlyGuidance) {
+                val walk = try {
+                    withContext(Dispatchers.IO) {
+                        engine.walk(TransitCoordinate(loc.latitude, loc.longitude), destination,
+                            coroutineContext::ensureActive)
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                if (!transitGuidanceActive || transitGuidance !== guidance) return@launch
+                val plan = walk?.let { walkPlan(it, TransitTripPoint(loc.latitude, loc.longitude), name) }
+                    ?: return@launch
+                val geometry = io.github.jcool_j.pocketil.transit.TransitMapGeometry(
+                    emptyList(), listOf(walk.points))
+                transitPlan = plan
+                transitGuidance = TransitGuidance(plan)
+                mapController.showTransitRoute(geometry)
+                renderTransitStep(TransitGuidance(plan).update(transitPoint(), transitNow()))
+                return@launch
+            }
             val result = try {
                 withContext(Dispatchers.IO) {
                     engine.plan(TransitCoordinate(loc.latitude, loc.longitude), destination,
