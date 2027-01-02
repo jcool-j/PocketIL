@@ -39,9 +39,7 @@ class TransitLiveGuidanceTest {
         // 1. At the origin, on the first walk, heading for a named stop.
         val firstWalk = trip.legs.first() as TransitTripLeg.Walk
         val start = guidance.update(trip.origin, firstWalk.startEpoch)
-        if (trip.origin.metresTo(firstWalk.to) > 45 && firstWalk.endEpoch > firstWalk.startEpoch)
-            assertEquals(TransitGuidance.Phase.WALK, start.phase)
-        else assertTrue(start.phase == TransitGuidance.Phase.WAIT || start.phase == TransitGuidance.Phase.RIDE)
+        assertEquals("the first step of walking to the stop was not a walk", TransitGuidance.Phase.WALK, start.phase)
 
         // 2. Standing at that stop.
         val waiting = guidance.update(firstWalk.to, firstWalk.endEpoch + 5)
