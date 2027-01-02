@@ -70,12 +70,12 @@ internal class TransitFootAccess private constructor(private val graph: GraphHop
          * manual weighting removes the Janino dependency from the app. */
         private const val MODEL = """{"priority":[{"if":"!foot_access || hike_rating >= 2","multiply_by":"0"}],"speed":[{"if":"true","limit_to":"foot_average_speed"}]}"""
 
-        /** First and last mile: a rider may walk a couple of kilometres to a
-         * stop, and a fix or a place marker can sit well off a mapped path, so
-         * the leg is accepted whenever the graph produced a real route. The
-         * snap tolerance covers a fix inside a building or a courtyard; a
+        /** First and last mile: no distance cut-off. If the rider has to walk
+         * to the nearest stop, that walk is part of the trip and the router
+         * weighs it against the rest; only the time bound applies. The snap
+         * tolerance covers a fix inside a building or a courtyard, and a
          * larger one would start the walk somewhere the rider is not. */
-        private val ACCESS = Limits(snap = 100.0, walk = 2500.0, seconds = 7200)
+        private val ACCESS = Limits(snap = 100.0, walk = Double.MAX_VALUE, seconds = 7200)
 
         /** Between platforms the walk stays short; a long one would invent a
          * trip across town that no timetable supports. */
