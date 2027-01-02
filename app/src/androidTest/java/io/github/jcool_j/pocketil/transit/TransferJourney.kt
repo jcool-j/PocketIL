@@ -35,8 +35,10 @@ internal fun OfflineTransitRoute.transferJourney(status: TransitPackInstaller.St
         // a walk that is long enough for the origin to still be on it.
         val trip = result.trip ?: continue
         val firstWalk = trip.legs.firstOrNull() as? TransitTripLeg.Walk ?: continue
-        if (firstWalk.endEpoch <= firstWalk.startEpoch) continue
-        if (trip.origin.metresTo(firstWalk.to) <= 45) continue
+        // A walk of a minute or more is enough for the live test to see the
+        // origin still on it. The planner now prefers the nearest stop, which
+        // can be a few metres away, so the old 45 m rule rejected every trip.
+        if (firstWalk.endEpoch - firstWalk.startEpoch < 60) continue
         // The live test needs room for distinct boarding, cruising and alighting fixes.
         val ride = rides.first()
         if (ride.endEpoch - ride.startEpoch <= 90 || ride.from.metresTo(ride.to) <= 360) continue
