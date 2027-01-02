@@ -56,7 +56,7 @@ run() {
     rc=$?
     set -e
     echo "Checking $name"
-    if (( rc != 0 )) || ! grep -qE '^OK \(1 test\)' "$out/$name.txt"; then
+    if (( rc != 0 )) || ! grep -qE '^OK \([1-9][0-9]* tests?\)' "$out/$name.txt"; then
         grep -oE '(Transit[A-Za-z]+Test.kt:[0-9]+|TransferJourney.kt:[0-9]+|Timed out at [a-z ]+|[a-zA-Z]+(Exception|Error))' "$out/$name.txt" | head -10 || true
         echo "$class did not pass (adb exit $rc)"
         return 1
