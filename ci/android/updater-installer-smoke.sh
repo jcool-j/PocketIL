@@ -198,7 +198,7 @@ if [[ -f "$in/map-test.apk" ]]; then
             adb exec-out run-as "$pkg" cat "files/$screen.png" > "$out/$screen.png"
         fi
     done
-    for metric in layout renderer search-state route-bounds; do
+    for metric in layout renderer search-state route-bounds timings; do
         if adb shell "run-as $pkg test -s files/$metric.tsv"; then
             adb exec-out run-as "$pkg" cat "files/$metric.tsv" > "$out/$metric.tsv"
         fi
@@ -227,4 +227,18 @@ if [[ -f "$in/map-test.apk" ]]; then
         done
         grep -F 'OK (1 test)' "$out/roads-$appearance.txt"
     done
+
+    # Android's launcher timing is independent of the instrumentation runner.
+    # Run last to avoid changing any of the UI smoke test's initial state.
+    adb shell am force-stop "$pkg"
+    adb shell cmd uimode night no
+    write_file app/src/test/resources/district.pmtiles files/israel_map.pmtiles
+    for sample in 1 2 3; do
+        ms=$(adb shell am start -S -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER \
+            -n "$pkg/.MainActivity" | tr -d '\r' | awk '/^TotalTime:/{print $2}')
+        [[ $ms =~ ^[0-9]+$ ]]
+        printf 'default\tcold_launch\t%s\n' "$ms" >> "$out/timings.tsv"
+        sleep 1
+    done
+    python3 ci/android/performance.py "$out/timings.tsv"
 fi

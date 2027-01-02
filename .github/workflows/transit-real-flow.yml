@@ -2,15 +2,24 @@ name: PocketIL transit real-data device run
 
 # One optional feature, end to end, on a disposable Android 13 emulator with
 # today's real ministry feed and the real walking graph. Nothing is published
-# and no data leaves the run: only screenshots and logs are kept.
+# and no device files or raw test logs leave the runner.
 on:
   workflow_dispatch:
+    inputs:
+      tools_ref:
+        description: Reviewed helper commit or branch
+        required: true
+        default: 17a2d85caf3a504c5d2a0545855047b3ec70760f
+      synthetic:
+        type: boolean
+        description: Use only the synthetic GTFS fixture
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: pocketil-transit-real-flow
+  group: pocketil-transit-flow-${{ inputs.synthetic }}
   cancel-in-progress: false
 
 jobs:
@@ -36,6 +45,49 @@ jobs:
           gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
           ls -l app/build/outputs/apk/debug app/build/outputs/apk/androidTest/debug
 
+      - name: Build the helper tools from their public source
+        env:
+          TOOLS_REF: ${{ inputs.tools_ref }}
+          ANDROID_HOME: /usr/local/lib/android/sdk
+          ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+        run: |
+          set -euo pipefail
+          git init -q tools-src
+          git -C tools-src fetch --depth 1 https://github.com/jcool-j/pocketil-transit -- "$TOOLS_REF"
+          git -C tools-src checkout -q --detach FETCH_HEAD
+          git -C tools-src rev-parse HEAD
+          (cd tools-src/android && gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon)
+          mvn -B -q -f tools-src/desktop/pom.xml package
+          ls -l tools-src/android/app/build/outputs/apk/debug tools-src/android/app/build/outputs/apk/androidTest/debug tools-src/desktop/target/*.jar
+
+      - name: Fetch today's ministry feed and the walking graph on the runner
+        env:
+          SYNTHETIC: ${{ inputs.synthetic }}
+        run: |
+          set -euo pipefail
+          # The ministry host has answered this runner before and then refused it
+          # outright for a while, so a refusal here has to be quick and unmistakable
+          # rather than twelve minutes of silent retries.
+          fetch_feed() {
+            curl --fail --silent --show-error --location --connect-timeout 20 --max-time 300 \
+              --retry 2 --retry-delay 5 -o transit-feed.zip "$1"
+          }
+          if [[ "$SYNTHETIC" != true ]] && fetch_feed 'https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip' && unzip -tqq transit-feed.zip >/dev/null 2>&1; then
+            echo "FEED_LABEL=real" >> "$GITHUB_ENV"
+            echo 'today'"'"'s ministry feed'
+          else
+            # The ministry host refuses this runner's address range from time to time.
+            # The chain still has to be provable, so it runs on an invented feed and
+            # says so, rather than waiting on a third party's IP filter.
+            python3 ci/android/make-fixture-feed.py transit-feed.zip
+            echo "FEED_LABEL=synthetic" >> "$GITHUB_ENV"
+            echo 'synthetic fixture selected or official download unavailable'
+          fi
+          curl --fail --silent --show-error --location --connect-timeout 20 --max-time 600 \
+            --retry 3 --retry-delay 5 \
+            -o transit-foot.zip 'https://github.com/jcool-j/pocketil-transit/releases/download/foot-latest/foot.zip'
+          ls -l transit-feed.zip transit-foot.zip
+
       - name: Enable hardware acceleration on the CI runner
         run: |
           test -c /dev/kvm
@@ -48,18 +100,17 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
-          emulator-boot-timeout: '480'
+          emulator-boot-timeout: '600'
+          # The runner's own animation switch talks to system_server seconds after
+          # boot and has failed there with a broken pipe, which aborts the whole
+          # step before any test runs. The tests do not need it.
+          disable-animations: false
           disable-linux-hw-accel: 'false'
-          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -memory 2048 -partition-size 4096 -accel on
-          script: bash ci/android/transit-real-flow.sh app/build/outputs/apk/debug/app-universal-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk transit-evidence
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -memory 3072 -partition-size 4096 -accel on
+          # One line on purpose: the action hands this to sh -c, and a backslash
+          # continuation there arrives as literal arguments.
+          script: bash ci/android/transit-real-flow.sh app/build/outputs/apk/debug/app-universal-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk tools-src/android/app/build/outputs/apk/debug/app-debug.apk tools-src/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk tools-src/desktop/target/pocketil-transit-tool.jar transit-feed.zip transit-foot.zip "$FEED_LABEL"
 
-      - name: Upload screenshots and logs only
+      - name: Remove temporary inputs
         if: always()
-        run: find transit-evidence -name '*.zip' -delete || true
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: transit-real-flow-evidence
-          path: transit-evidence/
-          if-no-files-found: warn
+        run: rm -f transit-feed.zip transit-foot.zip

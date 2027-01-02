@@ -30,11 +30,15 @@ object SearchRanker {
         val q = normalize(query)
         if (q.isEmpty()) return emptyList()
         val words = q.split(' ')
-        return pool
-            .distinctBy { it.id }
-            .sortedWith(compareBy({ tier(it, q, words) }, { it.distanceMeters }))
-            .take(limit)
+        // Normalization is substantially dearer than comparing two numbers.
+        // Compute each unique candidate's tier once, keeping stable order on ties.
+        val unique = pool.distinctBy { it.id }
+        val scored = unique.map { Ranked(it, tier(it, q, words)) }
+        return scored.sortedWith(compareBy({ it.tier }, { it.place.distanceMeters }))
+            .take(limit).map { it.place }
     }
+
+    private class Ranked(val place: Place, val tier: Int)
 
     private fun tier(p: Place, q: String, words: List<String>): Int {
         val name = normalize(p.name)

@@ -21,20 +21,17 @@ The links below always point to the latest release (`app-latest`).
 
 ## תחבורה ציבורית (אופציונלי) | Public transit (optional)
 
-ניווט בתחבורה ציבורית בתוך האפליקציה דורש חבילת נתונים נפרדת שנבנית מקובץ הפתוח של משרד התחבורה. התכונה בתוך האפליקציה עוד לא שוחררה בגרסה ציבורית. את החבילה בונים פעם אחת, בכל אחד משני הכלים שב-[pocketil-transit](https://github.com/jcool-j/pocketil-transit). הקבצים בקישורים למטה נבנים מהמקור הזה, חתומים במפתח היעודי של כלי העזר (SHA-256: `42f26bf6d4567ecb9b264ce34e1017d9a06cb7701775ef27190e82b312a7f883`), וגרסתם 1.2.0:
+מגרסה 0.9.0 אפשר להוסיף ניווט בתחבורה ציבורית, כולל החלפות, הנחיות בזמן נסיעה, לוח יציאות מתחנות קרובות, ומסלול הליכה בלבד עם ניווט חי.
 
-- **תוכנה למחשב** (Windows, macOS, לינוקס; דורשת Java 17): [הורדה ישירה של pocketil-transit-tool.jar](https://github.com/jcool-j/pocketil-transit/releases/download/tool-latest/pocketil-transit-tool.jar) · [עמוד ההורדות](https://github.com/jcool-j/pocketil-transit/releases/tag/tool-latest). מורידה את הנתונים, בונה את החבילה ופותחת תיקייה לייבוא.
-- **אפליקציית אנדרואיד נפרדת**: בונה את החבילה על הטלפון ושומרת קובץ ZIP. [הורדה ישירה של pocketil-transit-tool.apk](https://github.com/jcool-j/pocketil-transit/releases/download/tool-latest/pocketil-transit-tool.apk).
+התכונה אופציונלית ודורשת חבילת נתונים נפרדת, שנבנית פעם אחת מקובץ הפתוח של משרד התחבורה בכל אחד מהכלים שב-[pocketil-transit](https://github.com/jcool-j/pocketil-transit), ומיובאת לאפליקציה מתוך ההגדרות. אין הורדה של החבילה מתוך PocketIL עצמה. החבילה מכסה כחודש אחד של לוחות זמנים; אחרי שהיא פגה האפליקציה מסמנת שהזמנים משוערים לפי ימי חול רגילים היסטוריים.
 
-אחרי שיש קובץ: שומרים אותו בטלפון. ייבוא החבילה בתוך PocketIL (הגדרות ← ניווט ותחבורה ציבורית ← ייבוא חבילת תחבורה מקובץ) עוד לא יצא בגרסה ציבורית.
+1. בונים את החבילה בכלי: **תוכנה למחשב** (Windows, macOS, לינוקס; דורשת Java 17) או **אפליקציית אנדרואיד נפרדת** שבונה על הטלפון ושומרת קובץ ZIP. שתי הגרסאות נחתמות במפתח היעודי של כלי העזר (SHA-256: `42f26bf6d4567ecb9b264ce34e1017d9a06cb7701775ef27190e82b312a7f883`), וגרסתן 1.2.0.
+2. מייבאים את ה-ZIP בתוך PocketIL: הגדרות ← ניווט ותחבורה ציבורית ← ייבוא חבילת תחבורה מקובץ.
+3. בכרטיס מקום בוחרים **תחבורה ציבורית** למסלול עם החלפות, או **הליכה ברגל** למסלול הליכה בלבד עם ניווט חי.
 
-Public transit routing needs one extra pack, built locally from the Ministry of Transport's open feed. Build it with either tool in [pocketil-transit](https://github.com/jcool-j/pocketil-transit): the desktop tool ([jar](https://github.com/jcool-j/pocketil-transit/releases/download/tool-latest/pocketil-transit-tool.jar), Java 17) or the standalone Android app. Importing the pack inside PocketIL is not part of a public release yet.
+אם מותקנת אצלכם גרסת כלי ישנה שנחתמה במפתח פיתוח, צריך להסיר אותה פעם אחת אחרי שמירת ה-ZIP ולהתקין את 1.2.0, כי החתימה השתנתה.
 
-| File | Format | Purpose |
-| --- | --- | --- |
-| `israel_map.pmtiles` | PMTiles (vector tiles) | Map rendering: roads, buildings, street names, parks |
-| `israel_directory.db` | SQLite (FTS5 + R-Tree) | Businesses, addresses, phones. Instant text search + nearby search |
-| `israel_routing.zip` | GraphHopper 9.1 graph (car, CH + turn costs) | Offline in-app turn-by-turn routing with Hebrew instructions |
+הורדות הכלים: [עמוד ההורדות של pocketil-transit](https://github.com/jcool-j/pocketil-transit/releases/tag/tool-latest).
 
 ## ממשק וניווט | Interface and navigation
 
@@ -51,12 +48,20 @@ Version 0.6.0 adds Hebrew category labels, nearby search, in-app offline driving
 
 | Source | Use | License |
 | --- | --- | --- |
-| [OpenStreetMap](https://www.openstreetmap.org) (Geofabrik `israel-and-palestine`) | Map, roads, POIs | ODbL — `© OpenStreetMap contributors` |
-| [Overture Maps Foundation](https://overturemaps.org) (places theme) | Businesses, phones, websites | CDLA-Permissive 2.0 |
-| [data.gov.il](https://data.gov.il) | Official registries, city/street tables, opening hours of public services | Israeli open government license |
+| [OpenStreetMap](https://www.openstreetmap.org) (Geofabrik `israel-and-palestine`) | Map, road and pedestrian graphs, addresses, POIs and hours | ODbL — `© OpenStreetMap contributors` |
+| [Overture Maps Foundation](https://overturemaps.org) (places theme) | Businesses, phones, websites | [Provider-specific notices](https://docs.overturemaps.org/attribution/#places) including CDLA-Permissive 2.0, Apache 2.0 and CC0 |
+| [data.gov.il](https://data.gov.il) | Optional public-service hours, disabled by default | Review each resource and its publisher terms before opting in |
 | [AllThePlaces](https://alltheplaces.xyz) | Opening hours of chain locations (Israel only) | CC0 |
 
-See Settings → About for data-source credits and licenses.
+See Settings → About and the [offline data and distribution checklist](docs/offline-sources.md). These credits do not grant permission to redistribute Ministry data.
+
+### בדיקה בענף הפיתוח
+
+- מספר בית ממופה מבוסס על תג במפה. מספר משוער מסומן בנפרד. הכיסוי חלקי והכניסה לבניין לא אומתה.
+- כששעות הפתיחה אינן ידועות ויש מספר טלפון, אפשר לפתוח את החייגן. בכרטיס עסק אפשר להכין טיוטת תיקון, לבדוק את התוכן ולשמור אותו לקובץ מקומי. הוספת כתובת היא לבחירתכם.
+- בהגדרות אפשר לשמור דוח אבחון מקומי ללא היסטוריית חיפושים או מיקום. האפליקציה אינה שולחת את הדוחות.
+
+[Android performance checks](docs/android-ux/performance.md) · [Physical navigation checklist](docs/transit-validation.md)
 
 ## Repository layout
 
@@ -66,7 +71,7 @@ pipeline/                 Data pipeline (ETL) - runs monthly in GitHub Actions
   extract_overture.py     Pulls Israel places (name/category/phone/site/address) from Overture via DuckDB
   extract_osm_pois.py     Streams the OSM PBF and extracts POIs (pyosmium)
   build_db.py             Normalizes Israeli phone numbers, merges + dedups sources, builds israel_directory.db
-  enrich_hours.py         Fills missing opening hours from AllThePlaces (CC0) and data.gov.il datasets
+  enrich_hours.py         Fills missing hours from AllThePlaces (CC0), with optional reviewed resources
   analyze_coverage.py     Feasibility report: how many places have phones/websites, per category
   requirements.txt
   routing/                Maven project (temurin 17, graphhopper-core 9.1) - builds israel_routing.zip from the Geofabrik PBF

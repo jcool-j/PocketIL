@@ -12,6 +12,7 @@ import io.github.jcool_j.pocketil.data.Place
 import io.github.jcool_j.pocketil.data.VisibleMapArea
 import io.github.jcool_j.pocketil.location.LocationController
 import io.github.jcool_j.pocketil.ui.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -111,7 +112,17 @@ class MapController(
     private var markersEnabled = true
 
     fun setup(restoreCamera: Boolean = false) {
-        markerManager.categoryIcons = CategoryIcons.load(context)
+        // Let the base map and circles render while category artwork decodes.
+        scope.launch {
+            try {
+                val artwork = withContext(Dispatchers.Default) { CategoryIcons.load(context) }
+                markerManager.installArtwork(map, artwork)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                io.github.jcool_j.pocketil.CrashReporter.logNonFatal("MapController.icons", e)
+            }
+        }
         locationPuck.hasPermission = { location.hasPermission }
         location.onLocationFixRaw = { locationPuck.onNewLocation(it) }
         mapView.getMapAsync { m ->
@@ -131,6 +142,7 @@ class MapController(
             }
 
             m.addOnCameraMoveStartedListener { reason ->
+                markerJob?.cancel()
                 gestureMove = reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE
                 if (gestureMove) {
                     gestureId++
@@ -154,6 +166,7 @@ class MapController(
                 // The puck re-activates last so its layers land on top of
                 // the route and marker layers.
                 locationPuck.onStyleFinished()
+                refreshMarkers(m)
             }
             applyChromeInsets()
 
@@ -274,6 +287,8 @@ class MapController(
 
     /** Re-applies the style, e.g. after the PMTiles file was installed. */
     fun reapplyStyle() {
+        markerJob?.cancel()
+        markerManager.clear(map)
         map?.let { styleManager.apply(it) }
     }
 
@@ -366,6 +381,17 @@ class MapController(
         map?.let { routeRenderer.showRoute(it, points) }
     }
 
+    internal fun showTransitRoute(geometry: io.github.jcool_j.pocketil.transit.TransitMapGeometry) {
+        transitWalkPoints = geometry.walks.sumOf { it.size }
+        map?.let { routeRenderer.showTransit(it,geometry) }
+    }
+
+    /** How many walking points the last transit or walking route handed to the
+     * renderer. Used by the device test to prove a walk was drawn, not a line. */
+    internal fun transitWalkPointCount(): Int = transitWalkPoints
+
+    private var transitWalkPoints = 0
+
     /** Frames the whole route with per-side pixel padding (e.g. the real
      * bottom-sheet height as paddingBottom). */
     fun frameRoute(points: List<LatLng>, paddingLeft: Int, paddingTop: Int,
@@ -415,15 +441,19 @@ class MapController(
             markerJob = scope.launch {
                 // A DB error here must never reach lifecycleScope's uncaught
                 // handler: it would crash the app from a mere camera move.
-                val places = try {
-                    withContext(Dispatchers.IO) {
+                try {
+                    val places = withContext(Dispatchers.IO) {
                         directory.nearby(lat, lon, radiusMeters = radius, limit = limit)
                     }
+                    markerManager.prepare(places) { snapshot ->
+                        if (isActive && markersEnabled) markerManager.show(m, snapshot)
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (e: Exception) {
                     io.github.jcool_j.pocketil.CrashReporter.logNonFatal("MapController.refreshMarkers", e)
                     return@launch
                 }
-                if (isActive) markerManager.show(m, places)
             }
         } else if (cam.zoom < 11.5) {
             markerJob?.cancel()

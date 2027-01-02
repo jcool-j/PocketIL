@@ -1,22 +1,16 @@
 package io.github.jcool_j.pocketil
 
 import android.content.Context
-import android.content.Intent
-import android.util.Log
 import java.io.File
-import java.util.Date
 
-/**
- * Last-resort crash capture: writes the stack trace of the next uncaught
- * exception to a private file, then hands off to the previous handler (the
- * crash still happens normally). Settings offers a "share crash log" row
- * when a trace exists, so the next field crash comes back to us as a real
- * stack trace instead of a guess.
- */
+/** Record only app frames, even for local failures. Preserve the system handler. */
 class CrashReporter(context: Context) : Thread.UncaughtExceptionHandler {
 
     private val appContext = context.applicationContext
-    private val previous = Thread.getDefaultUncaughtExceptionHandler()
+    private val previous = Thread.getDefaultUncaughtExceptionHandler().let {
+        if (it is CrashReporter) it.previousHandler() else it
+    }
+    private fun previousHandler(): Thread.UncaughtExceptionHandler? = previous
     private val logFile = File(appContext.filesDir, "last_crash.txt")
 
     val hasLog: Boolean get() = logFile.exists() && logFile.length() > 0
@@ -33,41 +27,48 @@ class CrashReporter(context: Context) : Thread.UncaughtExceptionHandler {
                 shared = it
             }
 
-        /**
-         * Record a CAUGHT error. Silent catches keep the app alive but hide
-         * bugs; logging them into the same file means the settings
-         * "share crash log" row also captures non-fatal failures.
-         */
-        fun logNonFatal(source: String, error: Throwable) =
-            shared?.appendNonFatal(source, error)
+        @Suppress("UNUSED_PARAMETER")
+        fun logNonFatal(source: String, error: Throwable) = shared?.record(error)
     }
 
-    private fun appendNonFatal(source: String, error: Throwable) {
+    @Synchronized
+    internal fun record(error: Throwable) {
         try {
-            logFile.appendText(
-                "\n--- non-fatal: $source @ ${Date()} ---\n${Log.getStackTraceString(error)}")
+            val frames = error.stackTrace.asSequence().filter {
+                it.className.startsWith("io.github.jcool_j.pocketil.") &&
+                    it.className.matches(Regex("[A-Za-z0-9_.$]+")) &&
+                    it.methodName.matches(Regex("[A-Za-z0-9_$]+")) &&
+                    it.fileName?.matches(Regex("[A-Za-z0-9_]+[.](kt|java)")) == true &&
+                    it.lineNumber in 1..999999
+            }.take(48).joinToString("\n") { "at ${it.className}.${it.methodName}(${it.fileName}:${it.lineNumber})" }
+            if (frames.isNotEmpty()) {
+                // Keep bounded local diagnostics and do not retain raw legacy
+                // traces once a new failure is recorded.
+                logFile.writeText(frames.take(32768))
+            }
         } catch (_: Exception) {}
     }
 
     override fun uncaughtException(thread: Thread, error: Throwable) {
-        try {
-            logFile.appendText(
-                "\n--- FATAL @ ${Date()} (${thread.name}) ---\n${Log.getStackTraceString(error)}")
-        } catch (_: Exception) {}
-        previous?.uncaughtException(thread, error) ?: kotlin.system.exitProcess(2)
+        try { record(error) } finally {
+            previous?.uncaughtException(thread, error) ?: kotlin.system.exitProcess(2)
+        }
     }
 
-    /** The saved trace, or null when there is none (or it is unreadable). */
-    fun logText(): String? = try {
-        logFile.takeIf { hasLog }?.readText()
-    } catch (_: Exception) { null }
-
-    /** Share sheet with the trace as plain text (no FileProvider needed). */
-    fun shareIntent(): Intent? = logText()?.let { text ->
-        Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "PocketIL crash log")
-            putExtra(Intent.EXTRA_TEXT, text)
+    /** Legacy logs contain arbitrary exception messages, locations and paths.
+     * Export only application frame names and source line numbers. */
+    internal fun sanitized(): ByteArray {
+        val frame = Regex("""^\s*at io\.github\.jcool_j\.pocketil\.([A-Za-z0-9_.$]{1,220})\([A-Za-z0-9_]+\.(?:kt|java):(\d{1,6})\)$""")
+        val lines = ArrayDeque<String>()
+        java.io.RandomAccessFile(logFile, "r").use { file ->
+            file.seek((file.length() - 128 * 1024).coerceAtLeast(0))
+            while (true) {
+                val match = frame.matchEntire(file.readLine() ?: break) ?: continue
+                lines.addLast(match.groupValues[1] + " line " + match.groupValues[2])
+                if (lines.size > 48) lines.removeFirst()
+            }
         }
+        require(lines.isNotEmpty())
+        return lines.joinToString("\n", prefix = "PocketIL app frames\n").toByteArray()
     }
 }

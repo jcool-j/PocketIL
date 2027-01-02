@@ -23,6 +23,9 @@ import io.github.jcool_j.pocketil.data.AppUpdateState
 import io.github.jcool_j.pocketil.data.OfflineFiles
 import java.text.NumberFormat
 
+/** What the transit row shows: whether a pack is installed and its coverage. */
+data class TransitPanelStatus(val installed: Boolean, val first: String?, val last: String?, val bytes: Long, val canRollback: Boolean = false)
+
 /** Settings and offline data. Data work remains owned by the host. */
 class SettingsPanel(
     private val context: Context,
@@ -36,10 +39,22 @@ class SettingsPanel(
     private val dataUpdateText: () -> String? = { null },
     private val onCheckAppUpdate: () -> Unit = {},
     private val appUpdateState: () -> AppUpdateState = { AppUpdateState() },
+    private val onShortcut: ((io.github.jcool_j.pocketil.data.SavedStore.Shortcut) -> Unit)? = null,
+    private val onBackup: (() -> Unit)? = null,
+    private val onRestore: (() -> Unit)? = null,
+    private val onDiagnosticsExport: (() -> Unit)? = null,
     private val onShareCrashLog: (() -> Unit)? = null,
     private val onClearSearchHistory: (() -> Unit)? = null,
     private val hasCrashLog: () -> Boolean = { false },
     private val diagnosticsText: () -> String = { "" },
+    private val transitStatus: () -> TransitPanelStatus = { TransitPanelStatus(false, null, null, 0) },
+    private val onDepartures: (() -> Unit)? = null,
+    private val onTransitHistory: (() -> Unit)? = null,
+    private val onTransitImport: () -> Unit = {},
+    private val onTransitExport: () -> Unit = {},
+    private val onTransitRollback: () -> Unit = {},
+    private val onStorageDetails: () -> Unit = {},
+    private val onTransitDelete: () -> Unit = {},
 ) {
     lateinit var panel: LinearLayout
         private set
@@ -56,9 +71,19 @@ class SettingsPanel(
     private var download: OfflineDownload? = null
     private var importing = false
     private var confirmation: AlertDialog? = null
+    private var transitRow: Row? = null
+    private var transitBusy = false
+    private var transitError: String? = null
+    private var transitLabelView: TextView? = null
+    private var transitProgressView: ProgressBar? = null
+    private var transitDetailView: TextView? = null
+    private var transitExportRow: View? = null
+    private var transitRollbackRow: View? = null
+    private var transitDeleteRow: View? = null
 
     private enum class Page(val title: String) {
-        MAIN("הגדרות"), OFFLINE("נתוני אופליין"), ABOUT("אודות PocketIL"),
+        MAIN("הגדרות"), OFFLINE("נתוני אופליין"), TRANSIT("ניווט ותחבורה ציבורית"),
+        ABOUT("אודות PocketIL"),
         DIAGNOSTICS("אבחון מסד הנתונים"),
     }
 
@@ -116,8 +141,18 @@ class SettingsPanel(
         false
     }
 
+    private fun transitSubtitle(): String {
+        val status = transitStatus()
+        return when {
+            status.installed && status.last != null -> "מותקן · תוקף עד ${status.last}"
+            status.installed -> "מותקן במכשיר"
+            else -> "לא מותקן · ייבוא מקובץ"
+        }
+    }
+
     fun refreshStatus() {
         renderFiles?.invoke(installedFiles())
+        transitRow?.subtitle?.text = transitSubtitle()
     }
 
     /** Safe before build or while the panel is closed or on another subpage. */
@@ -150,6 +185,7 @@ class SettingsPanel(
         when (page) {
             Page.MAIN -> appUpdateRow?.show(appUpdateState())
             Page.OFFLINE -> updateRow?.show(dataUpdateText())
+            Page.TRANSIT -> refreshTransit()
             else -> Unit
         }
     }
@@ -164,9 +200,16 @@ class SettingsPanel(
         updateRow = null
         appUpdateRow = null
         transferView = null
+        transitDetailView = null
+        transitLabelView = null
+        transitProgressView = null
+        transitExportRow = null
+        transitRollbackRow = null
+        transitDeleteRow = null
         when (next) {
             Page.MAIN -> showMain()
             Page.OFFLINE -> showOffline()
+            Page.TRANSIT -> showTransit()
             Page.ABOUT -> showAbout()
             Page.DIAGNOSTICS -> showDiagnostics()
         }
@@ -206,6 +249,10 @@ class SettingsPanel(
                 else -> "${files.count} מתוך 3 רכיבים במכשיר · ניהול הנתונים"
             }
         }
+        val transit = createRow(R.drawable.ic_route_24, "ניווט ותחבורה ציבורית", "",
+            context.palette.textPrimary, true) { show(Page.TRANSIT) }
+        offline.addView(transit.row)
+        transitRow = transit
         refreshStatus()
 
         val app = settingsGroup("אפליקציה")
@@ -226,6 +273,18 @@ class SettingsPanel(
         appUpdateRow = AppUpdateRow(update.row, update.title, update.subtitle, progress, fallback)
             .also { it.show(appUpdateState()) }
 
+        if (onBackup != null && onRestore != null) {
+            val saved = settingsGroup("מקומות שמורים")
+            onShortcut?.let { choose ->
+                for (slot in io.github.jcool_j.pocketil.data.SavedStore.Shortcut.values())
+                    saved.addView(settingsRow(R.drawable.ic_route_24, slot.title,
+                        "פתיחה או בחירה מהמקומות השמורים") { choose(slot) })
+            }
+            saved.addView(settingsRow(R.drawable.ic_share_24, "גיבוי שמורים לקובץ",
+                "קובץ מקומי הכולל שמות וכתובות של מקומות", onTap = onBackup))
+            saved.addView(settingsRow(R.drawable.ic_import_24, "שחזור שמורים מקובץ",
+                "הוספת מקומות חדשים בלי להחליף את הקיימים", onTap = onRestore))
+        }
         if (onClearSearchHistory != null) {
             settingsGroup("פרטיות").addView(settingsRow(R.drawable.ic_delete_24, "ניקוי היסטוריית חיפוש",
                 "מחיקת החיפושים האחרונים מהמכשיר") {
@@ -239,9 +298,13 @@ class SettingsPanel(
             "פרטי גרסה, רישיונות וקרדיטים", subpage = true) { show(Page.ABOUT) })
         support.addView(settingsRow(R.drawable.ic_settings_24, "אבחון מסד הנתונים",
             "פרטים טכניים ובדיקת חיפוש", subpage = true) { show(Page.DIAGNOSTICS) })
+        onDiagnosticsExport?.let { export ->
+            support.addView(settingsRow(R.drawable.ic_share_24, "שמירת דוח אבחון מקומי",
+                "גרסאות ומצב החבילות בלבד, ללא מיקום או היסטוריה", onTap = export))
+        }
         if (hasCrashLog() && onShareCrashLog != null) {
-            support.addView(settingsRow(R.drawable.ic_share_24, "שיתוף דוח קריסה",
-                "שיתוף הדוח מהקריסה האחרונה", onTap = onShareCrashLog))
+            support.addView(settingsRow(R.drawable.ic_share_24, "שמירת דוח קריסה מסונן",
+                "שמירה מקומית של שמות פונקציות ומספרי שורות בלבד", onTap = onShareCrashLog))
         }
     }
 
@@ -333,6 +396,8 @@ class SettingsPanel(
         actions.addView(importAction)
 
         val storage = settingsGroup("ניהול אחסון")
+        storage.addView(settingsRow(R.drawable.ic_layers_24, "פירוט שטח אחסון",
+            "מפה, מאגר עסקים, ניווט וחבילות תחבורה ישנות") { if (!transferBusy) onStorageDetails() })
         val deleteAction = settingsRow(R.drawable.ic_delete_24, "מחיקת הנתונים מהמכשיר",
             "מסירה את חבילת האופליין. מקומות שמורים לא יימחקו.", titleColor = context.palette.destructive) {
             confirmDelete()
@@ -341,6 +406,158 @@ class SettingsPanel(
         transferView = TransferView(downloadAction, importAction, deleteAction,
             transferContainer, transferLabel, progress)
         renderTransfer()
+    }
+
+    private fun showTransit() {
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = context.rounded(context.palette.accentSurface, 20f)
+            setPadding(context.dp(16), context.dp(14), context.dp(16), context.dp(14))
+        }
+        card.addView(context.panelText(fonts, "מצב נתוני התחבורה", 16f, context.palette.textPrimary).apply {
+            typeface = fonts.bold
+            ViewCompat.setAccessibilityHeading(this, true)
+        })
+        val detail = context.panelText(fonts, "", 14f, context.palette.textPrimary).apply {
+            setPadding(0, context.dp(6), 0, 0)
+        }
+        card.addView(detail)
+        transitDetailView = detail
+        content.addView(card, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            marginStart = context.dp(16)
+            marginEnd = context.dp(16)
+            topMargin = context.dp(8)
+            bottomMargin = context.dp(8)
+        })
+
+        val label = context.panelText(fonts, "", 14f, context.palette.textPrimary).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        val progress = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+            progressTintList = ColorStateList.valueOf(context.palette.accent)
+            indeterminateTintList = ColorStateList.valueOf(context.palette.accent)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            max = 100
+        }
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(context.dp(16), context.dp(8), context.dp(16), context.dp(12))
+            addView(label)
+            addView(progress, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+        content.addView(container, 0)
+        transitLabelView = label
+        transitProgressView = progress
+
+        content.addView(context.panelText(fonts,
+            "נתוני התחבורה לא נבנים בתוך PocketIL. בונים אותם בכלי הנפרד למחשב או בכלי לאנדרואיד, " +
+                "ומייבאים לכאן את הקובץ שהם יוצרים. תכנון מסלול בתחבורה ציבורית יפעל רק " +
+                "אחרי שהחבילה מיובאת ומותקנת.", 13f, context.palette.textSecondary).apply {
+            setPadding(context.dp(16), 0, context.dp(16), context.dp(4))
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+        val trips = settingsGroup("נסיעות")
+        onDepartures?.let { departures ->
+            trips.addView(settingsRow(R.drawable.ic_route_24, "יציאות מתחנות קרובות",
+                "לוח זמנים שמור ל־90 הדקות הקרובות", onTap = { if (!transitBusy) departures() }))
+        }
+        onTransitHistory?.let { history ->
+            trips.addView(settingsRow(R.drawable.ic_history_24, "נסיעות אחרונות",
+                "תכנון מחדש מהמיקום הנוכחי · שמירה רק לפי בחירה", onTap = history))
+        }
+        val actions = settingsGroup("ייבוא מקובץ")
+        actions.addView(settingsRow(R.drawable.ic_import_24, "ייבוא חבילת תחבורה מקובץ",
+            "קובץ ה-ZIP שכלי המחשב או כלי האנדרואיד יצרו", titleColor = context.palette.accent) {
+            if (!transitBusy) {
+                setTransitError(null)
+                onTransitImport()
+            }
+        })
+
+        val storage = settingsGroup("ניהול")
+        val export = settingsRow(R.drawable.ic_share_24, "ייצוא החבילה לקובץ",
+            "שמירת עותק לשימוש אישי") {
+            if (!transitBusy) onTransitExport()
+        }
+        storage.addView(settingsRow(R.drawable.ic_layers_24, "ניהול שטח אחסון",
+            "בדיקת נפח ומחיקת גרסאות ישנות בלבד") { if (!transitBusy) onStorageDetails() })
+        val delete = settingsRow(R.drawable.ic_delete_24, "מחיקת נתוני התחבורה",
+            "מסירה את החבילה מהמכשיר. שאר האפליקציה ממשיכה לעבוד.", titleColor = context.palette.destructive) {
+            if (!transitBusy) onTransitDelete()
+        }
+        storage.addView(export)
+        val rollback = settingsRow(R.drawable.ic_history_24, "חזרה לחבילה הקודמת",
+            "בדיקת תקינות והפעלה מחדש של החבילה הקודמת") {
+            if (!transitBusy) onTransitRollback()
+        }
+        storage.addView(rollback)
+        transitRollbackRow = rollback
+        storage.addView(delete)
+        transitExportRow = export
+        transitDeleteRow = delete
+        refreshTransit()
+    }
+
+    /** Called by the host while a download, build or import is running. */
+    fun setTransitProgress(visible: Boolean, text: String?, percent: Int) {
+        transitBusy = visible
+        val label = transitLabelView ?: return
+        val bar = transitProgressView ?: return
+        label.visibility = if (visible) View.VISIBLE else View.GONE
+        bar.visibility = if (visible) View.VISIBLE else View.GONE
+        if (visible) {
+            label.text = text.orEmpty()
+            if (percent in 0..100) {
+                bar.isIndeterminate = false
+                bar.progress = percent
+            } else {
+                bar.isIndeterminate = true
+            }
+        }
+        renderTransitRows()
+    }
+
+    fun setTransitError(message: String?) {
+        transitError = message
+        val detail = transitDetailView ?: return
+        if (message == null) {
+            refreshTransit()
+        } else {
+            detail.text = message
+            detail.setTextColor(context.palette.destructive)
+        }
+    }
+
+    fun refreshTransit() {
+        val status = transitStatus()
+        val detail = transitDetailView
+        val failure = transitError
+        if (detail != null && failure != null) {
+            // A failure stays on screen until the next action clears it.
+            detail.setTextColor(context.palette.destructive)
+            detail.text = failure
+        } else if (detail != null) {
+            detail.setTextColor(context.palette.textPrimary)
+            detail.text = when {
+                status.installed && status.first != null && status.last != null ->
+                    "מותקן · תוקף ${status.first} עד ${status.last} · ${fileSize(status.bytes)}"
+                status.installed -> "מותקן · ${fileSize(status.bytes)}"
+                else -> "לא מותקן · תכנון מסלול בתחבורה ציבורית כבוי"
+            }
+        }
+        renderTransitRows()
+        // refreshMain() routes a transit refresh back here, so calling it while
+        // this page is the visible one recursed until the stack ran out.
+        if (page != Page.TRANSIT) refreshMain()
+    }
+
+    private fun renderTransitRows() {
+        val status = transitStatus()
+        val installed = status.installed
+        transitRollbackRow?.visibility = if (status.canRollback && !transitBusy) View.VISIBLE else View.GONE
+        val visible = if (installed && !transitBusy) View.VISIBLE else View.GONE
+        transitExportRow?.visibility = visible
+        transitDeleteRow?.visibility = visible
     }
 
     private fun fileSize(bytes: Long): String {
@@ -539,11 +756,13 @@ class SettingsPanel(
 
         content.addView(context.sectionHeader(fonts, "רישיונות ותודות"))
         listOf(
-            "נתוני המפה: © OpenStreetMap contributors, רישיון ODbL",
+            "מפה, כתובות וגרפי ניווט · © OpenStreetMap contributors, רישיון ODbL",
             "אריחי המפה: © OpenMapTiles, רישיון CC-BY 4.0",
-            "מאגר העסקים: Overture Maps Foundation, רישיון CDLA-Permissive 2.0",
-            "נתוני data.gov.il: רישיון הנתונים הפתוחים של ממשלת ישראל",
-            "שעות פתיחה של רשתות: AllThePlaces, רישיון CC0",
+            "מאגר העסקים · Overture Maps Foundation וספקי המידע, לפי המקור (CDLA-Permissive 2.0, Apache 2.0 או CC0)",
+            "נתוני data.gov.il כשהם נכללים במאגר · לפי תנאי המקור",
+            "שעות פתיחה של רשתות · AllThePlaces, רישיון CC0",
+            "לוחות זמנים לתחבורה ציבורית · משרד התחבורה, מייבוא מקומי בלבד",
+            "סמלי מפה · Maki מאת Mapbox, רישיון CC0",
             "גופני Heebo ו-Noto Sans: SIL Open Font License 1.1",
             "אייקונים: Material Icons, רישיון Apache 2.0",
             "מנוע מפה: MapLibre GL Native, רישיון BSD",

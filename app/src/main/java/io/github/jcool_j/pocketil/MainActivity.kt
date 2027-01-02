@@ -1,6 +1,7 @@
 package io.github.jcool_j.pocketil
 
 import android.app.AlertDialog
+import android.widget.Toast
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -25,9 +26,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import io.github.jcool_j.pocketil.data.AppUpdater
 import io.github.jcool_j.pocketil.data.DataManager
+import io.github.jcool_j.pocketil.data.Geo
 import io.github.jcool_j.pocketil.data.DirectoryDb
 import io.github.jcool_j.pocketil.data.SavedStore
 import io.github.jcool_j.pocketil.location.LocationController
+import io.github.jcool_j.pocketil.location.TransitCadence
 import io.github.jcool_j.pocketil.map.MapController
 import io.github.jcool_j.pocketil.map.OfflineMapView
 import io.github.jcool_j.pocketil.map.MapStyleManager
@@ -39,6 +42,7 @@ import io.github.jcool_j.pocketil.ui.pillButton
 import io.github.jcool_j.pocketil.ui.route.RoutePanel
 import io.github.jcool_j.pocketil.ui.route.RouteUiState
 import io.github.jcool_j.pocketil.places.PlaceBottomSheet
+import io.github.jcool_j.pocketil.places.PlaceCorrection
 import io.github.jcool_j.pocketil.search.SearchController
 import io.github.jcool_j.pocketil.ui.buildDownloadPrompt
 import io.github.jcool_j.pocketil.ui.CategoryChipsView
@@ -63,6 +67,22 @@ import io.github.jcool_j.pocketil.ui.mapOverlayHost
 import io.github.jcool_j.pocketil.ui.MapSystemBars
 import io.github.jcool_j.pocketil.ui.searchColumnWidth
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import io.github.jcool_j.pocketil.transit.OfflineTransitRoute
+import io.github.jcool_j.pocketil.transit.TransitGuidance
+import io.github.jcool_j.pocketil.transit.TransitGuidanceEvents
+import io.github.jcool_j.pocketil.transit.TransitGuidanceService
+import io.github.jcool_j.pocketil.transit.TransitPackInstaller
+import io.github.jcool_j.pocketil.transit.TransitFootAccess
+import io.github.jcool_j.pocketil.transit.TransitTripLeg
+import io.github.jcool_j.pocketil.transit.TransitTripPlan
+import io.github.jcool_j.pocketil.transit.TransitTripPoint
+import io.github.jcool_j.pocketil.transit.TransitCoordinate
+import io.github.jcool_j.pocketil.ui.route.TransitRoutePresentation
+import java.time.Clock
 import org.maplibre.android.MapLibre
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapView
@@ -119,6 +139,10 @@ class MainActivity : ComponentActivity() {
     private lateinit var placeCard: PlaceBottomSheet
     private lateinit var dataManager: DataManager
     private lateinit var routingManager: RoutingManager
+    private var transitJob: Job? = null
+    private var transitRouteShowing = false
+    /** True while the plan being followed is a walk-only trip. */
+    private var walkOnlyGuidance = false
     private var routeRequestId = 0
     private var routeDestination: Place? = null
     private var displayedRoute: RoutingManager.Route? = null
@@ -133,6 +157,113 @@ class MainActivity : ComponentActivity() {
     private var returnToList: (() -> Unit)? = null
     private var offlineDataMissing = false
     private lateinit var settings: SettingsPanel
+
+    private val transitHistory by lazy { io.github.jcool_j.pocketil.transit.TransitHistory(this) }
+    private lateinit var transitInstaller: TransitPackInstaller
+    private var transitBusy = false
+    @Volatile private var transitEngine: OfflineTransitRoute? = null
+
+    private val transitImportLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            uri ?: return@registerForActivityResult
+            runTransitWork("קורא את הקובץ") { report ->
+                val input = contentResolver.openInputStream(uri) ?: throw java.io.IOException("cannot open the file")
+                input.use {
+                    transitInstaller.importPack(it, { progress -> report(progress.label, progress.percent) }, kotlin.coroutines.coroutineContext::ensureActive)
+                }
+                requireTransitInstalled()
+            }
+        }
+
+    private val transitExportLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+            uri ?: return@registerForActivityResult
+            runTransitWork("שומר את הקובץ") { report ->
+                val output = contentResolver.openOutputStream(uri) ?: throw java.io.IOException("cannot open the file")
+                output.use { transitInstaller.exportPack(it) }
+                report("הקובץ נשמר", 100)
+            }
+        }
+
+    private fun localFile(name: String?, mime: String) =
+        Intent(if (name == null) Intent.ACTION_OPEN_DOCUMENT else Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = mime
+            putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+            if (name != null) putExtra(Intent.EXTRA_TITLE, name)
+        }
+
+    private fun privateDataAction(block: suspend () -> Unit) {
+        lifecycleScope.launch {
+            try { block() }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                Toast.makeText(this@MainActivity, "הפעולה נכשלה. בדקו את הקובץ ואת המקום הפנוי.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun saveLocal(bytes: () -> ByteArray) =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val uri = result.data?.data?.takeIf { result.resultCode == RESULT_OK && it.scheme == "content" }
+                ?: return@registerForActivityResult
+            privateDataAction {
+                withContext(Dispatchers.IO) {
+                    val data = bytes()
+                    checkNotNull(contentResolver.openOutputStream(uri, "wt")).use { it.write(data) }
+                }
+                Toast.makeText(this, "הקובץ נשמר", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+    // Keep the preview in RAM only. If Android reclaims this activity while
+    // the picker is open, never write stale data from another place.
+    private var correctionDraft: String? = null
+    private val correctionFile = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val text = correctionDraft
+        correctionDraft = null
+        val uri = result.data?.data?.takeIf { result.resultCode == RESULT_OK && it.scheme == "content" }
+            ?: return@registerForActivityResult
+        if (text == null) {
+            Toast.makeText(this, "הטיוטה כבר אינה זמינה. הכינו אותה שוב.", Toast.LENGTH_LONG).show()
+        } else privateDataAction {
+            withContext(Dispatchers.IO) {
+                checkNotNull(contentResolver.openOutputStream(uri, "wt")).use { it.write(text.toByteArray()) }
+            }
+            Toast.makeText(this, "הטיוטה נשמרה במכשיר בלבד", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private val diagnosticsFile = saveLocal {
+        val parts = dataManager.installedFiles()
+        @Suppress("DEPRECATION")
+        val code = packageManager.getPackageInfo(packageName, 0).versionCode.toLong()
+        LocalDiagnostics(code, android.os.Build.VERSION.SDK_INT,
+            getSystemService(android.app.ActivityManager::class.java).isLowRamDevice,
+            parts.mapBytes != null, parts.directoryBytes != null, parts.routingPresent,
+            transitInstaller.status().installed, directory.isOpen, directory.hasFts5, directory.hasRtree).encode()
+    }
+
+    private val backupFile = saveLocal { savedStore.backup() }
+    private val reportFile = saveLocal { crashReporter.sanitized() }
+    private val restoreFile = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val uri = result.data?.data?.takeIf { result.resultCode == RESULT_OK && it.scheme == "content" }
+            ?: return@registerForActivityResult
+        privateDataAction {
+            val incoming = withContext(Dispatchers.IO) {
+                checkNotNull(contentResolver.openInputStream(uri)).use { savedStore.readBackup(it) }
+            }
+            AlertDialog.Builder(this).setTitle("הוספה למקומות השמורים")
+                .setMessage("בקובץ ${incoming.size} מקומות. שמורים קיימים יישארו ללא שינוי. המשיכו רק אם הקובץ מוכר לכם.")
+                .setNegativeButton("ביטול", null).setPositiveButton("הוספה") { _, _ ->
+                    privateDataAction {
+                        val count = withContext(Dispatchers.IO) { savedStore.merge(incoming) }
+                        if (savedPanel.isOpen) savedPanel.refresh()
+                        Toast.makeText(this, "נוספו $count מקומות", Toast.LENGTH_SHORT).show()
+                    }
+                }.show()
+        }
+    }
 
     private val importPackLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -355,12 +486,42 @@ class MainActivity : ComponentActivity() {
             onCheckAppUpdate = { appUpdater.check(silent = false) },
             appUpdateState = { appUpdater.state },
             onDelete = { dataManager.delete() },
-            onClearSearchHistory = { searchController.clearHistory() },
-            onShareCrashLog = {
-                crashReporter.shareIntent()?.let {
-                    startActivity(Intent.createChooser(it, "שיתוף דוח קריסה"))
+            transitStatus = {
+                val status = transitInstaller.status()
+                io.github.jcool_j.pocketil.ui.TransitPanelStatus(
+                    status.installed, status.first, status.last, status.bytes, transitInstaller.canRollback())
+            },
+            onDepartures = ::showDepartures,
+            onTransitHistory = ::showTransitHistory,
+            onTransitImport = { transitImportLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+            onTransitExport = { transitExportLauncher.launch("pocketil-transit.zip") },
+            onTransitRollback = {
+                runTransitWork("בודק את החבילה הקודמת") {
+                    transitInstaller.rollback(kotlin.coroutines.coroutineContext::ensureActive)
+                    requireTransitInstalled()
                 }
             },
+            onStorageDetails = ::showStorageDetails,
+            onTransitDelete = { deleteTransitPack() },
+            onClearSearchHistory = { searchController.clearHistory() },
+            onShortcut = ::showShortcut,
+            onBackup = {
+                AlertDialog.Builder(this).setTitle("גיבוי מקומות שמורים")
+                    .setMessage("הקובץ אינו מוצפן וכולל מיקומים ופרטי קשר. שמרו אותו בתיקייה פרטית במכשיר.")
+                    .setNegativeButton("ביטול", null).setPositiveButton("בחירת קובץ") { _, _ ->
+                        backupFile.launch(localFile("pocketil-favorites.json", "application/json"))
+                    }.show()
+            },
+            onRestore = { restoreFile.launch(localFile(null, "*/*")) },
+            onDiagnosticsExport = {
+                AlertDialog.Builder(this).setTitle("שמירת דוח אבחון?")
+                    .setMessage("הדוח כולל את גרסאות האפליקציה ואנדרואיד, סיווג זיכרון, מצב החבילות ואינדקסי החיפוש. אין בו מיקום או היסטוריה. הדוח לא יישלח.")
+                    .setNegativeButton("ביטול", null)
+                    .setPositiveButton("בחירת קובץ") { _, _ ->
+                        diagnosticsFile.launch(localFile("pocketil-diagnostics.txt", "text/plain"))
+                    }.show()
+            },
+            onShareCrashLog = { reportFile.launch(localFile("pocketil-crash.txt", "text/plain")) },
             hasCrashLog = { crashReporter.hasLog },
             diagnosticsText = { directory.diagnostics() })
         val settingsView = settings.buildView()
@@ -431,6 +592,9 @@ class MainActivity : ComponentActivity() {
 
         guidanceView = io.github.jcool_j.pocketil.ui.route.GuidanceView(this, fonts)
         root.addView(guidanceView.build(), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        transitCard = io.github.jcool_j.pocketil.ui.route.TransitGuidanceCard(this, fonts)
+        root.addView(transitCard.build(), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        transitCard.onStop = ::stopTransitGuidance
         guidanceView.onEnd = ::stopNavigation
         guidanceView.onRecenter = {
             locationController.deviceLocation?.let { mapController.centerOn(it, 17.0, true) }
@@ -564,6 +728,7 @@ class MainActivity : ComponentActivity() {
             }
         })
         chips.onSelectionChanged = searchController::selectCategory
+        transitInstaller = TransitPackInstaller(filesDir)
         dataManager = DataManager(this, lifecycleScope, directory)
         dataManager.onMissingData = { missing ->
             offlineDataMissing = missing
@@ -596,6 +761,13 @@ class MainActivity : ComponentActivity() {
         routePanel.onOverview = { displayedRoute?.let { frameRouteOnMap(it.points) } }
         routePanel.onDismiss = {
             routeRequestId++
+            transitJob?.cancel()
+            // Closing the transit panel ends the trip it was showing, card included.
+            if (transitGuidance != null) stopTransitGuidance()
+            transitPlan = null
+            transitDestination = null
+            if (transitRouteShowing) clearRoute()
+            transitRouteShowing = false
             routeDestination = null
             updateChrome()
             displayedRoute?.let { frameRouteOnMap(it.points) }
@@ -606,7 +778,27 @@ class MainActivity : ComponentActivity() {
         locationController.onGuidanceFix = { loc -> onGuidanceFix(loc) }
         routePanel.onOpenSettings = ::openOfflineData
         placeCard.onRouteTo = ::onRouteToPlace
-        // Save pill on the place sheet toggles the שמורים store.
+        // The ordinary route UI can be validated locally with a separately
+        // pinned private pack. Release builds expose no unready option.
+        val debuggable = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+        applyTransitAvailability()
+        if (placeCard.onTransitRouteTo == null) {
+            OfflineTransitRoute.forLocalDebug(filesDir, debuggable)?.let { engine ->
+                placeCard.onTransitRouteTo = { place -> onTransitRouteToPlace(place, engine) }
+                placeCard.onWalkRouteTo = { place -> onWalkRouteToPlace(place, engine) }
+            }
+        }
+        placeCard.onReport = { place ->
+            PlaceCorrection.show(this, place) { preview ->
+                correctionDraft = preview
+                try {
+                    correctionFile.launch(localFile("pocketil-correction.txt", "text/plain"))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    correctionDraft = null
+                    Toast.makeText(this, "אין בורר קבצים זמין במכשיר", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
         placeCard.isSaved = { p -> savedStore.contains(p.id) }
         placeCard.onSaveToggle = { p ->
             val nowSaved = savedStore.toggle(p)
@@ -636,6 +828,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 4711 && transitGuidanceActive) {
+            if (grantResults.firstOrNull() != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                Toast.makeText(this, "ללא הרשאת התראות שלבי הניווט יוצגו רק באפליקציה", Toast.LENGTH_LONG).show()
+            else TransitGuidanceService.refresh()
+        }
         if (requestCode == LocationController.REQUEST_CODE) locationController.onRequestPermissionsResult(grantResults)
     }
 
@@ -755,7 +952,7 @@ class MainActivity : ComponentActivity() {
         val saved = screenState.top == ScreenState.Layer.SAVED
         val panel = saved || screenState.top == ScreenState.Layer.SETTINGS
         searchBar.setEditing(searchBox.hasFocus() || screenState.top == ScreenState.Layer.RESULTS)
-        val routing = navActive() || routePanel.isShowing
+        val routing = navActive() || transitGuidanceActive || routePanel.isShowing
         topChrome.visibility = if (panel || routing) View.GONE else View.VISIBLE
         val modal = layersSheet.isShowing || moreSheet.isShowing
         mapController.placeSelectionEnabled = !routing
@@ -979,6 +1176,13 @@ class MainActivity : ComponentActivity() {
     // ---- In-app routing (nav/) -----------------------------------------------
 
     private fun onRouteToPlace(place: Place) {
+        transitJob?.cancel()
+        // A car route replaces the transit trip; its card must not keep running
+        // and must not swallow the fixes the car guidance needs.
+        if (transitGuidance != null) stopTransitGuidance()
+        transitPlan = null
+        transitDestination = null
+        transitRouteShowing = false
         val requestId = ++routeRequestId
         routeDestination = place
         discardPlaceOrigin()
@@ -1015,7 +1219,365 @@ class MainActivity : ComponentActivity() {
         frameRouteOnMap(route.points)
     }
 
+    /** The import reported success; make sure the pack is really there and usable. */
+    private fun requireTransitInstalled() {
+        val status = transitInstaller.status()
+        if (!status.installed) {
+            throw java.io.IOException("הקובץ יובא אבל האפליקציה לא מזהה אותו כמותקן")
+        }
+    }
+
+    private var departureJob: Job? = null
+
+    private fun showDepartures() {
+        if (departureJob?.isActive == true || transitBusy) return
+        val fix = locationController.deviceLocation
+        if (!transitInstaller.status().installed || fix == null) {
+            Toast.makeText(this, "נדרשים חבילת תחבורה מותקנת ומיקום עדכני", Toast.LENGTH_LONG).show()
+            return
+        }
+        val progress = AlertDialog.Builder(this).setMessage("מחפש יציאות לפי לוח הזמנים במכשיר…")
+            .setNegativeButton("ביטול") { _, _ -> departureJob?.cancel() }
+            .setOnCancelListener { departureJob?.cancel() }.show()
+        departureJob = lifecycleScope.launch {
+            val stations = try {
+                withContext(Dispatchers.IO) {
+                    io.github.jcool_j.pocketil.transit.TransitDepartures.nearby(filesDir,
+                        TransitCoordinate(fix.latitude, fix.longitude), transitClock.instant(), coroutineContext::ensureActive)
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                Toast.makeText(this@MainActivity, "לא ניתן לקרוא את לוח הזמנים לתאריך זה", Toast.LENGTH_LONG).show()
+                return@launch
+            } finally { progress.dismiss() }
+            if (isFinishing || isDestroyed || !settings.isOpen) return@launch
+            val list = AlertDialog.Builder(this@MainActivity).setTitle("תחנות קרובות").setNegativeButton("סגירה", null)
+            if (stations.isEmpty()) list.setMessage("לא נמצאו תחנות בטווח קילומטר")
+            else list.setItems(stations.map { it.label }.toTypedArray()) { _, index ->
+                val stop = stations[index]
+                AlertDialog.Builder(this@MainActivity).setTitle(stop.label).setMessage(stop.details)
+                    .setPositiveButton("סגירה", null).show()
+            }
+            list.show()
+        }
+    }
+
+    private fun showShortcut(slot: SavedStore.Shortcut) = privateDataAction {
+        val (assigned, places) = withContext(Dispatchers.IO) { savedStore.shortcut(slot) to savedStore.list() }
+        if (places.isEmpty()) {
+            Toast.makeText(this, "שמרו מקום מכרטיס המקום כדי להוסיף קיצור דרך", Toast.LENGTH_LONG).show()
+            return@privateDataAction
+        }
+        fun choose() {
+            val names = places.map { listOfNotNull(it.name, it.street, it.city).distinct().joinToString(" · ") }
+            AlertDialog.Builder(this).setTitle("בחירה עבור ${slot.title}").setNegativeButton("ביטול", null)
+                .setItems(names.toTypedArray()) { _, index ->
+                    privateDataAction {
+                        withContext(Dispatchers.IO) { savedStore.assign(slot, places[index]) }
+                        Toast.makeText(this, "קיצור הדרך נשמר במכשיר", Toast.LENGTH_SHORT).show()
+                    }
+                }.show()
+        }
+        if (assigned == null) choose()
+        else AlertDialog.Builder(this).setTitle(slot.title).setMessage(assigned.name)
+            .setPositiveButton("פתיחת מקום") { _, _ ->
+                onTabSelected(BottomNavBar.Tab.EXPLORE)
+                placeCard.showPlace(assigned, focus = true)
+            }.setNeutralButton("שינוי") { _, _ -> choose() }
+            .setNegativeButton("הסרת קיצור בלבד") { _, _ -> savedStore.assign(slot, null) }.show()
+    }
+
+    private fun showTransitHistory() {
+        if (!transitHistory.enabled) {
+            AlertDialog.Builder(this).setTitle("שמירת נסיעות אחרונות?")
+                .setMessage("אם תבחרו להפעיל שמירה, יישמרו במכשיר עד עשרה יעדים וקווי נסיעה לאחר התחלת ניווט. מיקום המוצא והמסלול שעברתם לא יישמרו. כיבוי השמירה ימחק את הרשימה.")
+                .setNegativeButton("ביטול", null).setPositiveButton("הפעלת שמירה") { _, _ ->
+                    transitHistory.configure(true)
+                    showTransitHistory()
+                }.show()
+            return
+        }
+        val recent = transitHistory.entries()
+        val dialog = AlertDialog.Builder(this).setTitle("נסיעות אחרונות")
+            .setNegativeButton("סגירה", null)
+            .setNeutralButton("כיבוי ומחיקה") { _, _ ->
+                AlertDialog.Builder(this).setTitle("כיבוי השמירה ומחיקת הרשימה?")
+                    .setMessage("המקומות השמורים לא יימחקו.")
+                    .setNegativeButton("ביטול", null)
+                    .setPositiveButton("כיבוי ומחיקה") { _, _ -> transitHistory.configure(false) }.show()
+            }
+        if (recent.isEmpty()) dialog.setMessage("השמירה פעילה. לאחר התחלת ניווט יופיעו כאן יעדים לתכנון מחדש.")
+        else dialog.setItems(recent.map { it.name + "\n" + it.lines }.toTypedArray()) { _, index ->
+            if (!transitInstaller.status().installed || transitBusy || locationController.deviceLocation == null) {
+                Toast.makeText(this, "לתכנון מסלול נדרשים חבילה מותקנת ומיקום עדכני", Toast.LENGTH_LONG).show()
+            } else {
+                onTabSelected(BottomNavBar.Tab.EXPLORE)
+                withTransitEngine { engine -> onTransitRouteToPlace(recent[index].destination(), engine) }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showStorageDetails() {
+        if (transitBusy) return
+        lifecycleScope.launch {
+            val snapshot = try {
+                withContext(Dispatchers.IO) {
+                    val offline = dataManager.installedFiles()
+                    val route = java.io.File(filesDir, "israel_routing")
+                    val routingBytes = route.walkTopDown().onEnter {
+                        !java.nio.file.Files.isSymbolicLink(it.toPath())
+                    }.filter { it.isFile && !java.nio.file.Files.isSymbolicLink(it.toPath()) }.sumOf { it.length() }
+                    Triple(offline, routingBytes, transitInstaller.storage())
+                }
+            } catch (_: java.io.IOException) {
+                Toast.makeText(this@MainActivity, "לא ניתן לבדוק את האחסון כעת", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            if (isFinishing || isDestroyed || transitBusy) return@launch
+            val (offline, routingBytes, usage) = snapshot
+            fun size(n: Long?) = android.text.format.Formatter.formatFileSize(this@MainActivity, n ?: 0L)
+            val details = listOf("מפה · ${size(offline.mapBytes)}", "מאגר עסקים · ${size(offline.directoryBytes)}",
+                "ניווט ברכב · ${size(routingBytes)}", "תחבורה ציבורית · ${size(usage.current)}",
+                "גרסה קודמת לשחזור · ${size(usage.rollback)}",
+                "גרסאות ישנות וקבצים זמניים (${usage.count}) · ${size(usage.old)}",
+                "מקום פנוי · ${size(filesDir.usableSpace)}").joinToString("\n")
+            val dialog = AlertDialog.Builder(this@MainActivity).setTitle("שטח אחסון במכשיר")
+                .setMessage(details).setNegativeButton("סגירה", null)
+            if (usage.count > 0) dialog.setPositiveButton("ניקוי גרסאות ישנות") { _, _ ->
+                AlertDialog.Builder(this@MainActivity).setTitle("מחיקת גרסאות ישנות?")
+                    .setMessage("יוסרו גרסאות ישנות, עותקים פגומים שהוחלפו וקובצי ייבוא שלא הושלם. החבילה הפעילה, הגרסה הקודמת ומקומות שמורים יישמרו.")
+                    .setNegativeButton("ביטול", null).setPositiveButton("מחיקה") { _, _ ->
+                        runTransitWork("בודק ומנקה גרסאות ישנות") { transitInstaller.cleanup() }
+                    }.show()
+            }
+            dialog.show()
+        }
+    }
+
+    private fun deleteTransitPack() {
+        if (transitBusy) return
+        AlertDialog.Builder(this)
+            .setTitle("מחיקת נתוני התחבורה")
+            .setMessage("כל חבילות התחבורה, כולל הגרסה הקודמת לשחזור, יוסרו מהמכשיר ותכנון מסלול בתחבורה ציבורית ייכבה. אפשר לייבא אותה שוב מהקובץ.")
+            .setNegativeButton("ביטול", null)
+            .setPositiveButton("מחיקה") { _, _ ->
+                runTransitWork("מוחק את חבילות התחבורה", "חבילות התחבורה הוסרו") { transitInstaller.delete() }
+            }
+            .show()
+    }
+
+    /** Runs a pack operation off the main thread and reports its progress in Settings. */
+    private fun runTransitWork(startLabel: String, success: String = "נתוני התחבורה מוכנים", block: suspend (report: (String, Int) -> Unit) -> Unit) {
+        if (transitBusy) return
+        if (transitGuidanceActive || transitRouteShowing || transitJob?.isActive == true) {
+            Toast.makeText(this, "יש לסגור את מסלול התחבורה לפני הפעולה", Toast.LENGTH_LONG).show()
+            return
+        }
+        transitBusy = true
+        var lastLabel = startLabel
+        settings.setTransitProgress(true, startLabel, -1)
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    block { label, percent ->
+                        lastLabel = label
+                        runOnUiThread { settings.setTransitProgress(true, label, percent) }
+                    }
+                }
+                withContext(Dispatchers.Main) {
+                    settings.setTransitError(null)
+                    Toast.makeText(this@MainActivity, success, Toast.LENGTH_SHORT).show()
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                withContext(Dispatchers.Main) {
+                    settings.setTransitError(
+                        "הפעולה נכשלה בשלב \"$lastLabel\": " +
+                            (error.message ?: error.javaClass.simpleName))
+                }
+            } finally {
+                withContext(Dispatchers.Main) {
+                    transitBusy = false
+                    settings.setTransitProgress(false, null, 0)
+                    applyTransitAvailability()
+                    settings.refreshTransit()
+                }
+            }
+        }
+    }
+
+    /** Turns the place-card transit action on when a pack is installed. The pack
+     * itself is opened off the main thread, on first use, because opening it
+     * verifies every file and that is far too slow for a UI thread. */
+    private fun applyTransitAvailability() {
+        val installed = transitInstaller.status().installed
+        // Replacement changes the pinned digest even though installed stays true.
+        transitEngine = null
+        placeCard.onTransitRouteTo = if (installed) {
+            { place -> withTransitEngine { engine -> onTransitRouteToPlace(place, engine) } }
+        } else {
+            null
+        }
+        // Walking needs the pedestrian graph, which ships inside the pack.
+        placeCard.onWalkRouteTo = if (installed) {
+            { place -> withTransitEngine { engine -> onWalkRouteToPlace(place, engine) } }
+        } else {
+            null
+        }
+    }
+
+    private fun withTransitEngine(then: (OfflineTransitRoute) -> Unit) {
+        if (transitBusy) return
+        transitEngine?.let { then(it); return }
+        lifecycleScope.launch {
+            val engine = withContext(Dispatchers.IO) { OfflineTransitRoute.forInstalled(filesDir) }
+            if (engine == null) {
+                settings.setTransitError("הנתונים מותקנים אבל לא נטענו. אפשר לייבא את הקובץ שוב.")
+                return@launch
+            }
+            transitEngine = engine
+            then(engine)
+        }
+    }
+
+    /** Walk-only: the same pedestrian graph the transit legs use, drawn the
+     * same way, with the distance and time the graph itself produced. */
+    private fun onWalkRouteToPlace(place: Place, engine: OfflineTransitRoute) {
+        transitJob?.cancel()
+        if (transitGuidance != null) stopTransitGuidance()
+        val requestId = ++routeRequestId
+        transitRouteShowing = true
+        routeDestination = null
+        placeCard.hide()
+        clearRoute()
+        val from = locationController.deviceLocation.takeIf { locationController.hasPermission }
+        if (from == null) {
+            routePanel.showTransit(place.name, TransitRoutePresentation("המיקום לא זמין",null,emptyList()))
+            updateChrome()
+            return
+        }
+        routePanel.showTransit(place.name, TransitRoutePresentation("מחשב מסלול הליכה…",null,emptyList()))
+        updateChrome()
+        transitJob = lifecycleScope.launch {
+            val walk = try {
+                withContext(Dispatchers.IO) {
+                    val context = coroutineContext
+                    engine.walk(TransitCoordinate(from.latitude,from.longitude),
+                        TransitCoordinate(place.lat,place.lon),context::ensureActive)
+                }
+            } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                null
+            }
+            if (requestId != routeRequestId || !routePanel.isShowing) return@launch
+            if (walk == null) {
+                routePanel.showTransit(place.name,
+                    TransitRoutePresentation("לא נמצא מסלול הליכה ליעד הזה",null,emptyList()))
+                return@launch
+            }
+            val geometry = io.github.jcool_j.pocketil.transit.TransitMapGeometry(
+                emptyList(), listOf(walk.points))
+            mapController.showTransitRoute(geometry)
+            val minutes = ((walk.seconds + 59) / 60).coerceAtLeast(1)
+            val plan = walkPlan(walk, TransitTripPoint(from.latitude, from.longitude), place.name)
+            transitPlan = plan
+            transitGuidance = TransitGuidance(plan)
+            transitDestination = TransitCoordinate(place.lat, place.lon)
+            transitDestinationName = place.name
+            walkOnlyGuidance = true
+            routePanel.showTransit(place.name,
+                TransitRoutePresentation("מסלול הליכה", null,
+                    listOf("הליכה של ${Geo.distanceText(walk.meters)} · כ־$minutes דקות")),
+                geometry.legend(), onStart = { startWalkGuidance() })
+            frameRouteOnMap(walk.points.map { LatLng(it.lat,it.lon) })
+        }
+    }
+
+    /** The whole walking trip as a plan the existing guidance can follow. Times
+     * are anchored to the real clock now, so remaining minutes move with it. */
+    private fun walkPlan(walk: TransitFootAccess.WalkRoute, origin: TransitTripPoint,
+                         name: String): TransitTripPlan {
+        val start = transitNow()
+        val end = start + walk.seconds
+        val destination = walk.points.lastOrNull()?.let { TransitTripPoint(it.lat, it.lon) }
+            ?: TransitTripPoint(origin.lat, origin.lon)
+        return TransitTripPlan(origin, destination, name, end,
+            listOf(TransitTripLeg.Walk(start, end, origin, destination, null,
+                walk.points.map { TransitTripPoint(it.lat, it.lon) })))
+    }
+
+    private fun startWalkGuidance() {
+        walkOnlyGuidance = true
+        startTransitGuidance()
+    }
+
+    private fun onTransitRouteToPlace(place: Place, engine: OfflineTransitRoute) {
+        walkOnlyGuidance = false
+        transitJob?.cancel()
+        if (transitGuidance != null) stopTransitGuidance()
+        transitEngine = engine
+        val requestId = ++routeRequestId
+        transitRouteShowing = true
+        routeDestination = null
+        placeCard.hide()
+        clearRoute()
+        val from = locationController.deviceLocation.takeIf { locationController.hasPermission }
+        if (from == null) {
+            routePanel.showTransit(place.name, TransitRoutePresentation("המיקום לא זמין",null,emptyList()))
+            updateChrome()
+            return
+        }
+        routePanel.showTransit(place.name, TransitRoutePresentation("מחפש מסלול תחבורה ציבורית…",null,emptyList()))
+        updateChrome()
+        transitJob = lifecycleScope.launch {
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    val context = coroutineContext
+                    engine.plan(TransitCoordinate(from.latitude,from.longitude),TransitCoordinate(place.lat,place.lon),
+                        transitClock.instant(),context::ensureActive,destinationName = place.name)
+                }
+            } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                null
+            }
+            if (requestId != routeRequestId || !routePanel.isShowing) return@launch
+            if (result == null) {
+                routePanel.showTransit(place.name,TransitRoutePresentation("נתוני תחבורה אופליין אינם זמינים",null,emptyList()))
+                return@launch
+            }
+            mapController.showTransitRoute(result.map)
+            transitPlan = result.trip
+            transitGuidance = result.trip?.let { TransitGuidance(it) }
+            transitDestination = TransitCoordinate(place.lat, place.lon)
+            transitDestinationName = place.name
+            routePanel.showTransit(place.name,result.panel,result.map.legend(),
+                onStart = if (result.trip != null) ({ startTransitGuidance() }) else null)
+            frameRouteOnMap((result.map.rides+result.map.walks).flatten().map { LatLng(it.lat,it.lon) })
+        }
+    }
+
     // ---- Live guidance --------------------------------------------------------
+
+    // ---- Transit guidance ----------------------------------------------------
+
+    private var transitPlan: TransitTripPlan? = null
+    private var transitGuidance: TransitGuidance? = null
+
+    /** True only between "התחלת ניווט" and its end. The plan exists before that,
+     * so following it must wait: otherwise the card appears on its own and a fix
+     * can start a re-plan the user never asked for. */
+    private var transitGuidanceActive = false
+
+    private var transitRerouteJob: Job? = null
+    private var transitEvents = TransitGuidanceEvents()
+    private var transitDestination: TransitCoordinate? = null
+    private var transitDestinationName = ""
+    private lateinit var transitCard: io.github.jcool_j.pocketil.ui.route.TransitGuidanceCard
 
     private fun navActive() = ::guidanceView.isInitialized && guidanceView.isShowing
 
@@ -1065,7 +1627,144 @@ class MainActivity : ComponentActivity() {
         updateChrome()
     }
 
+    private fun startTransitGuidance() {
+        val guidance = transitGuidance ?: return
+        if (transitGuidanceActive) return
+        transitGuidanceActive = true
+        transitHistory.remember(guidance.plan)
+        transitEvents = TransitGuidanceEvents()
+        updateChrome()
+        locationController.setGuidanceRate(true)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val state = guidance.update(transitPoint(), transitNow())
+        // Start while visible. Subsequent fixes update the running service
+        // without trying to launch a new foreground service in the background.
+        if (!TransitGuidanceService.start(this, state)) {
+            Toast.makeText(this, "ניווט ברקע לא זמין. יש להשאיר את האפליקציה פתוחה.", Toast.LENGTH_LONG).show()
+        }
+        renderTransitStep(state)
+        askForNotificationPermission()
+    }
+
+    private fun renderTransitStep(state: TransitGuidance.State) {
+        transitPlan?.let { plan ->
+            locationController.requestRate(TransitCadence.intervalMs(plan, state, transitPoint(), transitNow()))
+        }
+        transitCard.show(state)
+        TransitGuidanceService.update(state)
+        if (transitEvents.shouldVibrate(state)) buzzForGetOff()
+    }
+
+    /** Android 13 and later ask before an app may post a notification. */
+    private fun askForNotificationPermission() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4711)
+    }
+
+    /** The get-off prompt is the one step a rider cannot miss, and the phone may be
+     * in a pocket with the screen off. */
+    private fun buzzForGetOff() {
+        val vibrator = getSystemService(android.os.Vibrator::class.java) ?: return
+        if (!vibrator.hasVibrator()) return
+        val pattern = longArrayOf(0, 400, 200, 400)
+        val effect = android.os.VibrationEffect.createWaveform(pattern, -1)
+        // Explicit notification usage lets the system apply the user's alert
+        // preferences when the activity is in the background.
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            vibrator.vibrate(effect, android.os.VibrationAttributes.Builder()
+                .setUsage(android.os.VibrationAttributes.USAGE_NOTIFICATION).build())
+        } else {
+            @Suppress("DEPRECATION")
+            vibrator.vibrate(effect, android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION).build())
+        }
+    }
+
+    private fun stopTransitGuidance() {
+        transitGuidance = null
+        transitGuidanceActive = false
+        transitRerouteJob?.cancel()
+        transitRerouteJob = null
+        transitPlan = null
+        transitDestination = null
+        TransitGuidanceService.stop(this)
+        transitCard.hide()
+        if (transitRouteShowing) clearRoute()
+        transitRouteShowing = false
+        updateChrome()
+        if (!navActive()) {
+            locationController.setGuidanceRate(false)
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    private fun transitPoint(): TransitTripPoint {
+        val fix = locationController.deviceLocation
+        return if (fix == null) transitPlan?.origin ?: TransitTripPoint(0.0, 0.0)
+        else TransitTripPoint(fix.latitude, fix.longitude)
+    }
+
+    internal var transitClock: Clock = Clock.systemUTC()
+    private fun transitNow(): Int = transitClock.instant().epochSecond.toInt()
+
+    private fun updateTransitGuidance(loc: android.location.Location) {
+        if (!transitGuidanceActive) return
+        val guidance = transitGuidance ?: return
+        val destination = transitDestination ?: return
+        val state = guidance.update(TransitTripPoint(loc.latitude, loc.longitude), transitNow())
+        renderTransitStep(state)
+        if (!transitEvents.beginReplan(state.offCourse, transitRerouteJob?.isActive == true,
+                android.os.SystemClock.elapsedRealtime())) return
+        val engine = transitEngine ?: return
+        val name = transitDestinationName
+        transitRerouteJob = lifecycleScope.launch {
+            if (walkOnlyGuidance) {
+                val walk = try {
+                    withContext(Dispatchers.IO) {
+                        engine.walk(TransitCoordinate(loc.latitude, loc.longitude), destination,
+                            coroutineContext::ensureActive)
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                if (!transitGuidanceActive || transitGuidance !== guidance) return@launch
+                val plan = walk?.let { walkPlan(it, TransitTripPoint(loc.latitude, loc.longitude), name) }
+                    ?: return@launch
+                val geometry = io.github.jcool_j.pocketil.transit.TransitMapGeometry(
+                    emptyList(), listOf(walk.points))
+                transitPlan = plan
+                transitGuidance = TransitGuidance(plan)
+                mapController.showTransitRoute(geometry)
+                renderTransitStep(TransitGuidance(plan).update(transitPoint(), transitNow()))
+                return@launch
+            }
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    engine.plan(TransitCoordinate(loc.latitude, loc.longitude), destination,
+                        transitClock.instant(), coroutineContext::ensureActive, name)
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            if (!transitGuidanceActive || transitGuidance !== guidance) return@launch
+            val trip = result?.trip ?: return@launch
+            transitPlan = trip
+            val next = TransitGuidance(trip)
+            transitGuidance = next
+            transitEvents.routeChanged()
+            mapController.showTransitRoute(result.map)
+            renderTransitStep(next.update(transitPoint(), transitNow()))
+        }
+    }
+
     private fun onGuidanceFix(loc: android.location.Location) {
+        if (transitGuidanceActive && transitGuidance != null) { updateTransitGuidance(loc); return }
         val session = navSession ?: return
         if (!guidanceView.isShowing || navRerouting) return
         val st = session.update(loc.latitude, loc.longitude)
@@ -1242,6 +1941,7 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    transitGuidanceActive -> stopTransitGuidance()
                     guidanceView.isShowing -> stopNavigation()
                     routePanel.isShowing -> routePanel.back()
                     layersSheet.isShowing -> layersSheet.dismiss()
@@ -1281,7 +1981,9 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         mapView.onPause()
-        locationController.stop()
+        // A followed trip is the one thing that must survive the screen going off:
+        // the foreground service keeps the process and its location updates alive.
+        if (!transitGuidanceActive) locationController.stop()
     }
 
     /** Rotation and window resizes keep the activity (search, route, guidance
@@ -1300,6 +2002,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() { super.onStop(); mapView.onStop() }
     override fun onDestroy() {
+        if (transitGuidanceActive) TransitGuidanceService.stop(this)
+        if (::locationController.isInitialized) locationController.stop()
         if (::appUpdater.isInitialized) appUpdater.close()
         super.onDestroy()
         directory.close()
