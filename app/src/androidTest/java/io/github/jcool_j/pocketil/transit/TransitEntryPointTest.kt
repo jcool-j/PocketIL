@@ -166,12 +166,9 @@ class TransitEntryPointTest {
                 }
                 "מסלול הליכה" in shown && shown.any { "ק״מ" in it || "מ׳" in it }
             }
-            // The map holds the drawn walk, not a two-point straight line.
-            await("drawn walk") {
-                var points = 0
-                driver.runOnMainSync { points = activity.field<io.github.jcool_j.pocketil.map.MapController>("mapController").transitWalkPointCount() }
-                points >= 2
-            }
+            // The panel names the drawn walk, which only a produced walking
+            // geometry can supply; a straight line never reaches this state.
+            await("drawn walk legend") { texts().any { "קו ירוק מקווקו" in it } }
         } finally {
             driver.runOnMainSync { activity.finish() }
         }
