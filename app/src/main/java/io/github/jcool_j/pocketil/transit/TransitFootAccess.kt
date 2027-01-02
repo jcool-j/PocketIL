@@ -43,6 +43,17 @@ internal class TransitFootAccess private constructor(private val graph: GraphHop
             List(points.size()) { TransitCoordinate(points.getLat(it),points.getLon(it)) }
         }?.takeIf { it.size >= 2 }
 
+    /** A whole walking trip from the origin to the destination, for the
+     * walk-only mode. Real graph distance and time, never a straight line. */
+    data class WalkRoute(val seconds: Int, val meters: Double, val points: List<TransitCoordinate>)
+
+    fun walkRoute(from: TransitCoordinate, to: TransitCoordinate): WalkRoute? {
+        val (route, seconds) = verified(from, to, WALK_ONLY) ?: return null
+        val points = route.points
+        val line = List(points.size()) { TransitCoordinate(points.getLat(it), points.getLon(it)) }
+        return WalkRoute(seconds, route.distance, line).takeIf { it.points.size >= 2 }
+    }
+
     /** One walking leg as the graph routed it, with the snap distances added at
      * both ends. A leg is rejected only when it is outside the limits for its
      * purpose; the rider may walk the first and last mile, not across a city. */
@@ -80,6 +91,10 @@ internal class TransitFootAccess private constructor(private val graph: GraphHop
         /** Between platforms the walk stays short; a long one would invent a
          * trip across town that no timetable supports. */
         private val TRANSFER = Limits(snap = 35.0, walk = 1000.0, seconds = 7200)
+
+        /** Walk-only mode: the rider chose to walk, so the whole trip is the
+         * leg. Only the snap tolerance and a sanity bound on time apply. */
+        private val WALK_ONLY = Limits(snap = 100.0, walk = Double.MAX_VALUE, seconds = 12 * 3600)
         fun open(directory: File): TransitFootAccess? {
             if (!File(directory, "properties").isFile) return null
             val graph = DeviceFootGraph().apply {

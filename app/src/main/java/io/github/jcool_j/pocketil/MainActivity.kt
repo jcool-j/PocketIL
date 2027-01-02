@@ -26,6 +26,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import io.github.jcool_j.pocketil.data.AppUpdater
 import io.github.jcool_j.pocketil.data.DataManager
+import io.github.jcool_j.pocketil.data.Geo
 import io.github.jcool_j.pocketil.data.DirectoryDb
 import io.github.jcool_j.pocketil.data.SavedStore
 import io.github.jcool_j.pocketil.location.LocationController
@@ -780,6 +781,7 @@ class MainActivity : ComponentActivity() {
         if (placeCard.onTransitRouteTo == null) {
             OfflineTransitRoute.forLocalDebug(filesDir, debuggable)?.let { engine ->
                 placeCard.onTransitRouteTo = { place -> onTransitRouteToPlace(place, engine) }
+                placeCard.onWalkRouteTo = { place -> onWalkRouteToPlace(place, engine) }
             }
         }
         placeCard.onReport = { place ->
@@ -1415,6 +1417,12 @@ class MainActivity : ComponentActivity() {
         } else {
             null
         }
+        // Walking needs the pedestrian graph, which ships inside the pack.
+        placeCard.onWalkRouteTo = if (installed) {
+            { place -> withTransitEngine { engine -> onWalkRouteToPlace(place, engine) } }
+        } else {
+            null
+        }
     }
 
     private fun withTransitEngine(then: (OfflineTransitRoute) -> Unit) {
@@ -1428,6 +1436,54 @@ class MainActivity : ComponentActivity() {
             }
             transitEngine = engine
             then(engine)
+        }
+    }
+
+    /** Walk-only: the same pedestrian graph the transit legs use, drawn the
+     * same way, with the distance and time the graph itself produced. */
+    private fun onWalkRouteToPlace(place: Place, engine: OfflineTransitRoute) {
+        transitJob?.cancel()
+        if (transitGuidance != null) stopTransitGuidance()
+        val requestId = ++routeRequestId
+        transitRouteShowing = true
+        routeDestination = null
+        placeCard.hide()
+        clearRoute()
+        val from = locationController.deviceLocation.takeIf { locationController.hasPermission }
+        if (from == null) {
+            routePanel.showTransit(place.name, TransitRoutePresentation("המיקום לא זמין",null,emptyList()))
+            updateChrome()
+            return
+        }
+        routePanel.showTransit(place.name, TransitRoutePresentation("מחשב מסלול הליכה…",null,emptyList()))
+        updateChrome()
+        transitJob = lifecycleScope.launch {
+            val walk = try {
+                withContext(Dispatchers.IO) {
+                    val context = coroutineContext
+                    engine.walk(TransitCoordinate(from.latitude,from.longitude),
+                        TransitCoordinate(place.lat,place.lon),context::ensureActive)
+                }
+            } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                null
+            }
+            if (requestId != routeRequestId || !routePanel.isShowing) return@launch
+            if (walk == null) {
+                routePanel.showTransit(place.name,
+                    TransitRoutePresentation("לא נמצא מסלול הליכה ליעד הזה",null,emptyList()))
+                return@launch
+            }
+            val geometry = io.github.jcool_j.pocketil.transit.TransitMapGeometry(
+                emptyList(), listOf(walk.points))
+            mapController.showTransitRoute(geometry)
+            val minutes = ((walk.seconds + 59) / 60).coerceAtLeast(1)
+            routePanel.showTransit(place.name,
+                TransitRoutePresentation("מסלול הליכה", null,
+                    listOf("הליכה של ${Geo.distanceText(walk.meters)} · כ־$minutes דקות")),
+                geometry.legend())
+            frameRouteOnMap(walk.points.map { LatLng(it.lat,it.lon) })
         }
     }
 

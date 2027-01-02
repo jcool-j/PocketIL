@@ -19,6 +19,15 @@ internal class OfflineTransitRoute(private val store: TransitGenerationStore, pr
         }
     }
 
+    /** Walk-only trip on the same pedestrian graph the transit legs use. */
+    fun walk(origin: TransitCoordinate, destination: TransitCoordinate,
+             checkActive: () -> Unit): TransitFootAccess.WalkRoute? = TransitFiles.reading {
+        val pack = store.verifiedActivePack(pin, checkActive) ?: return@reading null
+        checkActive()
+        val foot = TransitFootAccess.open(pack.foot) ?: return@reading null
+        foot.use { checkActive(); it.walkRoute(origin, destination) }
+    }
+
     private fun planWhileOpen(origin: TransitCoordinate, destination: TransitCoordinate, departure: Instant,
                               checkActive: () -> Unit, destinationName: String): Result? {
         val pack = store.verifiedActivePack(pin,checkActive) ?: return null

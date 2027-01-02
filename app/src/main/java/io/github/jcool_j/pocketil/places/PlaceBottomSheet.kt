@@ -61,6 +61,11 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
             field = value
             if (::transitButton.isInitialized) transitButton.visibility = if (value == null) View.GONE else View.VISIBLE
         }
+    var onWalkRouteTo: ((Place) -> Unit)? = null
+        set(value) {
+            field = value
+            if (::walkButton.isInitialized) walkButton.visibility = if (value == null) View.GONE else View.VISIBLE
+        }
     var onReport: ((Place) -> Unit)? = null
     var isSaved: ((Place) -> Boolean)? = null
     var onSaveToggle: ((Place) -> Boolean)? = null
@@ -78,6 +83,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
     private lateinit var actions: LinearLayout
     private lateinit var routeButton: TextView
     private lateinit var transitButton: TextView
+    private lateinit var walkButton: TextView
     private lateinit var saveButton: TextView
     private lateinit var shareButton: TextView
     private lateinit var callButton: TextView
@@ -160,6 +166,9 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         transitButton = action("תחבורה ציבורית", R.drawable.ic_route_24, false, "חישוב מסלול תחבורה ציבורית אופליין") {
             onTransitRouteTo?.invoke(it)
         }.apply { visibility = if (onTransitRouteTo != null) View.VISIBLE else View.GONE }
+        walkButton = action("הליכה ברגל", R.drawable.ic_route_24, false, "חישוב מסלול הליכה ברגל, בלי תחבורה") {
+            onWalkRouteTo?.invoke(it)
+        }.apply { visibility = if (onWalkRouteTo != null) View.VISIBLE else View.GONE }
         externalButton = action("ניווט חיצוני", R.drawable.ic_navigation_24, false, "פתיחת היעד באפליקציית ניווט חיצונית") {
             val p = it
             openIntent(Intent(Intent.ACTION_VIEW,
@@ -207,6 +216,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         secondaryActions.addView(websiteButton)
         secondaryActions.addView(externalButton)
         transitRow.addView(transitButton, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        transitRow.addView(walkButton, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         actions.addView(routeActions, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         actions.addView(savedActions, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         actions.addView(secondaryActions, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -459,7 +469,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
             actions.removeAllViews()
             for (row in listOf(routeActions, savedActions, secondaryActions, transitRow, railButtons)) row.removeAllViews()
             if (inline) {
-                for (button in listOf(routeButton, callButton, externalButton, websiteButton, transitButton)) {
+                for (button in listOf(routeButton, callButton, externalButton, websiteButton, transitButton, walkButton)) {
                     railButtons.addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
                         marginEnd = gap
                     })
@@ -478,6 +488,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
                 pair(savedActions, saveButton, shareButton)
                 pair(secondaryActions, websiteButton, externalButton)
                 transitRow.addView(transitButton, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                transitRow.addView(walkButton, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
                 actions.addView(transitRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
                     topMargin = gap
                 })
@@ -518,6 +529,7 @@ open class PlaceBottomSheet(private val context: Context, private val fonts: Fon
         layout(routeActions, routeButton, callButton)
         layout(savedActions, saveButton, shareButton)
         layout(secondaryActions, websiteButton, externalButton, cardWidth <= context.dp(360))
+        layout(transitRow, transitButton, walkButton)
     }
 
     private fun detail(label: String, value: String, icon: Int, ltr: Boolean = false,
